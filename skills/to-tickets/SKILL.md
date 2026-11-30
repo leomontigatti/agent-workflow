@@ -70,7 +70,7 @@ Do NOT close or modify any parent issue.
 
 ## Parent
 
-A reference to the parent issue on the tracker (if the source was an existing issue, otherwise omit this section).
+The parent issue's title and tracker reference; omit the section unless the source was an existing issue.
 
 ## What to build
 
