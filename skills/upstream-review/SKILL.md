@@ -30,11 +30,8 @@ verdict and its reason as written.
 1. **Collect.** Run `python3 -I <this-skill-dir>/scripts/upstreams.py collect`. It writes, under
    `~/.local/state/upstream-review/work/`, each source's commit list and the diff of its watched
    paths, cut into **parts** that each fit one Read (`<id>.commits.<n>.md`, `<id>.<n>.diff`), and
-   `index.md`, which lists every part with the files it covers and its size.
-   - Every source `UP TO DATE` → reply with one line ("upstreams: nothing new since <date>") and
-     stop.
-   - `TRUNCATED` → the range is too big for one compare: read the rest from the URL it prints, or
-     review in two runs.
+   `index.md`, which lists every part with the files it covers and its size. When every source
+   prints `UP TO DATE`, reply with one line ("upstreams: nothing new since <date>") and stop.
 
 2. **Extract ideas.** Read every part `index.md` lists, each in one Read: a source's diff parts
    beside its commit list. An **idea** is one change in
