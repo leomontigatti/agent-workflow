@@ -6,8 +6,9 @@ Usage:
   python3 -I upstreams.py mark --report <path> [--out DIR]
 
 The sources and their watermarks are `upstreams/sources.json` in the shared-workflow repo, found
-from this script's real path. `collect` resolves each source's branch head, diffs the watched
-paths between the watermark and that head, and writes, under --out:
+from this script's real path. `collect` fetches each source into a blobless git clone under
+`~/.local/state/upstream-review/clones/` (plain HTTPS: no API, so no rate limit and no token),
+diffs the watched paths between the watermark and its branch head, and writes, under --out:
 
   <id>.commits.<n>.md   the commits in the range, oldest first
   <id>.<n>.diff         the unified diff of the watched files
@@ -22,9 +23,6 @@ the review it stands for is written down.
 """
 
 import argparse
-import base64
-import difflib
-import fnmatch
 import json
 import os
 import subprocess
@@ -37,26 +35,25 @@ import parts  # noqa: E402
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", ".."))
 SOURCES = os.path.join(ROOT, "upstreams", "sources.json")
 STATE_DIR = os.path.expanduser("~/.local/state/upstream-review")
+CLONES = os.path.join(STATE_DIR, "clones")
+REMOTE = "https://github.com/{}"
 
 
-def gh(*args):
-    return subprocess.run(["gh", *args], check=True, capture_output=True, text=True).stdout
+def git(repo_dir, *args):
+    return subprocess.run(["git", "-C", repo_dir, *args], check=True, capture_output=True,
+                          encoding="utf-8", errors="replace").stdout
 
 
-def gh_json(path):
-    return json.loads(gh("api", path))
-
-
-def watched(path, globs):
-    return any(fnmatch.fnmatch(path, g) for g in globs)
-
-
-def content(repo, path, sha):
-    try:
-        out = gh("api", f"repos/{repo}/contents/{path}?ref={sha}", "-q", ".content")
-    except subprocess.CalledProcessError:
-        return ""
-    return base64.b64decode(out).decode("utf-8", "replace")
+def checkout(repo, branch):
+    """A blobless clone of `repo` under CLONES, fetched to its branch's head; return its path."""
+    path = os.path.join(CLONES, repo.replace("/", "__"))
+    if os.path.isdir(path):
+        git(path, "fetch", "--quiet", "origin", f"+refs/heads/{branch}:refs/remotes/origin/{branch}")
+    else:
+        os.makedirs(CLONES, exist_ok=True)
+        subprocess.run(["git", "clone", "--quiet", "--filter=blob:none", "--no-checkout", "--branch", branch,
+                        REMOTE.format(repo), path], check=True, capture_output=True, text=True)
+    return path
 
 
 def collect(out):
@@ -67,43 +64,24 @@ def collect(out):
 
     heads, written = {}, parts.Parts(out)
     for s in sources:
-        sid, repo, base = s["id"], s["repo"], s["reviewed"]
-        head = gh_json(f"repos/{repo}/commits/{s['branch']}")["sha"]
+        sid, base = s["id"], s["reviewed"]
+        path = checkout(s["repo"], s["branch"])
+        head = git(path, "rev-parse", f"refs/remotes/origin/{s['branch']}").strip()
         heads[sid] = head
         if head == base:
             print(f"{sid}: UP TO DATE at {head[:7]}")
             continue
 
-        cmp = gh_json(f"repos/{repo}/compare/{base}...{head}?per_page=100")
-        commits = cmp.get("commits", [])
-        files = [f for f in cmp.get("files", []) if watched(f["filename"], s["paths"])
-                 or watched(f.get("previous_filename", ""), s["paths"])]
+        commits = git(path, "log", "--reverse", "--format=- %h %cs %s", f"{base}..{head}").splitlines()
+        written.add(f"{sid}.commits", "md", [("", c + "\n") for c in commits])
 
-        written.add(f"{sid}.commits", "md", [
-            ("", f"- {c['sha'][:7]} {c['commit']['committer']['date'][:10]} {c['commit']['message'].splitlines()[0]}\n")
-            for c in commits])
+        pathspec = ["--", *(f":(glob){p}" for p in s["paths"])]
+        changed = [line.split("\t") for line in git(path, "diff", "-M", "--name-status", base, head, *pathspec).splitlines()]
+        written.add(sid, "diff", [(f[-1], git(path, "diff", "-M", base, head, "--", *f[1:])) for f in changed])
 
-        diffs = []
-        for fl in files:
-            name = fl["filename"]
-            if fl.get("patch"):
-                diffs.append((name, f"--- a/{fl.get('previous_filename', name)}@{base[:7]}\n+++ b/{name}@{head[:7]}\n"
-                                    + fl["patch"] + "\n"))
-                continue
-            old = content(repo, fl.get("previous_filename", name), base) if fl["status"] != "added" else ""
-            new = content(repo, name, head) if fl["status"] != "removed" else ""
-            diffs.append((name, "".join(difflib.unified_diff(old.splitlines(True), new.splitlines(True),
-                                                             f"a/{name}@{base[:7]}", f"b/{name}@{head[:7]}"))))
-        written.add(sid, "diff", diffs)
-
-        truncated = len(cmp.get("files", [])) >= 300 or cmp.get("total_commits", 0) > len(commits)
-        print(f"{sid}: {base[:7]} -> {head[:7]}, {cmp.get('total_commits', len(commits))} commits, "
-              f"{len(files)} watched files changed")
-        for fl in files:
-            print(f"  {fl['status'].upper()} {fl['filename']}")
-        if truncated:
-            print(f"  TRUNCATED: the compare API capped the range; read the rest at "
-                  f"https://github.com/{repo}/compare/{base}...{head}")
+        print(f"{sid}: {base[:7]} -> {head[:7]}, {len(commits)} commits, {len(changed)} watched files changed")
+        for f in changed:
+            print(f"  {f[0][0]} {' -> '.join(f[1:])}")
 
     with open(os.path.join(out, "heads.json"), "w") as f:
         json.dump(heads, f, indent=2)

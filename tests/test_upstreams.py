@@ -1,8 +1,10 @@
-"""Unit tests for skills/upstream-review/scripts/upstreams.py: `mark` moves only the watermarks."""
+"""Unit tests for skills/upstream-review/scripts/upstreams.py: `collect` diffs only the watched paths
+of a git remote, and `mark` moves only the watermarks."""
 
 import importlib.util
 import json
 import os
+import subprocess
 import tempfile
 import unittest
 from datetime import date
@@ -75,6 +77,60 @@ class Mark(unittest.TestCase):
     def test_refuses_without_a_report(self):
         with self.assertRaises(SystemExit):
             self.run_mark({"a": "9999999"}, report=False)
+
+
+def sh(cwd, *args):
+    return subprocess.run(args, cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()
+
+
+def commit(repo, files, message):
+    for name, text in files.items():
+        os.makedirs(os.path.join(repo, os.path.dirname(name)), exist_ok=True)
+        open(os.path.join(repo, name), "w", encoding="utf-8").write(text)
+    sh(repo, "git", "add", "-A")
+    sh(repo, "git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", message)
+    return sh(repo, "git", "rev-parse", "HEAD")
+
+
+class Collect(unittest.TestCase):
+    def setUp(self):
+        self.d = tempfile.mkdtemp()
+        self.remote = os.path.join(self.d, "remote", "o", "a")
+        os.makedirs(self.remote)
+        sh(self.remote, "git", "init", "-q", "-b", "main")
+        self.base = commit(self.remote, {"a/x.md": "one\n", "other/y.md": "one\n"}, "first")
+        upstreams.REMOTE = "file://" + os.path.join(self.d, "remote", "{}")
+        upstreams.CLONES = os.path.join(self.d, "clones")
+
+    def run_collect(self):
+        upstreams.SOURCES = os.path.join(self.d, "sources.json")
+        json.dump({"sources": [{"id": "a", "repo": "o/a", "branch": "main", "paths": ["a/**"],
+                                "reviewed": self.base}]}, open(upstreams.SOURCES, "w"))
+        out = os.path.join(self.d, "work")
+        upstreams.collect(out)
+        return out, {n: open(os.path.join(out, n), encoding="utf-8").read() for n in os.listdir(out)}
+
+    def test_diffs_only_the_watched_paths_since_the_watermark(self):
+        head = commit(self.remote, {"a/x.md": "José\n", "other/y.md": "two\n"}, "second")
+        _, files = self.run_collect()
+        self.assertEqual(json.loads(files["heads.json"]), {"a": head})
+        self.assertIn("+José", files["a.1.diff"])
+        self.assertNotIn("other/y.md", files["a.1.diff"])
+        self.assertIn("second", files["a.commits.1.md"])
+        self.assertNotIn("first", files["a.commits.1.md"])
+
+    def test_a_second_run_fetches_new_commits_into_the_same_clone(self):
+        commit(self.remote, {"a/x.md": "two\n"}, "second")
+        self.run_collect()
+        head = commit(self.remote, {"a/x.md": "three\n"}, "third")
+        _, files = self.run_collect()
+        self.assertEqual(json.loads(files["heads.json"]), {"a": head})
+        self.assertIn("+three", files["a.1.diff"])
+
+    def test_up_to_date_writes_no_part(self):
+        _, files = self.run_collect()
+        self.assertEqual(json.loads(files["heads.json"]), {"a": self.base})
+        self.assertEqual(sorted(files), ["heads.json", "index.md"])
 
 
 if __name__ == "__main__":
