@@ -23,6 +23,7 @@ the review it stands for is written down.
 """
 
 import argparse
+import fnmatch
 import json
 import os
 import subprocess
@@ -39,9 +40,16 @@ CLONES = os.path.join(STATE_DIR, "clones")
 REMOTE = "https://github.com/{}"
 
 
-def git(repo_dir, *args):
-    return subprocess.run(["git", "-C", repo_dir, *args], check=True, capture_output=True,
-                          encoding="utf-8", errors="replace").stdout
+def git(repo_dir, *args, errors="replace"):
+    """Git's output as text. Paths read with errors="surrogateescape" go back to git byte for byte."""
+    out = subprocess.run(["git", "-C", repo_dir, "-c", "core.quotePath=false", *args], check=True,
+                         capture_output=True).stdout
+    return out.decode("utf-8", errors)
+
+
+def shown(name):
+    """A path read with errors="surrogateescape", printable."""
+    return name.encode("utf-8", "surrogateescape").decode("utf-8", "replace")
 
 
 def checkout(repo, branch):
@@ -75,13 +83,19 @@ def collect(out):
         commits = git(path, "log", "--reverse", "--format=- %h %cs %s", f"{base}..{head}").splitlines()
         written.add(f"{sid}.commits", "md", [("", c + "\n") for c in commits])
 
-        pathspec = ["--", *(f":(glob){p}" for p in s["paths"])]
-        changed = [line.split("\t") for line in git(path, "diff", "-M", "--name-status", base, head, *pathspec).splitlines()]
-        written.add(sid, "diff", [(f[-1], git(path, "diff", "-M", base, head, "--", *f[1:])) for f in changed])
+        fields = git(path, "diff", "-M", "-z", "--name-status", base, head, errors="surrogateescape").split("\0")
+        changed = []
+        while len(fields) > 1:
+            status = fields.pop(0)
+            names = [fields.pop(0) for _ in range(2 if status[0] in "RC" else 1)]
+            if any(fnmatch.fnmatch(n, g) for n in names for g in s["paths"]):
+                changed.append([status, *names])
+        written.add(sid, "diff", [(shown(f[-1]), git(path, "diff", "-M", base, head, "--", *(f":(literal){n}" for n in f[1:])))
+                                  for f in changed])
 
         print(f"{sid}: {base[:7]} -> {head[:7]}, {len(commits)} commits, {len(changed)} watched files changed")
         for f in changed:
-            print(f"  {f[0][0]} {' -> '.join(f[1:])}")
+            print(f"  {f[0][0]} {' -> '.join(map(shown, f[1:]))}")
 
     with open(os.path.join(out, "heads.json"), "w") as f:
         json.dump(heads, f, indent=2)

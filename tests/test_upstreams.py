@@ -102,9 +102,9 @@ class Collect(unittest.TestCase):
         upstreams.REMOTE = "file://" + os.path.join(self.d, "remote", "{}")
         upstreams.CLONES = os.path.join(self.d, "clones")
 
-    def run_collect(self):
+    def run_collect(self, paths=("a/**",)):
         upstreams.SOURCES = os.path.join(self.d, "sources.json")
-        json.dump({"sources": [{"id": "a", "repo": "o/a", "branch": "main", "paths": ["a/**"],
+        json.dump({"sources": [{"id": "a", "repo": "o/a", "branch": "main", "paths": list(paths),
                                 "reviewed": self.base}]}, open(upstreams.SOURCES, "w"))
         out = os.path.join(self.d, "work")
         upstreams.collect(out)
@@ -119,13 +119,44 @@ class Collect(unittest.TestCase):
         self.assertIn("second", files["a.commits.1.md"])
         self.assertNotIn("first", files["a.commits.1.md"])
 
-    def test_a_second_run_fetches_new_commits_into_the_same_clone(self):
+    def test_a_second_run_sees_commits_pushed_since_the_first(self):
         commit(self.remote, {"a/x.md": "two\n"}, "second")
         self.run_collect()
         head = commit(self.remote, {"a/x.md": "three\n"}, "third")
         _, files = self.run_collect()
         self.assertEqual(json.loads(files["heads.json"]), {"a": head})
         self.assertIn("+three", files["a.1.diff"])
+
+    def test_names_git_would_quote_or_expand_get_their_own_patch(self):
+        commit(self.remote, {"a/café.md": "one\n", "a/[draft].md": "one\n", "a/d.md": "one\n"}, "second")
+        _, files = self.run_collect()
+        self.assertEqual(files["a.1.diff"].count("diff --git"), 3)
+        self.assertIn("a/café.md", files["a.1.diff"])
+
+    def test_names_that_are_not_clean_utf8_text_keep_their_patch(self):
+        raw = os.fsencode(self.remote)
+        for name in (b"a/cr\r.md", b"a/latin\xff.md"):
+            open(os.path.join(raw, name), "wb").write(b"one\n")
+        commit(self.remote, {}, "second")
+        _, files = self.run_collect()
+        self.assertEqual(files["a.1.diff"].count("diff --git"), 2)
+        self.assertEqual(files["a.1.diff"].count("+one"), 2)
+
+    def test_a_star_matches_across_directories_as_fnmatch_does(self):
+        commit(self.remote, {"a/sub/z.md": "one\n"}, "second")
+        _, files = self.run_collect(paths=["a/*.md"])
+        self.assertIn("+one", files["a.1.diff"])
+
+    def test_a_move_out_of_the_watched_paths_shows_as_a_rename(self):
+        sh(self.remote, "git", "mv", "a/x.md", "other/x.md")
+        commit(self.remote, {}, "move")
+        _, files = self.run_collect()
+        self.assertIn("rename to other/x.md", files["a.1.diff"])
+
+    def test_no_watched_paths_diffs_nothing(self):
+        commit(self.remote, {"a/x.md": "two\n"}, "second")
+        _, files = self.run_collect(paths=[])
+        self.assertNotIn("a.1.diff", files)
 
     def test_up_to_date_writes_no_part(self):
         _, files = self.run_collect()
