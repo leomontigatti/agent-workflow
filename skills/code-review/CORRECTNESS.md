@@ -27,7 +27,8 @@ this one asks whether it is **wrong**.
    > navigation, or an effect or dialog that outlives what it belongs to; an HTTP header, cookie
    > or cache directive that leaks, caches or blocks what it should not; a script that deletes or
    > overwrites (a sync with delete, a reset, a restore) pointed at the wrong target or run with
-   > an empty variable; an existing test this diff deletes, skips or gives a new expected value,
+   > an empty variable; code this diff deletes, and whether what it guarded against still holds;
+   > an existing test this diff deletes, skips or gives a new expected value,
    > where the stated intent does not change that behaviour: name the behaviour it no longer pins.
    >
    > For each finding give its severity (`critical`: a wrong result, lost or corrupt data, a
@@ -35,7 +36,10 @@ this one asks whether it is **wrong**.
    > likely that condition is), the hunk (file and line), and the **path** that triggers it: the
    > input or sequence of calls, traced through the code, that makes it go wrong. A traced race,
    > at any severity, also gets its likelihood (who the concurrent actors are, how wide the window
-   > is, how often each side runs), what a hit costs (silent or loud), and what its fix would add. A suspicion you could not trace to a path goes
+   > is, how often each side runs), what a hit costs (silent or loud), and what its fix would add.
+   > Report a finding once you have looked for the guard that would disprove it (a check in a
+   > caller, a framework default, a type that rules the input out) and found none; a finding a
+   > guard disproves stays out of the report. A suspicion you could not trace to a path goes
    > under "Untraced", one line each. Style, naming and structure belong to another reviewer.
    >
    > End with one line: `Would merge: yes | after fixes | no`, and the finding that decides it.
