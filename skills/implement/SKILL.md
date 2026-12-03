@@ -84,9 +84,9 @@ only the checks whose subject the fix changed (for an eval, the prompt or the co
 ## 4. Verify what a user sees
 
 When the change alters anything a user sees or drives, prove it by `docs/agents/verification.md`:
-launch, drive the flows its § Feature map names for the area (on a paired device by the user's
-hands, as [PREVIEW.md](PREVIEW.md) says; elsewhere with the browser CLI § Drive names,
-or the machine's browser as [PREVIEW.md](PREVIEW.md) says when it names none), and capture the
+launch, drive the flows its § Feature map names for the area (with the browser CLI § Drive names,
+on any machine, a paired device included; when it names none, with the machine's browser as
+[PREVIEW.md](PREVIEW.md) says, which on a paired device means by the user's hands), and capture the
 **after** on the same screen, data and account as the reference: the before, or the approved
 variant, captured from a `git worktree add --detach` of `origin/prototype/<n>` beside the clone,
 with its dependencies installed when its lockfile differs, and removed after. Clean up what you launched, then check that each
@@ -103,7 +103,9 @@ touches an item it lists is a finding.
 Tier the review by risk: run `python3 -I <this-skill-dir>/scripts/review.py tier` (pass the base
 when the branch is stacked). It reads the changed paths against the `review-paths` block of
 `docs/agents/review.md` and prints the tier, then each reviewer's model id, effort and brief for
-each author family: start the reviewers from your thread's family's block. You may raise the tier
+each author family. Start them with `review.py start <claude|codex>`, your thread's family and the
+same base: it
+prints one create-and-start call per model and the `## Review` record to fill in. You may raise the tier
 it prints (a `GLOSSARY.md` term no path shows, anything else you judge risky), never lower it; a
 raised tier's reviewers come from `~/.agents/workflow/agents/models.md`.
 

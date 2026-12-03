@@ -322,6 +322,9 @@ class TierCommand(Checkout):
             run = self.run_script(*args)
             self.assertEqual(run.returncode, 0, run.stderr)
             self.assertIn("Tier: readback+correctness", run.stdout)
+        self.assertIn("review.py start <claude|codex> 'HEAD~1'`", self.run_script("tier", "HEAD~1").stdout)
+        self.assertIn("review.py start <claude|codex> 'HEAD@{0 seconds ago}'`",
+                      self.run_script("tier", "HEAD@{0 seconds ago}").stdout)
 
     def test_the_tier_line_comes_first_and_each_reviewer_follows_with_its_effort_and_brief(self):
         os.makedirs(os.path.join(self.work, "src"))
@@ -422,6 +425,61 @@ class CheckBody(Checkout):
         self.assertEqual(run.returncode, 2)
         self.assertNotIn("Traceback", run.stderr)
         self.assertEqual(len(run.stderr.strip().splitlines()), 1, run.stderr)
+        self.assertTrue(run.stderr.startswith("usage: "), run.stderr)
+
+
+
+class StartCommand(Checkout):
+    """`start <family>`: the calls that start the round's reviewers, and the record they fill."""
+
+    def calls(self, out):
+        return [line.strip() for line in out.splitlines() if line.lstrip().startswith("tools.subagent.create(")]
+
+    def test_each_model_gets_one_create_call_that_starts_it(self):
+        # RUBE-60 (2026-12-02) created four drafts, then had each start refused for its shape.
+        os.makedirs(os.path.join(self.work, "src"))
+        with open(os.path.join(self.work, "src/app.py"), "w") as f:
+            f.write("x\n" * 40)
+        self.commit("src/app.py")
+        run = self.run_script("start", "claude")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        calls = self.calls(run.stdout)
+        self.assertEqual(len(calls), 2, run.stdout)
+        self.assertIn('model_id: "openai/gpt-6.1-terra", reasoning_mode: "low"', calls[0])
+        self.assertIn('model_id: "openai/gpt-6.2-sol", reasoning_mode: "medium"', calls[1])
+        self.assertTrue(all('start: { machine: "shared"' in call for call in calls), calls)
+        self.assertNotIn("subagent.start", run.stdout)
+        self.assertIn("await Promise.all([", run.stdout)
+
+    def test_the_axes_on_one_model_share_its_call(self):
+        os.makedirs(os.path.join(self.work, "docs/agents"))
+        with open(os.path.join(self.work, "docs/agents/review.md"), "w") as f:
+            f.write("```review-paths\nfull money: ^app/finances/\n```\n")
+        self.commit("app/finances/price.py")
+        calls = self.calls(self.run_script("start", "codex").stdout)
+        self.assertEqual(len(calls), 2, calls)
+        for axis in ("standards (Opus)", "spec (Opus)", "correctness (Opus)"):
+            self.assertIn(axis, calls[0])
+        self.assertIn("correctness (Sol)", calls[1])
+        self.assertIn("SKILL.md`, the Standards sub-agent", calls[0])
+
+    def test_the_printed_record_passes_the_check_once_filled_in(self):
+        # AGEN-13 and RUBE-61 had their first bodies refused for a missing readback line.
+        sha = self.commit("src/app.py")
+        out = self.run_script("start", "claude").stdout
+        record = out[out.index("## Review"):].replace("<sha>", sha).replace("<outcome>", "no findings")
+        self.assertIn("- readback (Terra): skipped, small diff", record)
+        path = os.path.join(self.tmp, "body.md")
+        with open(path, "w") as f:
+            f.write("## Summary\n\nx\n\n" + record)
+        run = self.run_script("check", "--body", path)
+        self.assertEqual(run.returncode, 0, run.stderr)
+
+    def test_start_without_a_family_is_refused_with_a_usage_line(self):
+        self.commit("src/app.py")
+        run = self.run_script("start")
+        self.assertEqual(run.returncode, 2)
+        self.assertNotIn("Traceback", run.stderr)
         self.assertTrue(run.stderr.startswith("usage: "), run.stderr)
 
 

@@ -32,5 +32,6 @@ Use `python3`: no `python` is on PATH. A machine without `shellcheck` cannot run
 command; say so in the PR, since CI will be its first run.
 
 When the lint reports the context budget, follow `AGENTS.md` § Every change: shorten first, and
-run `--update-budget` only for growth that earns its load. `--update-budget` rewrites every
-entry, so check that the diff of `tests/context-budget.json` holds only the files you changed.
+run `--update-budget` only for growth that earns its load. It sets the budgets of the files the
+branch changed (or the paths you name after it) and keeps every other one, so the diff of
+`tests/context-budget.json` holds only your files.

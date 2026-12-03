@@ -6,6 +6,11 @@ Usage, from a project checkout:
                                             remote default branch), uncommitted files included,
                                             then each reviewer's model id, reasoning mode and
                                             brief from agents/models.md, per author family
+  python3 -I review.py start <claude|codex> [base]
+                                            the calls that start that tier's reviewers when
+                                            that family wrote the change, one per model, and
+                                            the `## Review` record to fill in; pass the base
+                                            given to `tier`
   python3 -I review.py check --pr <n>       check PR <n>'s `## Review` record
   python3 -I review.py check --body <file> [--base <ref>]
                                             the same for a body not pushed yet, against HEAD and
@@ -42,6 +47,7 @@ review shows on the PR instead of passing quietly.
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 
@@ -53,13 +59,13 @@ HEAVY = {"sol", "opus"}  # the models that may run the correctness axis
 MODELS = {"sol", "opus", "terra", "luna", "sonnet"}
 LINE = "- <axis> (<model>): <outcome>"
 FAMILY = {"sol": "codex", "terra": "codex", "luna": "codex", "opus": "claude", "sonnet": "claude"}
-FLAGS = {"tier": set(), "check": {"--pr", "--body", "--base"}}
+FLAGS = {"tier": set(), "start": set(), "check": {"--pr", "--body", "--base"}}
 MODELS_MD = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "..", "agents", "models.md")
 INSTALLED = "~/.agents/workflow"
 BRIEFS = {"readback": "skills/code-review/READBACK.md", "correctness": "skills/code-review/CORRECTNESS.md",
           "standards": "skills/code-review/SKILL.md", "spec": "skills/code-review/SKILL.md"}
 AUTHORS = {"claude": "Claude", "codex": "Codex"}
-USAGE = "usage: review.py tier [base] | check [--pr <n> | --body <file> [--base <ref>]]"
+USAGE = "usage: review.py tier [base] | start <claude|codex> [base] | check [--pr <n> | --body <file> [--base <ref>]]"
 
 
 def git(*args):
@@ -267,27 +273,65 @@ def line_counts(base):
     return counts
 
 
-def print_tier(base, rules):
+def plan(base, rules):
+    """The branch's tier, the paths that raised it, its reviewers' requirements and, for a small diff, its line count."""
     paths = sorted(set(lines(git("diff", "--name-only", f"{base}...HEAD")))
                    | set(lines(git("diff", "--name-only", "HEAD")))
                    | set(lines(git("ls-files", "--others", "--exclude-standard"))))
     tier, reasons = tier_of(paths, rules)
-    print(f"Tier: {tier}")
-    for r in reasons:
-        print(f"  {r}")
     needs = requirements(tier, rules)
     n = small(tier, line_counts(base), rules)
     if n is not None:
-        print(f"Small: {n} changed line{'' if n == 1 else 's'} outside the quiet paths (limit {SMALL_LINES})")
         needs = [r for r in needs if r[0] != "readback"]
     with open(MODELS_MD, encoding="utf-8") as f:
         models = load_models(f.read())
+    return tier, reasons, needs, n, models
+
+
+def print_tier(base, rules):
+    tier, reasons, needs, n, models = plan(base, rules)
+    print(f"Tier: {tier}")
+    for r in reasons:
+        print(f"  {r}")
+    if n is not None:
+        print(f"Small: {n} changed line{'' if n == 1 else 's'} outside the quiet paths (limit {SMALL_LINES})")
     print(f"Each reviewer's task opens with {INSTALLED}/agents/reviewer.md, then its brief.")
     for author, name in AUTHORS.items():
         print(f"When {name} wrote it:")
         for axis, model_id, effort, brief in reviewers(needs, author, models):
             print(f"  {axis}: {model_id}, reasoning {effort}, brief {INSTALLED}/{brief}")
+    print(f"Start them with `review.py start <claude|codex> {shlex.quote(base)}`, which prints the calls and the record.")
     print("Reviewers: " + ", ".join(label(r) for r in needs))
+
+
+def print_start(author, base, rules):
+    """The program that starts the round's reviewers, one create call per model, and the record they fill."""
+    tier, _, needs, n, models = plan(base, rules)
+    names = {model_id: name.capitalize() for name, model_id in models["ids"].items()}
+    calls = {}
+    for axis, model_id, effort, brief in reviewers(needs, author, models):
+        part = f", the {axis.capitalize()} sub-agent" if axis in ("standards", "spec") else ""
+        prompt = (f"Before anything else, read `{INSTALLED}/agents/reviewer.md` and follow it. "
+                  f"Your brief is `{INSTALLED}/{brief}`{part}. <the change, its diff command, the spec>")
+        calls.setdefault((model_id, effort), []).append(
+            f"{{ title: {json.dumps(f'Review round 1: {axis} ({names[model_id]})')}, prompt: {json.dumps(prompt)} }}")
+    print("Run this in one program, one call per model, with each prompt filled in:")
+    print("await Promise.all([")
+    for (model_id, effort), tasks in calls.items():
+        print(f"  tools.subagent.create({{ tasks: [{', '.join(tasks)}], start: {{ machine: \"shared\", "
+              f"model: {{ model_id: {json.dumps(model_id)}, reasoning_mode: {json.dumps(effort)} }} }} }}),")
+    print("]);")
+    print()
+    print("The PR body's record (the pr skill § Review), with the reviewed commit and each outcome:")
+    print("## Review")
+    print()
+    print(f"Tier: {tier}, reviewed <sha>")
+    print()
+    if n is not None:
+        _, model_id, _, _ = reviewers([("readback", None)], author, models)[0]
+        print(f"- readback ({names[model_id]}): skipped, small diff")
+    for axis, model_id, _, _ in reviewers(needs, author, models):
+        print(f"- {axis} ({names[model_id]}): <outcome>")
 
 
 def run_check(args, rules):
@@ -327,15 +371,21 @@ def run_check(args, rules):
 
 
 def main(argv):
-    if not argv or argv[0] not in ("tier", "check"):
+    if not argv or argv[0] not in ("tier", "start", "check"):
         sys.exit(__doc__)
     unknown = [a for a in argv[1:] if a.startswith("-") and a not in FLAGS[argv[0]]]
     if unknown:
         print(f"{USAGE} (unknown option {unknown[0]})", file=sys.stderr)
         return 2
+    if argv[0] == "start" and (len(argv) < 2 or argv[1] not in AUTHORS):
+        print(f"{USAGE} (start needs the author's family: claude or codex)", file=sys.stderr)
+        return 2
     rules = load_rules(git("rev-parse", "--show-toplevel"))
     if argv[0] == "tier":
         print_tier(argv[1] if len(argv) > 1 else default_base(), rules)
+        return 0
+    if argv[0] == "start":
+        print_start(argv[1], argv[2] if len(argv) > 2 else default_base(), rules)
         return 0
     return run_check(argv[1:], rules)
 

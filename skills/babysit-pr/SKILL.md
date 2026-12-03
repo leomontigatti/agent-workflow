@@ -64,7 +64,7 @@ The first row that holds decides:
 | `state` is `MERGED`                                                                     | Step 5 as MERGED.                |
 | `state` is `CLOSED`                                                                     | Step 5 as BLOCKED.               |
 | `mergeable` is `CONFLICTING` or `mergeStateStatus` is `DIRTY`                           | Step 4b.                         |
-| a check still running, a required one not reported yet, or `mergeStateStatus` `UNKNOWN` | See below.                       |
+| a check still running, a required one not reported yet, a head with no checks where CI runs, or `mergeStateStatus` `UNKNOWN` | See below. |
 | an unresolved thread, an unanswered review-body finding, or a red check                 | Step 3.                          |
 | a draft, `CHANGES_REQUESTED`, or `mergeStateStatus` `BLOCKED`                           | Step 5 as BLOCKED, naming which. |
 | `mergeStateStatus` is `BEHIND`                                                          | Step 4b.                         |
@@ -73,7 +73,10 @@ The first row that holds decides:
 Every context branch protection requires must be in the rollup and finished, or a fresh push
 reads as green before CI has started:
 `gh api 'repos/{owner}/{repo}/branches/<base>' --jq '.protection.required_status_checks.contexts'`.
-A base without protection (a stacked layer's) requires none.
+A base without protection (a stacked layer's) requires none, so a head with no checks at all
+is matched by the running row instead: **CI runs** for a PR when a workflow in the head
+branch's `.github/workflows/` triggers on `pull_request` and its `branches` filter, if any,
+names the PR's base, and its `paths` filter, if any, matches a file the PR changes.
 
 A review-body finding is one a reviewer puts in its review's body rather than in a thread (an
 outside-diff comment, a nitpick); it is unanswered until a top-level comment from someone other
@@ -88,15 +91,19 @@ take those on this wake, in this order:
 
 - a red check, an unresolved thread or an unanswered review-body finding: go to step 3 now, since
   no wake follows when the remaining checks finish;
-- other checks finished and a required one unreported, or a wake saying the head still has no
-  checks: step 5 as BLOCKED, naming it;
+- a head with no checks where CI runs: register a ten-minute wait with the platform's wait tool, since no check
+  wake comes for a run GitHub never created. On that wake, a head still without checks gets the
+  PR closed and reopened once (`gh pr close <n> && gh pr reopen <n>`), which starts the run, and
+  the same wait again; a head without checks after that is step 5 as BLOCKED;
+- a required check still running when `gh run view <run-id> --json status` reads `completed`:
+  `gh run rerun <run-id>` once, and end your turn; a refused rerun is step 5 as BLOCKED;
+- other checks finished and a required one unreported: step 5 as BLOCKED, naming it;
 - `mergeStateStatus` `UNKNOWN` with nothing running: read the round once more, and if it still
   says `UNKNOWN`, step 5 as BLOCKED;
 - after a `gh run rerun`, with the required checks passed and only optional ones left to finish:
   step 5 as BLOCKED, naming them.
 
-Otherwise end your turn: the next wake reads the round again. A head with no checks yet counts as
-running; one that still has none on the next wake is step 5 as BLOCKED, naming it. A message from
+Otherwise end your turn: the next wake reads the round again. A message from
 the user is a wake too: read the round before answering it.
 
 ## 3. Triage the round
@@ -116,7 +123,10 @@ whole job, ending in container cleanup: the failure sits just before the last `#
 - Caused by the diff: **fix**. A red review-record check is fixed in the PR body, by the record
   its log asks for, after running any review round it names.
 - A flake (a timeout, a runner or network error): `gh run rerun <run-id> --failed`, once per head
-  commit. The same failure twice is not a flake.
+  commit, once `gh run view <run-id> --json status` reads `completed`. While the run is still in
+  progress GitHub refuses the rerun and no wake comes, so register a ten-minute wait and read the
+  status again on that wake, at most twice; a run still in progress after that, or a refused
+  rerun, is step 5 as BLOCKED. The same failure twice is not a flake.
 - Anything else: **ask**.
 
 ## 4. Answer the round

@@ -112,5 +112,60 @@ expect_tree "a shrink passes" "" "sed -i '\$d' skills/tdd/SKILL.md"
 expect_tree "update-budget accepts growth" "" \
   'echo more >>skills/tdd/SKILL.md && python3 -I tests/lint_skills.py --update-budget >/dev/null'
 
+# --update-budget sets only the budgets of the files the branch changed: in AGEN-18 a full
+# rewrite lowered two skills that had shrunk on main, whose budgets main had kept, inside an
+# unrelated PR.
+budget_of() { python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["on-load"][sys.argv[2]])' "$@"; }
+work="$(mktemp -d)"
+cp -r "$repo/." "$work"
+rm -rf "$work/.git"
+(
+  cd "$work" &&
+    git init -q -b main && git -c user.email=t@t -c user.name=t add -A &&
+    git -c user.email=t@t -c user.name=t commit -q -m base &&
+    git update-ref refs/remotes/origin/main HEAD &&
+    git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main &&
+    sed -i '$d' skills/grilling/SKILL.md &&
+    git -c user.email=t@t -c user.name=t commit -q -am "shrink grilling on main" &&
+    git update-ref refs/remotes/origin/main HEAD &&
+    git checkout -q -b feat && echo more >>skills/tdd/SKILL.md &&
+    python3 -I tests/lint_skills.py --update-budget >/dev/null
+) || { echo "FAIL scoped update-budget: the setup failed"; fail=1; }
+grilling_before="$(cd "$repo" && budget_of tests/context-budget.json skills/grilling/SKILL.md)"
+if [[ "$(budget_of "$work/tests/context-budget.json" skills/grilling/SKILL.md)" != "$grilling_before" ]]; then
+  echo "FAIL scoped update-budget: an unchanged file's budget moved"; fail=1
+elif [[ "$(budget_of "$work/tests/context-budget.json" skills/tdd/SKILL.md)" != "$(wc -c <"$work/skills/tdd/SKILL.md" | tr -d ' ')" ]]; then
+  echo "FAIL scoped update-budget: the changed file's budget did not move"; fail=1
+else
+  echo "ok   scoped update-budget"
+fi
+(cd "$work" && python3 -I tests/lint_skills.py --update-budget skills/grilling/SKILL.md >/dev/null)
+if [[ "$(budget_of "$work/tests/context-budget.json" skills/grilling/SKILL.md)" == "$(wc -c <"$work/skills/grilling/SKILL.md" | tr -d ' ')" ]]; then
+  echo "ok   update-budget on a named path"
+else
+  echo "FAIL update-budget on a named path: its budget did not move"; fail=1
+fi
+if (cd "$work" && python3 -I tests/lint_skills.py --update-budget ./skills/nope/SKILL.md 2>/dev/null); then
+  echo "FAIL update-budget on an unknown path: it passed"; fail=1
+else
+  echo "ok   update-budget refuses an unknown path"
+fi
+# The conflict rule in AGENTS.md runs --update-budget with a merge from main still in progress.
+(
+  cd "$work" && git checkout -q -- . &&
+    git checkout -q -b behind main~1 && echo more >>skills/tdd/SKILL.md &&
+    git -c user.email=t@t -c user.name=t commit -q -am "grow tdd" &&
+    git -c user.email=t@t -c user.name=t merge -q --no-commit --no-ff origin/main >/dev/null &&
+    python3 -I tests/lint_skills.py --update-budget >/dev/null
+) || { echo "FAIL update-budget mid-merge: the setup failed"; fail=1; }
+if [[ "$(budget_of "$work/tests/context-budget.json" skills/grilling/SKILL.md)" != "$grilling_before" ]]; then
+  echo "FAIL update-budget mid-merge: a file only main changed had its budget moved"; fail=1
+elif [[ "$(budget_of "$work/tests/context-budget.json" skills/tdd/SKILL.md)" != "$(wc -c <"$work/skills/tdd/SKILL.md" | tr -d ' ')" ]]; then
+  echo "FAIL update-budget mid-merge: the branch's own file kept its old budget"; fail=1
+else
+  echo "ok   update-budget mid-merge keeps main's files"
+fi
+rm -rf "$work"
+
 if python3 -I "$repo/tests/lint_skills.py" >/dev/null; then echo "ok   the repo itself passes"; else echo "FAIL the repo itself"; fail=1; fi
 exit "$fail"
