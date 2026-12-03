@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Lint the shared skills and agent briefs against the rules a shared file must keep.
 
-Usage: python3 -I tests/lint_skills.py [--update-budget]
+Usage: python3 -I tests/lint_skills.py [--update-budget [path...]]
 
 Fails (exit 1) when:
 
@@ -22,9 +22,13 @@ A context load is text an agent's window carries. Two kinds are budgeted, in byt
 - `always`: a skill's description, which every session of every project loads whether or not it fires;
 - `on-load`: a whole `SKILL.md` or agent brief, loaded each time it is invoked.
 
-Growth is a decision, so it shows in the PR: `--update-budget` rewrites the budgets to the
-current sizes, and the diff of `tests/context-budget.json` is the growth a reviewer weighs.
-Shrinking never fails; run `--update-budget` to lower the ceiling.
+Growth is a decision, so it shows in the PR: `--update-budget` sets the budgets of the files the
+branch changed since its merge-base with the remote default branch to their current sizes, or of
+the paths it is given, and the diff of `tests/context-budget.json` is the growth a reviewer
+weighs. Every other budget stays as it is, so a file that shrank on the default branch is not
+lowered inside an unrelated PR; with no git history to read, it rewrites them all. A file with no
+budget gets one, and a gone file's budget goes, either way. Shrinking never fails; run
+`--update-budget` on the branch that shrank a file to lower its ceiling.
 
 "Shared file" means everything under `skills/` and `agents/`. Paths are checked in inline code and
 link targets; commands in inline code and fenced blocks, and the unambiguous ones in prose too.
@@ -34,6 +38,7 @@ import fnmatch
 import json
 import os
 import re
+import subprocess
 import sys
 import tempfile
 
@@ -314,6 +319,45 @@ def check_budget(loads):
             report(BUDGET, 1, f"{kind} {path}: budget for a file that is gone; run --update-budget")
 
 
+def changed_paths():
+    """Paths the branch changed, committed or not: those that differ both from its merge-base with
+    the remote default branch and from that branch's tip, so a merge from it in progress adds
+    nothing of its own. None when there is no git history to read."""
+    def git(*args):
+        try:
+            run = subprocess.run(["git", "-C", ROOT, *args], capture_output=True, text=True)
+        except FileNotFoundError:
+            return None
+        return [p for p in re.split(r"[\0\n]", run.stdout) if p] if run.returncode == 0 else None
+    top = git("rev-parse", "--show-toplevel")
+    if not top or os.path.realpath(top[0]) != os.path.realpath(ROOT):
+        return None
+    tip = git("symbolic-ref", "-q", "refs/remotes/origin/HEAD")
+    base = tip and git("merge-base", "HEAD", tip[0])
+    if not base:
+        return None
+    since_base = git("diff", "-z", "--name-only", base[0])
+    since_tip = git("diff", "-z", "--name-only", tip[0])
+    untracked = git("ls-files", "-z", "--others", "--exclude-standard")
+    if None in (since_base, since_tip, untracked):
+        return None
+    return set(since_base) & set(since_tip) | set(untracked)
+
+
+def scoped_budget(loads, paths):
+    """loads, with every budget outside paths kept at its committed value."""
+    try:
+        budget = json.load(open(BUDGET, encoding="utf-8"))
+    except FileNotFoundError:
+        return loads
+    out = {}
+    for kind, sizes in loads.items():
+        allowed = budget.get(kind, {})
+        out[kind] = {path: size if path in paths or path not in allowed else allowed[path]
+                     for path, size in sizes.items()}
+    return out
+
+
 def write_budget(loads):
     # Written whole to this run's own file, then swapped in: an interrupted or concurrent run
     # leaves the old budget or a whole new one, never a partial file.
@@ -341,11 +385,22 @@ def walk(dirs, exts):
 
 
 def main():
-    if sys.argv[1:] == ["--update-budget"]:
-        write_budget(context_loads())
+    if sys.argv[1:2] == ["--update-budget"]:
+        loads = context_loads()
+        named = {os.path.normpath(p) for p in sys.argv[2:]}
+        unknown = sorted(p for p in named if not any(p in sizes for sizes in loads.values()))
+        if unknown:
+            print(f"--update-budget: no budgeted file at {', '.join(unknown)}; name it from the repo root",
+                  file=sys.stderr)
+            return 64
+        paths = named or changed_paths()
+        if paths is None:
+            print("--update-budget: no git history of this repo to read, so every budget is rewritten; "
+                  "keep only your files' lines in the diff", file=sys.stderr)
+        write_budget(loads if paths is None else scoped_budget(loads, paths))
         return 0
     if sys.argv[1:]:
-        print("usage: lint_skills.py [--update-budget]", file=sys.stderr)
+        print("usage: lint_skills.py [--update-budget [path...]]", file=sys.stderr)
         return 64
 
     contract = contract_entries()
