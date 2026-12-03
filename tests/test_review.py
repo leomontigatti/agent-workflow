@@ -322,7 +322,9 @@ class TierCommand(Checkout):
             run = self.run_script(*args)
             self.assertEqual(run.returncode, 0, run.stderr)
             self.assertIn("Tier: readback+correctness", run.stdout)
-        self.assertIn("review.py start <claude|codex> HEAD~1`", self.run_script("tier", "HEAD~1").stdout)
+        self.assertIn("review.py start <claude|codex> 'HEAD~1'`", self.run_script("tier", "HEAD~1").stdout)
+        self.assertIn("review.py start <claude|codex> 'HEAD@{0 seconds ago}'`",
+                      self.run_script("tier", "HEAD@{0 seconds ago}").stdout)
 
     def test_the_tier_line_comes_first_and_each_reviewer_follows_with_its_effort_and_brief(self):
         os.makedirs(os.path.join(self.work, "src"))

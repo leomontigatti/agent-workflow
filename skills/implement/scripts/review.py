@@ -47,6 +47,7 @@ review shows on the PR instead of passing quietly.
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 
@@ -299,7 +300,7 @@ def print_tier(base, rules):
         print(f"When {name} wrote it:")
         for axis, model_id, effort, brief in reviewers(needs, author, models):
             print(f"  {axis}: {model_id}, reasoning {effort}, brief {INSTALLED}/{brief}")
-    print(f"Start them with `review.py start <claude|codex> {base}`, which prints the calls and the record.")
+    print(f"Start them with `review.py start <claude|codex> {shlex.quote(base)}`, which prints the calls and the record.")
     print("Reviewers: " + ", ".join(label(r) for r in needs))
 
 
