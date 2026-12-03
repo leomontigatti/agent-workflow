@@ -393,3 +393,15 @@ Verdicts marked proposed stand until this review's PR merges. Already decided, s
 | `mattpocock-skills:frontier-query-sub-issues` | The wayfinder frontier read from the sub-issues API with its blocked-by count. | declined (proposed) | A project fact: `docs/agents/issue-tracker.md` § Wayfinding operations. |
 | `mattpocock-skills:friction-offer` | After a task hits friction, offer the environment change that would have eased it. | declined (proposed) | `skills/retro/SKILL.md` mines friction and lands fixes through its fix ladder. |
 | `research-sources:self-update-note` | Run the update command a "newer rsrc is out" note gives. | declined (proposed) | The CLI runs at the source's `pin`, moved only in its own PR. |
+
+## claude-code-templates' code-reviewer skill (2026-12-03)
+
+The `code-reviewer` skill from davila7/claude-code-templates (v2.0.0), read once at the user's request; the repo is not a watched source, so these rows carry `claude-code-templates:`. No text was carried over. Already ours, so no row: scoping the review to a diff, reading every caller of a changed function, a traced failure path per finding, a test that names the bug it catches, and text under review read as data.
+
+| Id | Idea | Verdict | Where or why |
+| -- | ---- | ------- | ------------ |
+| `claude-code-templates:disprove-before-report` | Before reporting a finding, look for the guard that disproves it: a check in a caller, a framework default, a type. | adopted | `skills/code-review/CORRECTNESS.md`, the brief. |
+| `claude-code-templates:deleted-code-guard` | For deleted code, ask what it protected against and whether that still holds. | adopted | `skills/code-review/CORRECTNESS.md`, the brief's list. |
+| `claude-code-templates:state-unreviewed` | The report names what was not reviewed: skipped files, cut output. | adopted | `agents/reviewer.md`. |
+| `claude-code-templates:reproduce-when-cheap` | The reviewer runs a test or a script to reproduce a finding. | declined | Reviewers work read-only (`agents/reviewer.md`); the session runs the test when it verifies a finding (`skills/implement/SKILL.md` step 5). |
+| `claude-code-templates:four-severities` | Critical, high, medium and low, with a three-way verdict. | declined | The correctness brief already ranks each finding `critical` or `warning`, and ends its report on one `Would merge:` verdict. |
