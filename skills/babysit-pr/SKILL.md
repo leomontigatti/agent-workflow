@@ -88,15 +88,19 @@ take those on this wake, in this order:
 
 - a red check, an unresolved thread or an unanswered review-body finding: go to step 3 now, since
   no wake follows when the remaining checks finish;
-- other checks finished and a required one unreported, or a wake saying the head still has no
-  checks: step 5 as BLOCKED, naming it;
+- a head with no checks: register a ten-minute wait with the platform's wait tool, since no check
+  wake comes for a run GitHub never created. On that wake, a head still without checks gets the
+  PR closed and reopened once (`gh pr close <n> && gh pr reopen <n>`), which starts the run, and
+  the same wait again; a head without checks after that is step 5 as BLOCKED;
+- a required check still running when `gh run view <run-id> --json status` reads `completed`:
+  `gh run rerun <run-id>` once, and end your turn; a refused rerun is step 5 as BLOCKED;
+- other checks finished and a required one unreported: step 5 as BLOCKED, naming it;
 - `mergeStateStatus` `UNKNOWN` with nothing running: read the round once more, and if it still
   says `UNKNOWN`, step 5 as BLOCKED;
 - after a `gh run rerun`, with the required checks passed and only optional ones left to finish:
   step 5 as BLOCKED, naming them.
 
-Otherwise end your turn: the next wake reads the round again. A head with no checks yet counts as
-running; one that still has none on the next wake is step 5 as BLOCKED, naming it. A message from
+Otherwise end your turn: the next wake reads the round again. A message from
 the user is a wake too: read the round before answering it.
 
 ## 3. Triage the round
