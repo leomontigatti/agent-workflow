@@ -29,6 +29,10 @@ A skeleton runs to tens of kilobytes, and a shell prints only its start: reading
 - **Wrong approach**: the work got done, but by a longer road than a path visible at the time (a tool, a script, a skill, a different seam) would have taken. Name the shorter path and what in the environment hid it.
 - **Compaction**: a session long enough to compact; note what the work was and whether it lost the thread afterwards.
 
+## Docs
+
+The parent hands you the repo's routed docs, each with the trigger its `AGENTS.md` line gives. Per session, add to the block one line: `Docs: opened <paths> · unopened with trigger met <path> (line N, what met it)`. A doc whose trigger the session never met is not listed.
+
 ## Return
 
 One block per session, in the order given, every session accounted for. A session with no friction gets one line saying so: that is a finding.
