@@ -26,8 +26,8 @@ A project has a single context:
 An ADR records why; the code says what is. When your output contradicts an ADR, say so rather than
 silently overriding it: "Contradicts ADR-0002, but worth reopening because…". When the code
 already contradicts one, the code is current: raise the mismatch with the user, who rules which of
-the two changes. A reversal is a new ADR, and the one it supersedes is deleted in the same change:
-git keeps the record, and a reader finds only decisions in force.
+the two changes. When a decision changes, [ADR-FORMAT.md](./ADR-FORMAT.md) § When a decision changes
+says what to write and what to delete.
 
 `python3 -I ~/.agents/workflow/skills/domain-modeling/scripts/anchors.py` lists every ADR and
 glossary term whose **anchor** has left the code. Run it before relying on either and after
@@ -53,17 +53,11 @@ When the user states how something works, check whether the code agrees. If you 
 
 ### Update GLOSSARY.md inline
 
-When a term the code already names is resolved, update `GLOSSARY.md` right there. Don't batch these up: capture them as they happen. A term for something not built yet goes into the spec or issue that plans it, and enters `GLOSSARY.md` in the change that introduces its identifier: every glossary term is one the code names, a retired one, or a **spoken term**: a concept the user names in conversation that no identifier carries, kept so an agent knows what they mean, and added when the user uses the phrase for something already built. Use the format in [GLOSSARY-FORMAT.md](./GLOSSARY-FORMAT.md).
+When a term the code already names is resolved, update `GLOSSARY.md` right there. Don't batch these up: capture them as they happen. A term for something not built yet goes into the spec or issue that plans it, and enters `GLOSSARY.md` in the change that introduces its identifier: every glossary term is one the code names, a retired one, or a **spoken term**. When the user names a concept no identifier carries, or you write any entry, read [GLOSSARY-FORMAT.md](./GLOSSARY-FORMAT.md): it defines a spoken term, says when to add one, and gives the entry format.
 
 `GLOSSARY.md` should be totally devoid of implementation details. Do not treat `GLOSSARY.md` as a spec, a scratch pad, or a repository for implementation decisions.
 
 ### Offer ADRs sparingly
 
 An ADR is the last resort: a decision that a type, a lint rule or a test can hold lives there,
-where a break fails a check. Only offer to create an ADR when all three are true:
-
-1. **Hard to reverse**: the cost of changing your mind later is meaningful
-2. **Surprising without context**: a future reader will wonder "why did they do it this way?"
-3. **The result of a real trade-off**: there were genuine alternatives and you picked one for specific reasons
-
-If any of the three is missing, skip the ADR. Use the format in [ADR-FORMAT.md](./ADR-FORMAT.md).
+where a break fails a check. Before offering to create one, read [ADR-FORMAT.md](./ADR-FORMAT.md) § When to offer an ADR: all three of its tests must hold, and when one is missing, skip the ADR. It also gives the format.

@@ -13,7 +13,8 @@ moment it is tagged, so each change goes through a PR and nothing is committed t
 - `agents/`: the reviewer, research and implementer briefs, and [`models.md`](agents/models.md),
   the one table of which model each role runs on, with each model's id in its `model-ids` block.
 - `lib/`: Python modules more than one skill's script imports, by its real path:
-  [`parts.py`](lib/parts.py) cuts a review script's output into parts that each fit one Read.
+  [`parts.py`](lib/parts.py) cuts a review script's output into parts that each fit one Read,
+  [`model_ids.py`](lib/model_ids.py) reads the `model-ids` block.
 - `upstreams/`: the watched upstream repos, their watermarks, and every verdict on an idea from
   them ([`decisions.md`](upstreams/decisions.md)). Upstream URLs live there and in `NOTICE`
   only.

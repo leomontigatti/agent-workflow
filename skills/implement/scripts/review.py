@@ -51,6 +51,9 @@ import shlex
 import subprocess
 import sys
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "..", "lib"))
+import model_ids  # noqa: E402
+
 TIERS = ["readback", "readback+correctness", "full"]
 QUIET_DEFAULT = [r"\.md$", r"^docs/", r"^\.agents/", r"^\.claude/", r"^\.codex/", r"^\.vscode/",
                  r"^\.github/labels\.json$", r"^NOTICE$", r"^LICENSE$"]
@@ -137,18 +140,7 @@ def load_models(text):
         if line.startswith("|") and len(cells) >= 4 and not set(cells[0]) <= set("- "):
             for role in cells[0].split(","):
                 rows[role.strip().lower()] = (cells[2], cells[3])
-    blocks = re.findall(r"^```model-ids[ \t]*\n(.*?)^```[ \t]*$", text, re.M | re.S)
-    if len(blocks) != 1:
-        sys.exit(f"agents/models.md needs one ```model-ids block, and has {len(blocks)}")
-    ids = {}
-    for raw in blocks[0].splitlines():
-        if not raw.strip():
-            continue
-        if not (m := re.match(r"^\s*(\w+):\s*([\w.-]+/[\w.-]+)\s*$", raw)):
-            sys.exit(f"agents/models.md model-ids: cannot read line: {raw.strip()}")
-        if m.group(1).lower() in ids:
-            sys.exit(f"agents/models.md model-ids: {m.group(1)} has two lines")
-        ids[m.group(1).lower()] = m.group(2)
+    ids = model_ids.read(text)
     return {"rows": rows, "ids": ids}
 
 

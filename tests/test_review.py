@@ -445,8 +445,9 @@ class StartCommand(Checkout):
         self.assertEqual(run.returncode, 0, run.stderr)
         calls = self.calls(run.stdout)
         self.assertEqual(len(calls), 2, run.stdout)
-        self.assertIn('model_id: "openai/gpt-6.1-terra", reasoning_mode: "low"', calls[0])
-        self.assertIn('model_id: "openai/gpt-6.2-sol", reasoning_mode: "medium"', calls[1])
+        ids = review.load_models(open(os.path.join(ROOT, "agents", "models.md"), encoding="utf-8").read())["ids"]
+        self.assertIn(f'model_id: "{ids["terra"]}", reasoning_mode: "low"', calls[0])
+        self.assertIn(f'model_id: "{ids["sol"]}", reasoning_mode: "medium"', calls[1])
         self.assertTrue(all('start: { machine: "shared"' in call for call in calls), calls)
         self.assertNotIn("subagent.start", run.stdout)
         self.assertIn("await Promise.all([", run.stdout)

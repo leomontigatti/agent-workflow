@@ -11,8 +11,8 @@ A prototype is **throwaway code that answers a question**. The question decides 
 
 Identify which question is being answered, using the user's prompt, the surrounding code, or by asking if the user is around:
 
-- **"Does this logic / state model feel right?"** → [LOGIC.md](LOGIC.md). Build a single shareable HTML file (free-play buttons plus tabbed guided walkthroughs) that pushes the state machine through cases that are hard to reason about on paper, and that a non-developer can drive.
-- **"What should this look like?"** → [UI.md](UI.md). Generate structurally different UI variations (one, for a change with no real choice) on the real routes, switchable via a URL search param and a floating bottom bar; the user picks the winner in a live preview.
+- **"Does this logic / state model feel right?"** → [LOGIC.md](LOGIC.md): a shareable HTML demo that a non-developer drives.
+- **"What should this look like?"** → [UI.md](UI.md): variations on the real routes, which the user switches between in a live preview.
 
 The two branches produce very different artifacts, so getting this wrong wastes the whole prototype. If the question is genuinely ambiguous and the user isn't reachable, default to whichever branch better matches the surrounding code (a backend module → logic; a page or component → UI) and state the assumption at the top of the prototype.
 
