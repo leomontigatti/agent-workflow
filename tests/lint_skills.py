@@ -7,6 +7,7 @@ Fails (exit 1) when:
 
 - a shared file names a project command (`pnpm`, `uv`, `just`, `vp`, ...);
 - a shared file names a project file that `contract.md` does not list;
+- a shared file links to a file `contract.md` lists, where it should name it in inline code;
 - a relative Markdown link, or its anchor, does not resolve, anywhere in the repo;
 - a skill's frontmatter `name:` is not its folder name, which the Skill tool calls it by;
 - a skill's frontmatter holds an unquoted value that YAML rejects or cuts short (a `: ` or a ` #`
@@ -15,6 +16,9 @@ Fails (exit 1) when:
   listed below);
 - a shared file or `contract.md` names a platform the workflow no longer runs on, or one of its
   tools;
+- a model id from the `model-ids` block of `agents/models.md`, with or without its provider prefix,
+  is written anywhere else in the repo, except `tests/` (fixtures assert on ids) and
+  `upstreams/decisions.md` (a log);
 - a context load grows past its budget in `tests/context-budget.json`, or has no budget there.
 
 A context load is text an agent's window carries. Two kinds are budgeted, in bytes:
@@ -42,10 +46,15 @@ import subprocess
 import sys
 import tempfile
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "lib"))
+import model_ids  # noqa: E402
+
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.realpath(__file__)), ".."))
 BUDGET = os.path.join(ROOT, "tests", "context-budget.json")
 SHARED_DIRS = ["skills", "agents"]
 INSTALL_ROOT = "~/.agents/workflow/"
+MODEL_ID_HOME = os.path.join("agents", "models.md")
+MODEL_ID_EXEMPT = ("tests" + os.sep, os.path.join("upstreams", "decisions.md"))
 
 # Commands that only exist in some projects. In code they are matched at a command position; in
 # prose only the ones that are never an English word.
@@ -171,6 +180,9 @@ def check_paths(path, lines, contract):
     for i, line, in_fence in split_code(lines):
         if in_fence:
             continue
+        for target in LINK.findall(INLINE_CODE.sub("", line)):
+            if in_contract(target.partition("#")[0], contract):
+                report(path, i, f"contract file written as a link, name it in inline code: {target}")
         tokens = INLINE_CODE.findall(line) + [t.partition("#")[0] for t in LINK.findall(line)]
         for token in tokens:
             token = token.strip()
@@ -217,6 +229,23 @@ def check_retired(path, text):
     for i, line in enumerate(text.splitlines(), 1):
         for m in RETIRED_PLATFORM.finditer(line):
             report(path, i, f"names a retired platform: {m.group(1)}")
+
+
+def check_model_ids():
+    text = open(os.path.join(ROOT, MODEL_ID_HOME), encoding="utf-8").read()
+    ids = [w for full in model_ids.read(text).values() for w in (full, full.partition("/")[2])]
+    pattern = re.compile(r"(?<![\w-])(" + "|".join(map(re.escape, sorted(ids, key=len, reverse=True))) + r")(?![\w-]|\.\w)")
+    for path in walk(["."], ("",), hidden=True):
+        rel = os.path.relpath(path, ROOT)
+        if rel == MODEL_ID_HOME or rel.startswith(MODEL_ID_EXEMPT):
+            continue
+        try:
+            text = open(path, encoding="utf-8").read()
+        except (UnicodeDecodeError, OSError):
+            continue
+        for i, line in enumerate(text.splitlines(), 1):
+            for m in pattern.finditer(line):
+                report(path, i, f"model id outside agents/models.md: {m.group(1)}")
 
 
 FRONT_NAME = re.compile(r"""^name:\s*(?:"([^"]*)"|'([^']*)'|(\S*?))\s*(?:\s#.*)?$""")
@@ -375,10 +404,10 @@ def write_budget(loads):
         print(f"{kind}: {sum(sizes.values())} bytes over {len(sizes)} files")
 
 
-def walk(dirs, exts):
+def walk(dirs, exts, hidden=False):
     for d in dirs:
         for dirpath, dirnames, filenames in os.walk(os.path.join(ROOT, d)):
-            dirnames[:] = [n for n in dirnames if not n.startswith(".") and n != "__pycache__"]
+            dirnames[:] = [n for n in dirnames if n != "__pycache__" and (n != ".git" if hidden else not n.startswith("."))]
             for name in sorted(filenames):
                 if name.endswith(exts):
                     yield os.path.join(dirpath, name)
@@ -423,6 +452,7 @@ def main():
             check_paths(path, lines, contract)
             check_commands(path, lines)
 
+    check_model_ids()
     check_skill_names()
     check_frontmatter_values()
     check_budget(context_loads())
