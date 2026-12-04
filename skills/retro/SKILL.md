@@ -30,7 +30,7 @@ You propose; you change nothing. The user picks what to act on, and that work go
 
 7. **Verify** each finding against the environment before proposing anything. Read the repo's always-loaded files (`AGENTS.md`/`CLAUDE.md`, skill descriptions), its check commands (package scripts, lint config, hooks, CI), and the user's global ones. Classify the finding as **missing**, **unwired** (exists, nothing runs it), **weak** (exists, worded so it does not fire), or **ignored** (exists, fires, broken anyway). Check `git log` on the files involved: a fix landed inside the window is **holding** if later sessions are clean, **recurring** if they are not.
 
-8. **Sweep** the always-loaded files for **no-ops** (instructions the current model already follows without being told), stale lines, and meaning duplicated across files. Everything there costs context on every turn. A line is a no-op when a session that broke it is nowhere in the window: propose cutting it, and say which sessions you checked.
+8. **Sweep** the always-loaded files for **no-ops** (instructions the current model already follows without being told), stale lines, and meaning duplicated across files. Everything there costs context on every turn. A line no session broke is only a **candidate**: a rule every session obeyed because the line is there looks the same as one the model obeys by default, and cutting it removes the rule that works. Propose a cut only with evidence the default already matches: a session where the line was not loaded and the behaviour held, or a run of the task without the line. Otherwise list the line as a candidate to test, with how to run it without the line.
 
 9. **Report** to the contract below, write it to a new **retro record** `~/.local/state/retro/<YYYY-MM-DD>.md` (in a thread, whose machine is cleared, `retro/<YYYY-MM-DD>.md` in the user's drive), one per retro whatever repos it covered (when that file exists, from an earlier retro the same day, name it `<YYYY-MM-DD>-2.md`, `-3`, and so on), and stop. The record's `retro-window:` lines are how the next retro of each repo finds its start, wherever this one ran.
 
@@ -89,7 +89,10 @@ Proof: <for a check: the past mistake it must fail on>
 - <fix, commit or PR> · holding | recurring (<sessions>)
 
 ## Deletions
-- <file:line> · no-op | stale | duplicate of <file:line>
+- <file:line> · no-op (<session or run without the line, where the behaviour held>) | stale | duplicate of <file:line>
+
+## No-op candidates
+- <file:line> · <the run without the line that would settle it>
 
 ## One-offs
 - <one line each, no proposal>
@@ -100,4 +103,4 @@ Proof: <for a check: the past mistake it must fail on>
 retro-window: <repo> <from>..<to>
 ```
 
-The Enforcers table lists every rule a finding touched; a "none" row whose rule broke in the window is the strongest proposal there is. Up to 10 findings; the rest go to one-offs as single lines. Leave a section out when it is empty. End on one `retro-window:` line per repo, named by the last part of the `repo` path step 2 prints and the exact ISO timestamps of its window: the next retro of that repo starts its window from it. `## Outcomes` reads `pending` for every finding until step 10 fills it in.
+The Enforcers table lists every rule a finding touched; a "none" row whose rule broke in the window is the strongest proposal there is. Up to 10 findings; the rest go to one-offs as single lines. Leave a section out when it is empty. A line no session broke goes to No-op candidates, never to Deletions. End on one `retro-window:` line per repo, named by the last part of the `repo` path step 2 prints and the exact ISO timestamps of its window: the next retro of that repo starts its window from it. `## Outcomes` reads `pending` for every finding until step 10 fills it in.
