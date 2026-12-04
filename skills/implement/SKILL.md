@@ -58,10 +58,10 @@ against a race or an edge case that is unlikely to happen. Leave it out. A trace
 is never speculative, and neither is validating input where it enters from outside the system (a
 user, the network, another service).
 
-A race the change itself brings in is fixed. A race it only finds, and an edge case it finds or
-leaves unguarded in its own code, at any severity, a traced `critical` one included, is weighed by
-[WEIGHING.md](WEIGHING.md) and ends in one of two rulings: a **drop**, yours to make, which is one
-line in the final report, or an **ask**, which is the user's call.
+A race the change itself brings in is fixed. A race it only finds, or an edge case it finds or
+leaves unguarded in its own code, at any severity, a traced `critical` one included: read
+[WEIGHING.md](WEIGHING.md) before ruling on it. It ends in a **drop**, yours to make, or an
+**ask**, the user's call.
 
 Validate as you go: run `docs/agents/validation.md` § As you go for the slice each time it goes
 green.

@@ -18,14 +18,16 @@ diffs the watched paths between the watermark and its branch head, and writes, u
 Each output is cut into parts that each fit one Read.
 
 It changes nothing else. `mark` sets each source's `reviewed` to the head `collect` recorded, in
-the repo's working tree, and refuses unless the report file exists: the watermark moves only once
-the review it stands for is written down.
+the repo's working tree, and refuses unless the report file exists and holds the `# Upstream review: <date>` title and,
+for each watermark it moves, the `<id>: <old> → <new>` line: the watermark moves only once the
+review it stands for is written down.
 """
 
 import argparse
 import fnmatch
 import json
 import os
+import re
 import subprocess
 import sys
 from datetime import date
@@ -107,6 +109,20 @@ def mark(out, report):
         sys.exit(f"no report at {report}: write it before moving the watermarks")
     heads = json.load(open(os.path.join(out, "heads.json")))
     data = json.load(open(SOURCES, encoding="utf-8"))
+    text, fenced = "", False
+    for line in open(report, encoding="utf-8").read().splitlines():
+        if re.match(r"\s*(```|~~~)", line):
+            fenced = not fenced
+        elif not fenced:
+            text += line + "\n"
+    missing = [] if re.search(r"^# Upstream review: \S", text, re.M) else ["the title `# Upstream review: <date>`"]
+    for s in data["sources"]:
+        if s["id"] in heads and s["reviewed"] != heads[s["id"]]:
+            line = rf"^{re.escape(s['id'])}: {s['reviewed'][:7]} (→|->) {heads[s['id']][:7]}\b"
+            if not re.search(line, text, re.M):
+                missing.append(f"the line `{s['id']}: {s['reviewed'][:7]} → {heads[s['id']][:7]}, ...`")
+    if missing:
+        sys.exit(f"{report} lacks {'; '.join(missing)}: the watermarks stay where they are")
     for s in data["sources"]:
         if s["id"] in heads and s["reviewed"] != heads[s["id"]]:
             s["reviewed"] = heads[s["id"]]

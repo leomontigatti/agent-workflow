@@ -28,7 +28,7 @@ Each heading but a spoken term's is the canonical identifier, the name to use in
 in another language than the code's, follow it with `ui:` and the term the user sees. How prose
 borrows those terms is in the code-language rules `AGENTS.md` routes to.
 
-A **spoken term** is a concept the user names when talking that no identifier carries. Its heading
+A **spoken term** is a concept the user names when talking that no identifier carries, kept so an agent knows what they mean. Its heading
 is the phrase the user says, in the language you and the user talk in, with no backticks, so the
 anchors check reads no identifier from it. Its definition names at least one entry the code does
 name, which is what keeps it from drifting. Add one only when the user uses the phrase; a concept
