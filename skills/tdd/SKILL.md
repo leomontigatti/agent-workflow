@@ -24,9 +24,9 @@ See [tests.md](tests.md) for examples and [mocking.md](mocking.md) for mocking g
 
 A **seam** is the public boundary you test at: the interface where you observe behavior without reaching inside. Tests live at seams, never against internals.
 
-**Test only at pre-agreed seams.** Before writing any test, write down the seams under test and confirm them with the user. No test is written at an unconfirmed seam. You can't test everything, so agreeing the seams up front is how testing effort lands on the critical paths and complex logic instead of every edge case.
+**Test only at named seams.** Before writing any test, write down the seams under test: every test sits at a seam on that list. You can't test everything, so naming the seams up front is how testing effort lands on the critical paths and complex logic instead of every edge case. Take them from the ticket or spec when it names them. Otherwise pick them yourself and name them in your report: a seam is a reversible choice, so you build on your pick.
 
-Ask: "What's the public interface, and which seams should we test?" Propose from the behaviours at risk, not from the files: for each, the cheapest check that goes red on its bug (name the bug, as § Rules of the loop says), with a one-line note on what it catches and what it misses.
+Pick by asking "What's the public interface, and which seams catch its bugs?", from the behaviours at risk, not from the files: for each, the cheapest check that goes red on its bug (name the bug, as § Rules of the loop says), with a one-line note on what it catches and what it misses.
 
 - **No test**: the type checker, the schema or the framework proves it (§ What a good test is).
 - **A test at a seam**: domain logic, through its public interface.
@@ -34,7 +34,7 @@ Ask: "What's the public interface, and which seams should we test?" Propose from
 - **An end-to-end flow**: a critical user path an unrelated change could break, when the project runs such flows in CI. Extend an existing flow before adding one: each costs run time and flakiness on every PR.
 - **Verification only**: what a person judges on the screen (layout, spacing, how a screen reads). The `implement` skill's verification step proves it, and no test does.
 
-List with the proposal the existing tests the new ones make redundant (§ Keeping the suite lean). When a behaviour is a race, a retry or a state machine whose bug is costly and no test reliably reaches it, say so in the proposal: the user decides whether it needs more than a test.
+List with the seams the existing tests the new ones make redundant (§ Keeping the suite lean). When a behaviour is a race, a retry or a state machine whose bug is costly and no test reliably reaches it, say so with the seams: whether it needs more than a test is the user's call, an **ask** in the `implement` skill's final report.
 
 When the shape of that interface is itself in question (how deep the module is, where the seam belongs, what the interface should expose), use the `codebase-design` skill for the vocabulary. It is the shared source of the module, interface, depth, seam, adapter, leverage and locality terms, and it is a reference to consult, not a session to run.
 
@@ -52,7 +52,7 @@ When the shape of that interface is itself in question (how deep the module is, 
 
 - **Name the bug first.** Before writing a test, say which wrong implementation would make it fail. If the only answer is "someone changed the constant, the copy or the doc", do not write it: it is one of the anti-patterns above.
 - **Name only what it asserts.** Every clause of a test's name is a claim its assertions check: a role it says "every", a case it lists, a bound it names. Assert the clause, or cut it from the name.
-- **Refusal changes nothing.** A test of input the code rejects, or of a call that fails part-way through, asserts the error and also, read back through an agreed seam, that the stored data and counters the call must not touch are unchanged.
+- **Refusal changes nothing.** A test of input the code rejects, or of a call that fails part-way through, asserts the error and also, read back through a seam under test, that the stored data and counters the call must not touch are unchanged.
 - **Red before green.** Write the failing test first, then only enough code to pass it. Don't anticipate future tests or add speculative features.
 - **One slice at a time.** One seam, one test, one minimal implementation per cycle.
 - **Refactoring is not part of the loop.** It belongs to the review stage (see the `code-review` skill), not the red → green implementation cycle.
