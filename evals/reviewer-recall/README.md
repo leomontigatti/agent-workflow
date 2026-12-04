@@ -83,6 +83,9 @@ Every case is a bug the review caught anyway, so a consult moves a fix earlier a
   property of the model.
 - **The judge can be wrong.** Before acting on a surprising number, read the reviews behind it.
   Each one is `<case>.<model>.<run>.md` beside its verdict.
+- **A directory keeps one judge.** `grade` records the judge's model in `manifest.json` and refuses
+  a directory another judge graded: after the Sonnet line in `agents/models.md` changes, grade in
+  a new directory.
 - **The intent is the PR title only.** The PR body records the fix, so it would leak the answer.
 - **Time is wall seconds per review**, from launch to exit, so it moves with `--jobs` and the
   provider's load that day: compare models measured in one run.

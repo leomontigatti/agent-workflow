@@ -37,14 +37,21 @@ SOURCES = """{
 
 
 class Mark(unittest.TestCase):
-    def run_mark(self, heads, report=True):
+    def report_for(self, heads):
+        lines = ["# Upstream review: 2026-02-02", ""]
+        for s in json.loads(SOURCES)["sources"]:
+            if s["id"] in heads and s["reviewed"] != heads[s["id"]]:
+                lines.append(f"{s['id']}: {s['reviewed'][:7]} → {heads[s['id']][:7]}, 1 commits, 0 ideas (0 already decided)")
+        return "\n".join(lines) + "\n"
+
+    def run_mark(self, heads, report=True, text=None):
         d = tempfile.mkdtemp()
         upstreams.SOURCES = os.path.join(d, "sources.json")
         open(upstreams.SOURCES, "w", encoding="utf-8").write(SOURCES)
         json.dump(heads, open(os.path.join(d, "heads.json"), "w"))
         rep = os.path.join(d, "report.md")
         if report:
-            open(rep, "w").write("# report\n")
+            open(rep, "w", encoding="utf-8").write(self.report_for(heads) if text is None else text)
         upstreams.mark(d, rep)
         self.assertFalse(os.path.exists(upstreams.SOURCES + ".tmp"))
         return open(upstreams.SOURCES, encoding="utf-8").read()
@@ -77,6 +84,35 @@ class Mark(unittest.TestCase):
     def test_refuses_without_a_report(self):
         with self.assertRaises(SystemExit):
             self.run_mark({"a": "9999999"}, report=False)
+
+    def refused(self, heads, text, want):
+        with self.assertRaises(SystemExit) as cm:
+            self.run_mark(heads, text=text)
+        self.assertIn(want, str(cm.exception))
+        self.assertEqual(open(upstreams.SOURCES, encoding="utf-8").read(), SOURCES)
+
+    def test_refuses_a_report_without_its_title(self):
+        heads = {"b": "3333333"}
+        self.refused(heads, self.report_for(heads).split("\n", 1)[1], "# Upstream review: <date>")
+
+    def test_refuses_a_report_without_a_moved_sources_line(self):
+        heads = {"a": "9999999", "b": "3333333"}
+        text = "\n".join(l for l in self.report_for(heads).splitlines() if not l.startswith("b:")) + "\n"
+        self.refused(heads, text, "b: 2222222 → 3333333")
+
+    def test_refuses_a_line_with_the_wrong_shas(self):
+        self.refused({"b": "3333333"}, "# Upstream review: 2026-02-02\n\nb: 2222222 → 4444444, 1 commits\n", "b: 2222222 → 3333333")
+
+    def test_refuses_a_title_and_line_held_only_in_a_code_fence(self):
+        heads = {"b": "3333333"}
+        fenced = "```\n" + self.report_for(heads) + "```\n"
+        self.refused(heads, fenced, "# Upstream review: <date>")
+        title = "# Upstream review: 2026-02-02\n\n"
+        self.refused(heads, title + "```\n" + self.report_for(heads).split("\n", 2)[2] + "```\n", "b: 2222222 → 3333333")
+
+    def test_a_source_that_does_not_move_needs_no_line(self):
+        heads = {"a": "1111111", "b": "3333333"}
+        self.assertIn("3333333", self.run_mark(heads, text=self.report_for({"b": "3333333"})))
 
 
 def sh(cwd, *args):
