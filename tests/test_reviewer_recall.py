@@ -6,6 +6,8 @@ import importlib.util
 import io
 import json
 import os
+import re
+import shutil
 import sys
 import tempfile
 import unittest
@@ -31,11 +33,11 @@ CODEX_OUT = "\n".join(json.dumps(e) for e in [
 class Models(unittest.TestCase):
     def test_each_model_names_its_own_effort(self):
         self.assertEqual(recall.parse_models("fable:low,opus:medium", "high"),
-                         {"fable": {"model": "claude-fable-5-2", "effort": "low"},
-                          "opus": {"model": "claude-opus-5-5", "effort": "medium"}})
+                         {"fable": {"model": recall.MODEL_IDS["fable"], "effort": "low"},
+                          "opus": {"model": recall.MODEL_IDS["opus"], "effort": "medium"}})
 
     def test_a_bare_model_takes_the_run_effort(self):
-        self.assertEqual(recall.parse_models("opus,sol", "high")["sol"], {"model": "gpt-6.2-sol", "effort": "high"})
+        self.assertEqual(recall.parse_models("opus,sol", "high")["sol"], {"model": recall.MODEL_IDS["sol"], "effort": "high"})
 
     def test_unknown_model_or_effort_stops(self):
         for spec_ in ("gemini:low", "opus:extreme"):
@@ -44,6 +46,64 @@ class Models(unittest.TestCase):
 
     def test_fable_is_a_claude_model(self):
         self.assertEqual(recall.FAMILY["fable"], "claude")
+
+
+class ModelIds(unittest.TestCase):
+    def test_ids_are_read_from_the_model_ids_block(self):
+        with tempfile.TemporaryDirectory() as tree:
+            for rel in ("evals/reviewer-recall/run.py", "lib/model_ids.py", "agents/models.md"):
+                os.makedirs(os.path.join(tree, os.path.dirname(rel)), exist_ok=True)
+                shutil.copy(os.path.join(ROOT, rel), os.path.join(tree, rel))
+            path = os.path.join(tree, "agents/models.md")
+            text = open(path, encoding="utf-8").read()
+            text = re.sub(r"^Sol: .*$", "Sol: openai/gpt-9-sol", text, flags=re.M)
+            text = re.sub(r"^Sonnet: .*$", "Sonnet: anthropic/claude-sonnet-9", text, flags=re.M)
+            open(path, "w", encoding="utf-8").write(text)
+            moved = importlib.util.spec_from_file_location("moved", os.path.join(tree, "evals/reviewer-recall/run.py"))
+            module = importlib.util.module_from_spec(moved)
+            moved.loader.exec_module(module)
+        self.assertEqual(module.MODEL_IDS["sol"], "gpt-9-sol")
+        self.assertEqual(module.MODEL_IDS["sonnet"], "claude-sonnet-9")
+        self.assertIn("claude-sonnet-9", module.JUDGE)
+
+
+DELIBERATELY_REPLACED = [
+    "state that goes stale after a submit, a reload or a navigation, or an effect or dialog that outlives what it belongs to",
+]
+
+
+class LifetimeBrief(unittest.TestCase):
+    def test_every_baseline_clause_but_the_declared_replacements_is_in_the_copy(self):
+        flat = lambda text: re.sub(r"\s+", " ", text)
+        baseline = flat(recall.correctness_brief())
+        copy = flat(recall.correctness_brief("briefs/lifetime.md"))
+        clauses = [c.strip() for c in re.split(r"[.;:] ", baseline) if c.strip()]
+        missing = [c for c in clauses if c not in copy and not any(r in c for r in DELIBERATELY_REPLACED)]
+        self.assertEqual(missing, [], "CORRECTNESS.md's brief changed; change briefs/lifetime.md the same way")
+
+
+class GradeJudge(unittest.TestCase):
+    def graded(self, manifest, files=()):
+        out = tempfile.mkdtemp()
+        json.dump(manifest, open(os.path.join(out, "manifest.json"), "w"))
+        for name in files:
+            open(os.path.join(out, name), "w").write("{}")
+        recall.grade({"out": out})
+        return json.load(open(os.path.join(out, "manifest.json")))
+
+    def test_the_first_grading_records_the_judge(self):
+        manifest = self.graded({"models": {}, "prompts": {}, "runs": []})
+        self.assertEqual(manifest["judge"], recall.MODEL_IDS["sonnet"])
+
+    def test_verdicts_without_a_recorded_judge_are_taken_as_the_current_judges(self):
+        manifest = self.graded({"models": {}, "prompts": {}, "runs": []}, files=["c.opus.1.md", "c.opus.1.json"])
+        self.assertEqual(manifest["judge"], recall.MODEL_IDS["sonnet"])
+
+    def test_a_different_judge_is_refused_and_named(self):
+        with self.assertRaises(SystemExit) as cm:
+            self.graded({"models": {}, "prompts": {}, "runs": [], "judge": "claude-sonnet-1"})
+        self.assertIn("claude-sonnet-1", str(cm.exception))
+        self.assertIn(recall.MODEL_IDS["sonnet"], str(cm.exception))
 
 
 class Manifest(unittest.TestCase):

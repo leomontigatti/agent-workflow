@@ -46,7 +46,7 @@ model stands.
 | Implementer           | one ticket (`implement-spec`)                             | the author's family: Opus or Sol                          | medium  | none                     |
 | Codebase mapping      | a narrow read of 4+ files for the session                 | a subagent on the thread's own model                      | low     | inline                       |
 
-Sol, Terra and Luna are the Codex family; Opus and Sonnet the Claude family. Their ids are in
+Sol, Terra and Luna are the Codex family; Opus and Sonnet the Claude family. Fable is a Claude model no role runs on: its id is there for the reviewer-recall eval. Their ids are in
 the `model-ids` block under [Reaching each model](#reaching-each-model).
 
 Why each effort:
@@ -93,6 +93,7 @@ Terra: openai/gpt-6.1-terra
 Luna: openai/gpt-6-luna
 Opus: anthropic/claude-opus-5-5
 Sonnet: anthropic/claude-sonnet-5-5
+Fable: anthropic/claude-fable-5-2
 ```
 
 A role starts inside the platform's program tool with `tools.subagent.create({ tasks: [{ title,

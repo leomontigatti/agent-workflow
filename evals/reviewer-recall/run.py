@@ -42,6 +42,9 @@ import sys
 import tempfile
 import time
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "lib"))
+import model_ids  # noqa: E402
+
 HERE = os.path.dirname(os.path.realpath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
 PROJECTS = os.path.dirname(ROOT)  # the project checkouts beside this one
@@ -52,10 +55,11 @@ TIMEOUT = 1800
 # run key's middle part, so it holds no dot. Effort defaults to the correctness role's.
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 CLAUDE_TOOLS = "Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Bash(git show:*)"
-MODEL_IDS = {"opus": "claude-opus-5-5", "sonnet": "claude-sonnet-5-5", "fable": "claude-fable-5-2",
-             "sol": "gpt-6.2-sol", "terra": "gpt-6.1-terra", "luna": "gpt-6-luna"}
+MODEL_IDS = {name: id_.partition("/")[2] for name, id_ in
+             model_ids.read(open(os.path.join(ROOT, "agents", "models.md"), encoding="utf-8").read()).items()}
 FAMILY = {"opus": "claude", "sonnet": "claude", "fable": "claude", "sol": "codex", "terra": "codex", "luna": "codex"}
-JUDGE = ["claude", "-p", "--model", "claude-sonnet-5-5", "--effort", "low",
+JUDGE_MODEL = MODEL_IDS["sonnet"]
+JUDGE = ["claude", "-p", "--model", JUDGE_MODEL, "--effort", "low",
          "--no-session-persistence"]
 
 
@@ -296,7 +300,13 @@ def run_one(spec, alias, prompt, wt, path):
 
 def grade(args):
     out = args["out"]
-    manifest = json.load(open(os.path.join(out, "manifest.json")))
+    manifest_path = os.path.join(out, "manifest.json")
+    with open(os.path.join(out, ".lock"), "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        manifest = json.load(open(manifest_path))
+        if manifest.setdefault("judge", JUDGE_MODEL) != JUDGE_MODEL:
+            sys.exit(f"{out} was graded by {manifest['judge']}, the judge now is {JUDGE_MODEL}: use a new directory")
+        json.dump(manifest, open(manifest_path, "w"), indent=2)
     cases = {c["id"]: c for c in load_cases(None, setup_of(manifest)["cases"])}
     consult = manifest.get("kind") == "consult"
     todo = [f for f in sorted(os.listdir(out)) if f.endswith(".md") and not os.path.exists(os.path.join(out, f[:-3] + ".json"))]
