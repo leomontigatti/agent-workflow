@@ -87,15 +87,17 @@ Do not proceed until you have reproduced **and** minimised.
 
 ## Phase 3: Hypothesise
 
-Generate **3–5 ranked hypotheses** before testing any of them. Single-hypothesis generation anchors on the first plausible idea.
-
-Each hypothesis must be **falsifiable**: state the prediction it makes.
+Each hypothesis is **falsifiable**: it states the prediction it makes.
 
 > Format: "If <X> is the cause, then <changing Y> will make the bug disappear / <changing Z> will make it worse."
 
-If you cannot state the prediction, the hypothesis is a vibe: discard or sharpen it.
+No prediction, no hypothesis: sharpen it or drop it.
 
-**Show the ranked list to the user before testing.** They often have domain knowledge that re-ranks instantly ("we just deployed a change to the reminder job"), or know hypotheses they've already ruled out. Cheap checkpoint, big time saver. Don't block on it; proceed with your ranking if the user is away.
+Start with the one the minimised repro points at. When its probe in Phase 4 confirms it, that is
+the cause. When the probe refutes it, or the repro points at no single cause, **widen**: write
+3–5 ranked hypotheses before testing any more, since the next guess anchors on the first. Show
+the ranked list to the user before testing it: they often know a recent change that re-ranks it,
+or a hypothesis already ruled out. Proceed with your ranking if the user is away.
 
 ## Phase 4: Instrument
 
