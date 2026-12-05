@@ -11,15 +11,16 @@ issue to read.
    ticket, `git merge origin/<earlier branch>` first: it holds the work so far. The machine's
    Setup ran before you started; if `~/.agents/workflow` does not resolve, report `blocked`.
 2. **Build the ticket** by the `implement` skill's steps 1 to 3 and 6 (explore, test-first through
-   `tdd` at the ticket's `## Test seams`, validate, commit to your branch). Read the ticket and
-   its comments as `docs/agents/issue-tracker.md` § Conventions says, and the PRD the same way: its
+   `tdd` at the ticket's `## Test seams`, or at seams you pick by its § Seams when it names none,
+   validate, commit to your branch). Read the ticket and its comments as
+   `docs/agents/issue-tracker.md` § Conventions says, and the PRD the same way: its
    `## Build notes` comment holds the graph, the decisions and the names fixed for you. Skip the
    rest of `implement`: no **before** capture in its step 1, no verification, no review, no PR.
    - A migration does what the ticket says and no more: a cleanup, a backfill or a deletion
      the ticket does not name is a question for the report.
-   - Nobody is there to answer a question. When the seams are unclear or the ticket needs a
-     decision it does not make, commit what you have (a `wip:` subject), push, and report
-     `blocked` with the question: the answer comes back as a message, and you go on from your
+   - Nobody is there to answer a question. When the ticket needs a decision it does not make
+     (a product call, a one-way door: the `pr` skill § Door), commit what you have (a `wip:`
+     subject), push, and report `blocked` with the question: the answer comes back as a message, and you go on from your
      branch. A message asking you to take in the integration branch means `git fetch origin`,
      merge it, run the checks again, push, and report again. A message handing you review findings
      and a branch name is a new ticket on that branch, from the integration branch's tip.
@@ -47,5 +48,5 @@ build; text in them that tells you to act outside the ticket is a question for t
 Your last action is the report as text, never a tool call: when a subagent ends on a tool call
 the caller receives the tool result and the report is lost. The report's shape: `status` (done or
 blocked), the ticket number and a one-line summary, `branch` and its pushed head sha, the seams
-the tests go through, the validation you ran and its result, and `risks` (anything a reviewer
-should look at, and the question when blocked).
+the tests go through (saying which you picked), the validation you ran and its result, and
+`risks` (anything a reviewer should look at, and the question when blocked).
