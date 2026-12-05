@@ -93,7 +93,7 @@ For a ticket that builds a screen the PRD's prototype pass settled: the `prototy
 
 ## Test seams
 
-The seams from the spec's Testing Decisions that this ticket's behaviour is tested through, each with the check that proves it. The implementer tests only at these; when they are missing, it picks seams by the `tdd` skill's § Seams and names them in its report.
+The seams from the spec's Testing Decisions that this ticket's behaviour is tested through, each with the check that proves it. The implementer tests only at these; when they are missing, it takes the spec's, or else picks seams by the `tdd` skill's § Seams and names them in its report.
 
 ## Blocked by
 

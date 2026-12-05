@@ -79,7 +79,8 @@ An implementer pays for itself (a fresh read of the ticket and the code, a machi
 setup) through **parallelism** or a **fresh context**. A frontier of one ticket, with no
 implementer running, offers no parallelism: build it yourself, by the implementer's step 2,
 committing to the integration branch, then do step 3's comment, push and frontier recomputation
-below (its items 2, 3 and 5). That holds once per session, a resumed one included:
+below (its items 2, 3 and 5), the comment naming any seams you picked. That holds once per
+session, a resumed one included:
 send every later lone ticket to an implementer, whose fresh context keeps this session's short.
 Send the first one too when it sweeps the codebase (a rename, a removed concept, a change its
 text spreads over many files): reading it here would fill this session before the graph has run.
