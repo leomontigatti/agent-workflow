@@ -20,9 +20,9 @@ issue to read.
      the ticket does not name is a question for the report.
    - Nobody is there to answer a question. When the ticket needs a decision it does not make
      (a product call, a one-way door: the `pr` skill § Door), commit what you have (a `wip:`
-     subject), push, and report `blocked` with the question: the answer comes back as a message, and you go on from your
-     branch. A message asking you to take in the integration branch means `git fetch origin`,
-     merge it, run the checks again, push, and report again. A message handing you review findings
+     subject), push, and report `blocked` with the question: the answer comes back as a message,
+     and you go on from your branch. A message asking you to take in the integration branch means
+     `git fetch origin`, merge it, run the checks again, push, and report again. A message handing you review findings
      and a branch name is a new ticket on that branch, from the integration branch's tip.
    - Add a migration only when the ticket says the schema or the data changes. The orchestrator
      never runs two such tickets at once, so the next migration number is yours.
