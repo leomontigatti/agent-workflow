@@ -29,8 +29,7 @@ for the user. Done when you can name the **seams**: the public interfaces the be
 tested through.
 
 Take the seams from the ticket's **Test seams**, else the seams its spec names (its **Testing
-Decisions**). Otherwise pick them by the
-`tdd` skill's § Seams and build on them: the final report names them. When where a seam belongs is itself the question, use the `codebase-design` skill. When the change renames a domain term or edits `GLOSSARY.md` or an ADR, use the `domain-modeling` skill.
+Decisions**). Otherwise pick them and build on them: the final report names them. When where a seam belongs is itself the question, use the `codebase-design` skill. When the change renames a domain term or edits `GLOSSARY.md` or an ADR, use the `domain-modeling` skill.
 
 **Prototype first** when the change adds a screen or flow, or changes a screen's layout or
 interaction. Say at the start which group the change is in; the user may move it. Unless the issue
@@ -46,9 +45,7 @@ before left to take.
 
 ## 2. Build test-first
 
-Use the `tdd` skill and follow its loop at those seams: one failing test, the minimal
-code to pass it, repeat. The `tdd` skill also follows the project's `docs/agents/tdd-*.md` notes
-for the kind of code the change touches.
+Build test-first at those seams: one failing test, the minimal code to pass it, repeat.
 
 With a prototype, copy the winner's markup and layout from its branch and rewrite its data,
 mutations and behaviour test-first. Its casts, bare data access and absent error handling are
