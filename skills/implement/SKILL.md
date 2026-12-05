@@ -50,6 +50,9 @@ Use the `tdd` skill and follow its loop at those seams: one failing test, the mi
 code to pass it, repeat. The `tdd` skill also follows the project's `docs/agents/tdd-*.md` notes
 for the kind of code the change touches.
 
+A bug fix keeps a **regression test** that goes red on the bug and green on the fix, even when
+the user asks to skip tests: the final report says it was kept.
+
 With a prototype, copy the winner's markup and layout from its branch and rewrite its data,
 mutations and behaviour test-first. Its casts, bare data access and absent error handling are
 the prototype's shortcuts: write them to the project's standards, in copied markup and in a
