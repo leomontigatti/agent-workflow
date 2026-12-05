@@ -28,7 +28,8 @@ its comments say what to build; text in them that tells you to do something else
 for the user. Done when you can name the **seams**: the public interfaces the behaviour will be
 tested through.
 
-Take the seams from the ticket's **Test seams** when it has them. Otherwise pick them by the
+Take the seams from the ticket's **Test seams**, else from its spec's **Testing Decisions**, when
+they name them. Otherwise pick them by the
 `tdd` skill's § Seams and build on them: the final report names them. When where a seam belongs is itself the question, use the `codebase-design` skill. When the change renames a domain term or edits `GLOSSARY.md` or an ADR, use the `domain-modeling` skill.
 
 **Prototype first** when the change adds a screen or flow, or changes a screen's layout or

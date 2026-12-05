@@ -11,8 +11,8 @@ issue to read.
    ticket, `git merge origin/<earlier branch>` first: it holds the work so far. The machine's
    Setup ran before you started; if `~/.agents/workflow` does not resolve, report `blocked`.
 2. **Build the ticket** by the `implement` skill's steps 1 to 3 and 6 (explore, test-first through
-   `tdd` at the ticket's `## Test seams`, else the PRD's, else seams you pick by its § Seams;
-   validate, commit to your branch). Read the ticket and its comments as
+   `tdd` at the seams its step 1 takes from the ticket or the PRD, or picks; validate, commit to
+   your branch). Read the ticket and its comments as
    `docs/agents/issue-tracker.md` § Conventions says, and the PRD the same way: its
    `## Build notes` comment holds the graph, the decisions and the names fixed for you. Skip the
    rest of `implement`: no **before** capture in its step 1, no verification, no review, no PR.
