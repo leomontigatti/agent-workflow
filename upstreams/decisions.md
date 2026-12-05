@@ -405,3 +405,17 @@ The `code-reviewer` skill from davila7/claude-code-templates (v2.0.0), read once
 | `claude-code-templates:state-unreviewed` | The report names what was not reviewed: skipped files, cut output. | adopted | `agents/reviewer.md`. |
 | `claude-code-templates:reproduce-when-cheap` | The reviewer runs a test or a script to reproduce a finding. | declined | Reviewers work read-only (`agents/reviewer.md`); the session runs the test when it verifies a finding (`skills/implement/SKILL.md` step 5). |
 | `claude-code-templates:four-severities` | Critical, high, medium and low, with a three-way verdict. | declined | The correctness brief already ranks each finding `critical` or `warning`, and ends its report on one `Would merge:` verdict. |
+
+
+## First look: addy-skills 57d90c8 (2026-12-05)
+
+Twenty-six skills and a three-tier eval suite at github.com/addyosmani/agent-skills, read at `57d90c8` on the user's request, with the author's post at addyosmani.com/blog/agent-skills. A watched source from this date for its skills and its evals' method. The ideas are in our own words; no text is carried over. Verdicts marked proposed stand until this PR merges.
+
+| Id | Idea | Verdict | Where or why |
+| -- | ---- | ------- | ------------ |
+| `addy-skills:process-over-prose` | A skill is a workflow with checkpoints and an exit criterion, never reference: a reference body is read and then not acted on. | later (proposed) | When the craft-skill ablation has run: it scores `tdd`'s and `codebase-design`'s reference sections apart from their gated steps, which is this claim tested. |
+| `addy-skills:pressure-cases` | A discipline skill's evals include prompts arguing to skip it: time pressure, authority, sunk cost. | adopted (proposed) | The craft-skill ablation pilot's fixtures (2026-12-05). |
+| `addy-skills:anti-rationalization-tables` | Each skill lists the excuses for skipping it with a rebuttal each. | later (proposed) | When a paired test settles it: spelling out the excuse runs against `skills/writing-for-agents/SKILL.md` § Leading words (negation), and neither side is measured. |
+| `addy-skills:plugin-eval-arms` | `claude plugin eval` scores each case with and without the plugin and reports the difference. | later (proposed) | When the CLI is on a session's machine and verified; it covers Claude only, so Sol still needs its own arm. |
+| `addy-skills:lexical-routing-check` | A CI check that a description ranks its skill first for sample prompts and that no two descriptions collide. | declined (proposed) | A lexical stand-in for the router; our descriptions are budgeted in `tests/context-budget.json` and pruned by the no-op test, and a miss shows in a session's transcript. |
+| `addy-skills:named-practices` | Name Hyrum's Law, Chesterton's Fence, DAMP tests, the test pyramid and ~100-line PRs in the skills. | declined (proposed) | Practices a current model knows by name: no-ops by `skills/writing-for-agents/SKILL.md` § Pruning until a run shows otherwise. |
