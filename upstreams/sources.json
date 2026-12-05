@@ -82,6 +82,15 @@
       "pin": "e8d2b62820f7ce3b137705cf0ac1f47b52b02395",
       "reviewed": "cc7e783809b0a1fa6feffb30c1c1d9ea3f2bc0ac",
       "reviewedAt": "2026-11-30"
+    },
+    {
+      "id": "addy-skills",
+      "repo": "addyosmani/agent-skills",
+      "branch": "main",
+      "paths": ["skills/**", "evals/README.md"],
+      "license": "MIT, Copyright (c) 2025 Addy Osmani (LICENSE)",
+      "reviewed": "57d90c8b288b6d87787e6451f24af6e095ef4488",
+      "reviewedAt": "2026-12-05"
     }
   ]
 }
