@@ -46,9 +46,8 @@ before left to take.
 
 ## 2. Build test-first
 
-Use the `tdd` skill and follow its loop at those seams: one failing test, the minimal
-code to pass it, repeat. The `tdd` skill also follows the project's `docs/agents/tdd-*.md` notes
-for the kind of code the change touches.
+Before the first test, read `~/.agents/skills/tdd/SKILL.md` in full, then follow its loop at
+those seams: one failing test, the minimal code to pass it, repeat.
 
 With a prototype, copy the winner's markup and layout from its branch and rewrite its data,
 mutations and behaviour test-first. Its casts, bare data access and absent error handling are
