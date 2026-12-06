@@ -21,7 +21,11 @@ jobs:
       - uses: leomontigatti/agent-workflow/actions/review-record@<commit sha> # v1.0.0
 ```
 
-The action reads the PR body when it runs, so `gh run rerun` checks the record as it is now:
+Beside the `## Review` record, a PR titled `fix:` must change a test file or carry a line of
+its own, `No regression test: <reason>`: a fix to copy, styling or CI takes the line. The rules
+are in `review.py`'s docstring.
+
+The action reads the PR title and body when it runs, so `gh run rerun` checks them as they are now:
 rerun a red run after fixing the record instead of pushing an empty commit. A private repository
 needs `pull-requests: read` for that read; a public one reads it with `contents: read` alone.
 

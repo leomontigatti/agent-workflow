@@ -237,6 +237,39 @@ class Record(unittest.TestCase):
         self.assertIn("readback+correctness", v[0])
 
 
+class RegressionTest(unittest.TestCase):
+    """A `fix:` PR changes a test file, or says on its own line why it has none."""
+
+    def check(self, title, changed, text=""):
+        return review.check_regression_test(title, text, changed)
+
+    def test_a_fix_with_no_test_change_fails(self):
+        # en-escena#1858 changed one view and no test.
+        self.assertIn("No regression test: <reason>", self.check("fix(admin): say the list filters by role",
+                                                                  ["app/features/admin/users/list/view.tsx"]))
+
+    def test_a_fix_with_a_test_passes(self):
+        for test in ["app/lib/a.test.ts", "src/x.workers.test.ts", "tests/test_review.py", "pkg/a_test.go",
+                     "app/__tests__/a.tsx", "spec/models/a_spec.rb", "e2e/flow.ts", "test_lint.sh"]:
+            self.assertIsNone(self.check("fix: a bug", ["app/a.ts", test]), test)
+
+    def test_a_stated_reason_passes(self):
+        self.assertIsNone(self.check("fix(ui): tint the toast", ["app/app.css"],
+                                     "Fixes the tint.\r\n\r\nNo regression test: styling, which a person judges.\r\n"))
+
+    def test_an_empty_reason_or_one_inside_a_line_fails(self):
+        self.assertIsNotNone(self.check("fix: x", ["a.ts"], "No regression test:\n"))
+        self.assertIsNotNone(self.check("fix: x", ["a.ts"], "We wrote No regression test: none."))
+
+    def test_other_types_and_no_title_are_not_checked(self):
+        for title in ["feat: a screen", "chore(ci): pin", "docs: fix a typo", "refactor!: fix-up", None, ""]:
+            self.assertIsNone(self.check(title, ["app/a.ts"]), title)
+
+    def test_a_scoped_and_breaking_fix_is_checked(self):
+        self.assertIsNotNone(self.check("fix(api)!: refuse a bad id", ["app/a.ts"]))
+        self.assertIsNotNone(self.check("fix!: refuse a bad id", ["app/a.ts"]))
+
+
 class CheckPr(unittest.TestCase):
     def test_a_pr_head_not_fetched_yet_is_checked(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -412,6 +445,15 @@ class CheckBody(Checkout):
                              .replace("abc1234", sha))
         self.assertEqual(run.returncode, 1)
         self.assertIn(f"git diff {sha}..HEAD", run.stderr)
+
+    def test_a_fix_title_without_a_test_fails_and_with_one_passes(self):
+        sha = self.commit("a.md")
+        text = body("readback", "- readback (luna): ok").replace("abc1234", sha)
+        run = self.run_check(text, "--title", "fix: a broken link")
+        self.assertEqual(run.returncode, 1)
+        self.assertIn("No regression test: <reason>", run.stderr)
+        run = self.run_check(text + "\nNo regression test: a docs link.\n", "--title", "fix: a broken link")
+        self.assertEqual(run.returncode, 0, run.stderr)
 
     def test_the_base_can_be_given(self):
         self.commit("src/app.py")
