@@ -28,8 +28,7 @@ for the user. Done when you can name the **seams**: the public interfaces the be
 tested through.
 
 Take the seams from the ticket's **Test seams**, else the seams its spec names (its **Testing
-Decisions**). Otherwise pick them by the
-`tdd` skill's § Seams and build on them: the final report names them. When where a seam belongs is itself the question, use the `codebase-design` skill. When the change renames a domain term or edits `GLOSSARY.md` or an ADR, use the `domain-modeling` skill.
+Decisions**). Otherwise pick them and build on them: the final report names them. When where a seam belongs is itself the question, use the `codebase-design` skill. When the change renames a domain term or edits `GLOSSARY.md` or an ADR, use the `domain-modeling` skill.
 
 **A screen**: when the change will alter anything a user sees or drives, read
 [SCREENS.md](SCREENS.md) before the first edit: it picks a prototype and captures the before.
@@ -37,27 +36,10 @@ Decisions**). Otherwise pick them by the
 ## 2. Build test-first
 
 Build at those seams in **vertical slices**: one failing test, the minimal code to pass it,
-repeat. The rules and anti-patterns below bind every cycle and every test you keep; the `tdd`
-skill holds the rest of the craft.
+repeat.
 
 A bug fix keeps a **regression test** that goes red on the bug and green on the fix, even when
 the user asks to skip tests: the final report says it was kept.
-
-### Rules of the loop
-
-- **Name the bug first.** Before writing a test, say which wrong implementation would make it fail. If the only answer is "someone changed the constant, the copy or the doc", do not write it: it is one of the anti-patterns below.
-- **Name only what it asserts.** Every clause of a test's name is a claim its assertions check: a role it says "every", a case it lists, a bound it names. Assert the clause, or cut it from the name.
-- **Refusal changes nothing.** A test of input the code rejects, or of a call that fails part-way through, asserts the error and also, read back through a seam under test, that the stored data and counters the call must not touch are unchanged.
-
-### Anti-patterns
-
-- **Implementation-coupled**: mocks internal collaborators, tests private methods, or verifies through a side channel (querying the database instead of using the interface). The tell: the test breaks when you refactor but behavior hasn't changed.
-- **Tautological**: the assertion recomputes the expected value the way the code does (`expect(add(a, b)).toBe(a + b)`, a snapshot derived by hand the same way, a constant asserted equal to itself), so it passes by construction and can never disagree with the code. Expected values must come from an independent source of truth: a known-good literal, a worked example, the spec.
-- **Restating text**: the assertion checks that a document contains a sentence, or that a component shows copy that nothing computes. The text lives in one place, so the test only fails when someone rewords it. Text earns an assertion when code computes it (a plural, a fallback, `"3 of 12 available"`), the law fixes it (the legal name of a document), or a real bug produced the wrong text. A doc is checked against structure, not wording: a link resolves, an index matches its files. Errors too: assert what callers branch on (the type, code or status), and the message only when a caller or the user reads it.
-- **Pass-through**: the test mocks a collaborator to return a value, then asserts the code returned that same value. It is the tautology through a mock: assert what the code does with the value instead.
-- **Guarding the past**: the test asserts that removed code stays gone as structure: a deleted file or export absent, a moved module missing from its old path. Nothing the code does today depends on the absence, so bringing it back would be a decision, not a regression. When the absence is behaviour (a stale fallback no longer taken, a closed endpoint refusing), its return is the bug, and a test of that behaviour stays.
-- **Testing the platform**: the test checks a guarantee of the framework, the browser or the type system and nothing this code chose: that a click on a `<button>` fires its handler, that a typed field holds its type. No change to this code can make it fail. A test that this code renders a native button and not a clickable `<div>` checks this code's choice, and stays.
-- **Horizontal slicing**: writing all tests first, then all implementation. Bulk tests verify _imagined_ behavior, the _shape_ of things rather than what a user sees, and commit to a test structure before the implementation is understood. Slice vertically: each test a **tracer bullet** that responds to what the last cycle taught you.
 
 ### While building
 
