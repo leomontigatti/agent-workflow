@@ -26,25 +26,6 @@ A **seam** is the public boundary you test at: the interface where you observe b
 
 **Test only at named seams.** Before writing any test, name the seams under test as [seams.md](seams.md) says, and read it to its last line: every test sits at a seam on that list.
 
-## Anti-patterns
-
-- **Implementation-coupled**: mocks internal collaborators, tests private methods, or verifies through a side channel (querying the database instead of using the interface). The tell: the test breaks when you refactor but behavior hasn't changed.
-- **Tautological**: the assertion recomputes the expected value the way the code does (`expect(add(a, b)).toBe(a + b)`, a snapshot derived by hand the same way, a constant asserted equal to itself), so it passes by construction and can never disagree with the code. Expected values must come from an independent source of truth: a known-good literal, a worked example, the spec.
-- **Restating text**: the assertion checks that a document contains a sentence, or that a component shows copy that nothing computes. The text lives in one place, so the test only fails when someone rewords it. Text earns an assertion when code computes it (a plural, a fallback, `"3 of 12 available"`), the law fixes it (the legal name of a document), or a real bug produced the wrong text. A doc is checked against structure, not wording: a link resolves, an index matches its files. Errors too: assert what callers branch on (the type, code or status), and the message only when a caller or the user reads it.
-- **Pass-through**: the test mocks a collaborator to return a value, then asserts the code returned that same value. It is the tautology through a mock: assert what the code does with the value instead.
-- **Guarding the past**: the test asserts that removed code stays gone as structure: a deleted file or export absent, a moved module missing from its old path. Nothing the code does today depends on the absence, so bringing it back would be a decision, not a regression. When the absence is behaviour (a stale fallback no longer taken, a closed endpoint refusing), its return is the bug, and a test of that behaviour stays.
-- **Testing the platform**: the test checks a guarantee of the framework, the browser or the type system and nothing this code chose: that a click on a `<button>` fires its handler, that a typed field holds its type. No change to this code can make it fail. A test that this code renders a native button and not a clickable `<div>` checks this code's choice, and stays.
-- **Horizontal slicing**: writing all tests first, then all implementation. Bulk tests verify _imagined_ behavior: you test the _shape_ of things rather than user-facing behavior, the tests go insensitive to real changes, and you commit to test structure before understanding the implementation. Work in **vertical slices** instead: one test → one implementation → repeat, each test a **tracer bullet** that responds to what the last cycle taught you.
-
-## Rules of the loop
-
-- **Name the bug first.** Before writing a test, say which wrong implementation would make it fail. If the only answer is "someone changed the constant, the copy or the doc", do not write it: it is one of the anti-patterns above.
-- **Name only what it asserts.** Every clause of a test's name is a claim its assertions check: a role it says "every", a case it lists, a bound it names. Assert the clause, or cut it from the name.
-- **Refusal changes nothing.** A test of input the code rejects, or of a call that fails part-way through, asserts the error and also, read back through a seam under test, that the stored data and counters the call must not touch are unchanged.
-- **Red before green.** Write the failing test first, then only enough code to pass it. Don't anticipate future tests or add speculative features.
-- **One slice at a time.** One seam, one test, one minimal implementation per cycle.
-- **Refactoring is not part of the loop.** It belongs to the review stage (see the `code-review` skill), not the red → green implementation cycle.
-
 ## Keeping the suite lean
 
 - **Extend a fixture before adding one.** Before creating a test-support file, look for the one that already builds those rows or requests (where each kind lives is in the coding standards `AGENTS.md` routes to, or the project's `docs/agents/tdd-*.md`) and extend it. A new support file needs a reason no existing one fits.
