@@ -273,8 +273,8 @@ The `prune-tests` skill at github.com/caldoai/skills (MIT), read at `d5b68da` on
 
 | Id | Idea | Verdict | Where or why |
 | -- | ---- | ------- | ------------ |
-| `caldoai:guards-the-past` | A test that asserts removed code stays gone guards a decision, not a behaviour. | adopted | `skills/tdd/SKILL.md` § Anti-patterns (Guarding the past), with removals made for safety kept. |
-| `caldoai:tests-the-platform` | A test of what the browser, framework or type system guarantees can never fail on this code. | adopted | `skills/tdd/SKILL.md` § Anti-patterns (Testing the platform). |
+| `caldoai:guards-the-past` | A test that asserts removed code stays gone guards a decision, not a behaviour. | adopted | `skills/implement/SKILL.md` § Anti-patterns (Guarding the past), with removals made for safety kept. |
+| `caldoai:tests-the-platform` | A test of what the browser, framework or type system guarantees can never fail on this code. | adopted | `skills/implement/SKILL.md` § Anti-patterns (Testing the platform). |
 | `caldoai:rewrite-against-behaviour` | A test coupled to the implementation that still covers relied-on behaviour is rewritten against that behaviour, not kept or deleted. | adopted | `skills/test-audit/SKILL.md` step 2, the **rewrite** verdict. |
 | `caldoai:delete-test-only-code` | Delete production code that existed only for the deleted tests. | adopted in part | `skills/test-audit/SKILL.md` step 3 lists it as an ask: the audit edits only test files, so the user's merge decides only test changes. |
 | `caldoai:whole-suite` | Prune the whole suite in one pass, with no window, protected areas, validation or review. | declined | `test-audit`'s window, protected areas and review rounds are what make a weekly unattended run safe. |
@@ -331,7 +331,7 @@ Verdicts marked proposed stand until this review's PR merges; the user approved 
 | -- | ---- | ------- | ------------ |
 | `mattpocock-skills:frontmatter-strict-yaml` | Every SKILL.md's frontmatter parses under a strict YAML parser; an unquoted `: ` drops the skill. | adopted | `tests/lint_skills.py` `check_frontmatter_values()`, cases in `tests/test_lint.sh` (#173). |
 | `cvm:lint-canaries` | A lint rule keeps its replayed mistake in a canary file, and a check fails when the rule stops reporting it. | adopted | `skills/retro/SKILL.md` § Fix ladder, the canary sentence (#172). |
-| `pstack:assert-error-type-not-message` | A test asserts the error type or code that callers branch on, not its message. | adopted | `skills/tdd/SKILL.md` § Anti-patterns, **Restating text** (#171). |
+| `pstack:assert-error-type-not-message` | A test asserts the error type or code that callers branch on, not its message. | adopted | `skills/implement/SKILL.md` § Anti-patterns, **Restating text** (#171). |
 | `cvm:reviewed-directives` | Every suppression directive sits on an allowlist with a reason; unused ones and stale entries fail. | later | When a retro or review finds a disable comment that hid a real bug; the ratchet already fails on one that names a ratcheted rule. |
 | `pstack:temp-then-rename` | A state-changing operation writes to a temp path and renames it into place. | later | When a review or retro finds a torn write after a crash or a cancel. |
 | `gentle-ai:review-high-risk-only` | Only high-risk changes, or ones the user asks about, get a review. | declined (proposed) | `skills/implement/SKILL.md` step 5 tiers every change; readback is the cheap tier. |
@@ -354,7 +354,7 @@ Read at 4716b3c, the day `sources.json` started watching gentle-ai's `docs/work-
 | Id | Idea | Verdict | Where or why |
 | -- | ---- | ------- | ------------ |
 | `gentle-ai:contract-qualifier-diff` | A rewritten or deleted instruction is checked against its old text for every scope, condition, exception or quantifier it lost. | adopted | `skills/code-review/READBACK.md`, for a diff that rewrites or deletes an instruction (#174). |
-| `gentle-ai:rejected-input-leaves-state` | A test of rejected or failed input also asserts the stored data and counters it must not touch are unchanged. | adopted | `skills/tdd/SKILL.md` § Rules of the loop, **Refusal changes nothing** (#177). |
+| `gentle-ai:rejected-input-leaves-state` | A test of rejected or failed input also asserts the stored data and counters it must not touch are unchanged. | adopted | `skills/implement/SKILL.md` § Rules of the loop, **Refusal changes nothing** (#177). |
 | `gentle-ai:consumer-probes` | New data is run through the existing readers of that data: reports, totals, exports, filters, imports. | adopted | `skills/implement/SKILL.md` step 5 breadth list, **Consumers** (#175). |
 | `gentle-ai:sibling-command-baseline` | Each existing command that shares the changed code runs on the base and on the change; an output difference nobody asked for is a regression. | later (proposed) | When a retro finds a regression in a command that shared the changed code and no test reached it. |
 | `gentle-ai:security-lens` | A security lens: server-side authorization, injection and HTML sinks, secrets, cookie flags, proof by scan or bypass. | declined (proposed) | `skills/code-review/CORRECTNESS.md` traces a security hole as `critical`; a project's sensitive areas go in its `docs/agents/review.md` § Full review. |

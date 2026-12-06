@@ -13,6 +13,9 @@ three things:
 - what the **fix** costs: the locks, states and tests it adds, and the deadlocks or races those
   can bring in.
 
+A traced `critical` finding is never speculative hardening, and neither is validating input where
+it enters from outside the system (a user, the network, another service).
+
 Take the actors and their frequencies from `docs/agents/review.md` § Hotspots, measured the way it
 says. Where it names none, read them off the entry points that reach each side (which roles,
 which surfaces), and mark it a guess. A guess is grounded when it names a race's two sides and its

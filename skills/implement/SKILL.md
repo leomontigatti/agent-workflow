@@ -5,8 +5,7 @@ description: "Implementation workflow: explore, test-first at named seams, valid
 
 # Implement
 
-The session runs in its thread's own machine and branch: [THREADS.md](THREADS.md) has the rules
-for branches, machines and PRs that every step below assumes.
+[THREADS.md](THREADS.md) holds the rules for branches, machines and PRs every step assumes.
 
 **A reversible choice is yours.** A choice a revert takes back (a seam, a name, where code lives,
 a test's shape) the session makes, names in the final report, and builds on. The session stops
@@ -32,78 +31,51 @@ Take the seams from the ticket's **Test seams**, else the seams its spec names (
 Decisions**). Otherwise pick them by the
 `tdd` skill's § Seams and build on them: the final report names them. When where a seam belongs is itself the question, use the `codebase-design` skill. When the change renames a domain term or edits `GLOSSARY.md` or an ADR, use the `domain-modeling` skill.
 
-**Prototype first** when the change adds a screen or flow, or changes a screen's layout or
-interaction. Say at the start which group the change is in; the user may move it. Unless the issue
-already links an approved prototype (a `prototype/<n>` branch and its winner comment, on the
-issue, in its `## Design` section or on its PRD for its screen), or the user picked one earlier in
-this thread, use the `prototype` skill, follow its UI branch, and stop at the user's pick: the build starts
-from the winner. A change to copy, spacing or a visual bug skips it.
-
-The **reference** for what a user will see is the approved variant when there is one: step 4
-captures it from its branch. Otherwise, if the change will alter anything a user sees, capture
-its **before** now, by `docs/agents/verification.md` § Evidence: after the first edit there is no
-before left to take.
+**A screen**: when the change will alter anything a user sees or drives, read
+[SCREENS.md](SCREENS.md) before the first edit: it picks a prototype and captures the before.
 
 ## 2. Build test-first
 
-Before the first test, read `~/.agents/skills/tdd/SKILL.md` in full, then follow its loop at
-those seams: one failing test, the minimal code to pass it, repeat.
+Build at those seams in **vertical slices**: one failing test, the minimal code to pass it,
+repeat. The rules and anti-patterns below bind every cycle and every test you keep; the `tdd`
+skill holds the rest of the craft.
 
 A bug fix keeps a **regression test** that goes red on the bug and green on the fix, even when
 the user asks to skip tests: the final report says it was kept.
 
-With a prototype, copy the winner's markup and layout from its branch and rewrite its data,
-mutations and behaviour test-first. Its casts, bare data access and absent error handling are
-the prototype's shortcuts: write them to the project's standards, in copied markup and in a
-lifted logic module alike. Each project style rule the winner comment says the pick
-overrules changes in this same branch, citing the comment.
+### Rules of the loop
+
+- **Name the bug first.** Before writing a test, say which wrong implementation would make it fail. If the only answer is "someone changed the constant, the copy or the doc", do not write it: it is one of the anti-patterns below.
+- **Name only what it asserts.** Every clause of a test's name is a claim its assertions check: a role it says "every", a case it lists, a bound it names. Assert the clause, or cut it from the name.
+- **Refusal changes nothing.** A test of input the code rejects, or of a call that fails part-way through, asserts the error and also, read back through a seam under test, that the stored data and counters the call must not touch are unchanged.
+
+### Anti-patterns
+
+- **Implementation-coupled**: mocks internal collaborators, tests private methods, or verifies through a side channel (querying the database instead of using the interface). The tell: the test breaks when you refactor but behavior hasn't changed.
+- **Tautological**: the assertion recomputes the expected value the way the code does (`expect(add(a, b)).toBe(a + b)`, a snapshot derived by hand the same way, a constant asserted equal to itself), so it passes by construction and can never disagree with the code. Expected values must come from an independent source of truth: a known-good literal, a worked example, the spec.
+- **Restating text**: the assertion checks that a document contains a sentence, or that a component shows copy that nothing computes. The text lives in one place, so the test only fails when someone rewords it. Text earns an assertion when code computes it (a plural, a fallback, `"3 of 12 available"`), the law fixes it (the legal name of a document), or a real bug produced the wrong text. A doc is checked against structure, not wording: a link resolves, an index matches its files. Errors too: assert what callers branch on (the type, code or status), and the message only when a caller or the user reads it.
+- **Pass-through**: the test mocks a collaborator to return a value, then asserts the code returned that same value. It is the tautology through a mock: assert what the code does with the value instead.
+- **Guarding the past**: the test asserts that removed code stays gone as structure: a deleted file or export absent, a moved module missing from its old path. Nothing the code does today depends on the absence, so bringing it back would be a decision, not a regression. When the absence is behaviour (a stale fallback no longer taken, a closed endpoint refusing), its return is the bug, and a test of that behaviour stays.
+- **Testing the platform**: the test checks a guarantee of the framework, the browser or the type system and nothing this code chose: that a click on a `<button>` fires its handler, that a typed field holds its type. No change to this code can make it fail. A test that this code renders a native button and not a clickable `<div>` checks this code's choice, and stays.
+- **Horizontal slicing**: writing all tests first, then all implementation. Bulk tests verify _imagined_ behavior, the _shape_ of things rather than what a user sees, and commit to a test structure before the implementation is understood. Slice vertically: each test a **tracer bullet** that responds to what the last cycle taught you.
+
+### While building
 
 Write a comment only for intent or a constraint the code cannot show: the review holds the code to
 the **Comments** entry of the `code-review` skill's smell baseline.
 
 **Speculative hardening** is complexity (a lock, a retry, a second validation, a new state) added
-against a race or an edge case that is unlikely to happen. Leave it out. A traced `critical` finding
-is never speculative, and neither is validating input where it enters from outside the system (a
-user, the network, another service).
-
-A race the change itself brings in is fixed. A race it only finds, or an edge case it finds or
-leaves unguarded in its own code, at any severity, a traced `critical` one included: read
-[WEIGHING.md](WEIGHING.md) before ruling on it. It ends in a **drop**, yours to make, or an
-**ask**, the user's call.
+against a race or an edge case that is unlikely to happen. Leave it out. A race the change itself
+brings in is fixed. Before ruling on a race it only finds, or an edge case it finds or leaves
+unguarded in its own code, at any severity, read [WEIGHING.md](WEIGHING.md): it ends in a
+**drop**, yours to make, or an **ask**, the user's call.
 
 Validate as you go: run `docs/agents/validation.md` § As you go for the slice each time it goes
 green.
 
-## 3. Validate once at the end
+## 3 to 7, and the final report
 
-When `docs/agents/validation.md` has a § Heavy, its commands leave the local list and run as the
-CI job it names: follow [HEAVY.md](HEAVY.md) first, which also says when they run here instead.
-
-Run `docs/agents/validation.md` § Before committing. Fix and re-run each command until it is
-clean before moving to the next. Read a failure where the command prints it: output cut with
-`tail` or `head` hides it.
-
-When `docs/agents/validation.md` has a § Before review, run it next, once the list above is clean:
-it holds the costly checks (a paid eval, a long replay) whose findings would otherwise arrive
-after the review rounds. A command it routes to the user is asked for now, and step 5 starts once
-every result is in; its results go to the reviewers with the diff. After a later fix, run again
-only the checks whose subject the fix changed (for an eval, the prompt or the code it calls).
-
-## 4. Verify what a user sees
-
-When the change alters anything a user sees or drives, prove it by `docs/agents/verification.md`:
-launch, drive the flows its § Feature map names for the area (with the browser CLI § Drive names,
-on any machine, a paired device included; when it names none, with the machine's browser as
-[PREVIEW.md](PREVIEW.md) says, which on a paired device means by the user's hands), and capture the
-**after** on the same screen, data and account as the reference: the before, or the approved
-variant, captured from a `git worktree add --detach` of `origin/prototype/<n>` beside the clone,
-with its dependencies installed when its lockfile differs, and removed after. Clean up what you launched, then check that each
-capture is still at its path: step 7 embeds it from there. A check you can run is
-never handed to the user: run it and show the result. Skip this step for changes with no surface a
-user reaches, and say so.
-
-## 5 to 7, and the final report
-
-The later steps each have their own file, so every read of one comes back whole. Read each to its
-last line when you reach it: step 5 in [REVIEW.md](REVIEW.md), then steps 6 and 7 and the final
-report every run ends with, a run that leaves the tree uncommitted included, in [FINISH.md](FINISH.md).
+Each later step has its own file, so each read comes back whole. Read each to its last line
+when you reach it: steps 3 and 4 in [CHECK.md](CHECK.md), step 5 in [REVIEW.md](REVIEW.md),
+then steps 6 and 7 and the final report every run ends with, a run that leaves the tree
+uncommitted included, in [FINISH.md](FINISH.md).
