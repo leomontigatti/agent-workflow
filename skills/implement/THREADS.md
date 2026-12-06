@@ -14,8 +14,9 @@ project's Setup. Nothing is shared between threads but what is pushed.
   every project file already read. A subagent on this machine skips the check: its thread ran
   it. While a tool result says the Setup is still running, a command or file it installs may
   be missing: use it once the platform reports the Setup finished.
-- **Read one file per call**, or a range of one: a result over about 20 KB comes back cut, and
-  what is cut is its end.
+- **Read one file per call, to its last line.** A shell result over about 7 KB comes back with
+  its middle cut out, and the cut steps are the ones skipped. A file under 7 KB fits one call;
+  read a longer one in line ranges, each under 7 KB, until a range ends on its last line.
 - **One thread, one branch, one PR.** Before the first edit, start current (`git fetch origin`,
   then branch from `origin/<default branch>`) on a branch named `feat/`, `fix/`, `docs/`,
   `chore/`, `refactor/`, `research/` or `prototype/`. Open the PR with the platform's PR tool,

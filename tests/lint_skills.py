@@ -19,7 +19,14 @@ Fails (exit 1) when:
 - a model id from the `model-ids` block of `agents/models.md`, with or without its provider prefix,
   is written anywhere else in the repo, except `tests/` (fixtures assert on ids) and
   `upstreams/decisions.md` (a log);
-- a context load grows past its budget in `tests/context-budget.json`, or has no budget there.
+- a context load grows past its budget in `tests/context-budget.json`, or has no budget there;
+- a shared Markdown file is over `ONE_READ` bytes, except one in `OVER_ONE_READ` that has not
+  grown, or one is listed there that fits now.
+
+A shell result over about 7.7 KB comes back with its middle cut out, and a session that reads a
+skill with `cat` loses the steps in that middle. `ONE_READ` keeps every shared file one whole
+read. `OVER_ONE_READ` holds the files written before that rule at their size until each is split;
+a file leaves it when it fits, and none joins it.
 
 A context load is text an agent's window carries. Two kinds are budgeted, in bytes:
 
@@ -54,6 +61,19 @@ BUDGET = os.path.join(ROOT, "tests", "context-budget.json")
 SHARED_DIRS = ["skills", "agents"]
 INSTALL_ROOT = "~/.agents/workflow/"
 MODEL_ID_HOME = os.path.join("agents", "models.md")
+ONE_READ = 7000
+OVER_ONE_READ = {
+    "agents/models.md": 9891,
+    "skills/babysit-pr/SKILL.md": 14303,
+    "skills/code-review/SKILL.md": 10502,
+    "skills/diagnosing-bugs/SKILL.md": 9834,
+    "skills/implement-spec/SKILL.md": 11711,
+    "skills/pr/SKILL.md": 7985,
+    "skills/prototype/UI.md": 8991,
+    "skills/retro/SKILL.md": 11006,
+    "skills/wayfinder/SKILL.md": 12220,
+    "skills/writing-for-agents/SKILL.md": 10856,
+}
 MODEL_ID_EXEMPT = ("tests" + os.sep, os.path.join("upstreams", "decisions.md"))
 
 # Commands that only exist in some projects. In code they are matched at a command position; in
@@ -348,6 +368,20 @@ def check_budget(loads):
             report(BUDGET, 1, f"{kind} {path}: budget for a file that is gone; run --update-budget")
 
 
+def check_one_read():
+    split = "split it by sequence, or move reference behind a pointer, so each file fits one read"
+    sizes = {os.path.relpath(p, ROOT): os.path.getsize(p) for p in walk(SHARED_DIRS, (".md",))}
+    for rel, size in sizes.items():
+        held = OVER_ONE_READ.get(rel)
+        if size > ONE_READ and held is None:
+            report(os.path.join(ROOT, rel), 1, f"{size} bytes, over the {ONE_READ}-byte one-read cap; {split}")
+        elif held is not None and size > held:
+            report(os.path.join(ROOT, rel), 1, f"over the one-read cap and grew, {held} to {size} bytes; {split}")
+    for rel, held in sorted(OVER_ONE_READ.items()):
+        if sizes.get(rel, 0) <= ONE_READ:
+            report(os.path.abspath(__file__), 1, f"OVER_ONE_READ lists {rel}, which fits one read now or is gone; remove it")
+
+
 def changed_paths():
     """Paths the branch changed, committed or not: those that differ both from its merge-base with
     the remote default branch and from that branch's tip, so a merge from it in progress adds
@@ -456,6 +490,7 @@ def main():
     check_skill_names()
     check_frontmatter_values()
     check_budget(context_loads())
+    check_one_read()
 
     for p in problems:
         print(p)
