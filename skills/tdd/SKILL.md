@@ -5,7 +5,7 @@ description: Test-driven development. Use when the user wants to build features 
 
 # Test-Driven Development
 
-TDD is the red → green loop. This skill is the reference that makes that loop produce tests worth keeping: what a good test is, where tests go, and how to keep the suite lean, beside the rules and anti-patterns in the `implement` skill's step 2. Every section applies on every cycle: consult them before and during the loop, not after.
+TDD is the red → green loop. This skill is the reference that makes that loop produce tests worth keeping: what a good test is, where tests go, and how to keep the suite lean. Every section applies on every cycle: consult them before and during the loop, not after.
 
 When exploring the codebase, read `GLOSSARY.md` so test names and interface vocabulary match the project's domain language, and respect ADRs in the area you're touching.
 
@@ -25,12 +25,6 @@ See [tests.md](tests.md) for examples and [mocking.md](mocking.md) for mocking g
 A **seam** is the public boundary you test at: the interface where you observe behavior without reaching inside. Tests live at seams, never against internals.
 
 **Test only at named seams.** Before writing any test, name the seams under test as [seams.md](seams.md) says, and read it to its last line: every test sits at a seam on that list.
-
-## Anti-patterns and the rules of the loop
-
-They live in step 2 of the `implement` skill, the one copy every build reads:
-`~/.agents/skills/implement/SKILL.md` § Rules of the loop and § Anti-patterns. Apply them on every
-cycle.
 
 ## Keeping the suite lean
 
