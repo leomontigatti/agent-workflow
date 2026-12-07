@@ -206,7 +206,7 @@ chmod +x "$tmp/gh/gh"
 PATH="$tmp/gh:$PATH" check blocked "gh pr ready --undo=f"
 PATH="$tmp/gh:$PATH" check allowed "gh pr ready --undo"
 : >"$tmp/gh.log"
-GH_REPO= PATH="$tmp/gh:$PATH" check blocked "gh pr ready release/README"
+GH_REPO='' PATH="$tmp/gh:$PATH" check blocked "gh pr ready release/README"
 if grep -q "pr view release/README " "$tmp/gh.log"; then echo "ok   a ready looks up the branch it names"; else echo "FAIL a ready dropped its branch:"; cat "$tmp/gh.log"; fail=1; fi
 : >"$tmp/gh.log"
 PATH="$tmp/gh:$PATH" check allowed "gh pr ready 42 --repo other/project"
@@ -220,13 +220,13 @@ printf '#!/usr/bin/env bash\necho "$GH_REPO $*" >>"%s/gh.log"\ncase "$*" in *".n
 GH_REPO=other/project PATH="$tmp/gh:$PATH" check blocked "gh pr ready 42 --repo Owner/Project"
 if grep -v "^Owner/Project " "$tmp/gh.log" | grep -q .; then echo "FAIL a lookup left the --repo PR:"; cat "$tmp/gh.log"; fail=1; else echo "ok   both lookups target the --repo PR"; fi
 # gh takes a PR URL's repo over --repo.
-GH_REPO= PATH="$tmp/gh:$PATH" check blocked "gh pr ready -Rother/project https://github.com/owner/project/pull/42"
-GH_REPO= PATH="$tmp/gh:$PATH" check blocked "gh pr ready --repo other/project https://github.com/owner/project/pull/42"
+GH_REPO='' PATH="$tmp/gh:$PATH" check blocked "gh pr ready -Rother/project https://github.com/owner/project/pull/42"
+GH_REPO='' PATH="$tmp/gh:$PATH" check blocked "gh pr ready --repo other/project https://github.com/owner/project/pull/42"
 : >"$tmp/gh.log"
-GH_REPO= PATH="$tmp/gh:$PATH" check blocked "gh pr ready https://ghe.example.com:443/owner/project/pull/42"
+GH_REPO='' PATH="$tmp/gh:$PATH" check blocked "gh pr ready https://ghe.example.com:443/owner/project/pull/42"
 if [ "$(grep -c "^ghe.example.com/owner/project " "$tmp/gh.log")" -eq 2 ] && [ "$(wc -l <"$tmp/gh.log")" -eq 2 ]; then echo "ok   both of a PR URL's lookups stay on its host"; else echo "FAIL a PR URL's lookups:"; cat "$tmp/gh.log"; fail=1; fi
 : >"$tmp/gh.log"
-GH_REPO= PATH="$tmp/gh:$PATH" check allowed "gh pr ready https://github.com/other/project/pull/42"
+GH_REPO='' PATH="$tmp/gh:$PATH" check allowed "gh pr ready https://github.com/other/project/pull/42"
 if [ -s "$tmp/gh.log" ]; then echo "FAIL a ready of another repo's PR URL looked it up"; fail=1; else echo "ok   a ready of another repo's PR URL is left to CI"; fi
 : >"$tmp/gh.log"
 GH_REPO=other/project PATH="$tmp/gh:$PATH" check blocked "gh pr ready 42 -dRowner/project"
