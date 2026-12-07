@@ -84,7 +84,7 @@ def parse(args):
             continue
         # Grouped short flags (`-fRowner/name`) are not unpicked: one that may set the repo makes it
         # unreadable, so the PR is checked.
-        if not a.startswith("--") and len(a) > 2 and "R" in a:
+        if a.startswith("-") and not a.startswith("--") and len(a) > 2 and "R" in a:
             opts["--repo"] = "$"
             continue
         name, eq, value = a.partition("=") if a.startswith("--") else (a, "", "")
@@ -109,8 +109,10 @@ def check_ready(target, repo):
         return None
     # gh resolves the target to the PR's number.
     view = ["gh", "pr", "view", *([target] if target else []), "--json", "number", "-q", ".number"]
-    # The repo the call targets, for both lookups: its own, else GH_REPO, else the checkout's.
-    env = {**os.environ, "GH_REPO": repo} if repo else None
+    # The repo the call targets, for both lookups: its own, else GH_REPO, else the checkout's. One
+    # the hook cannot read is in doubt, so the PR is looked up in the checkout's repo.
+    readable = repo and "$" not in repo and "`" not in repo
+    env = {**os.environ, "GH_REPO": repo} if readable else None
     try:
         resolved = subprocess.run(view, cwd=cwd, capture_output=True, text=True, env=env)
     except FileNotFoundError:
