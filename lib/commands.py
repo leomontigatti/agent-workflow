@@ -151,6 +151,13 @@ def _tokens(text, lenient=False, start=0, nested=False):
                 i += 1
             skip = True
             continue
+        if text.startswith("${", i):
+            j = text.find("}", i + 2)
+            if j < 0:
+                return None
+            word.append(text[i:j + 1])
+            started, i = True, j + 1
+            continue
         if text.startswith("$((", i) or (not started and text.startswith("((", i)):
             start = i + (3 if c == "$" else 2)
             j = _paren_end(text, start, 2)
