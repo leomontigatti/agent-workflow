@@ -11,7 +11,7 @@
 # checks the PR. A missing or stale `## Review` record blocks the call with the
 # check's own message, so the record is fixed before the PR exists rather than after CI fails.
 # A draft opens unchecked: its record is checked when it turns ready. A PR in another repo than
-# the checkout's (`--repo`, `repository`) is left to that repo's CI. A body given inline is
+# the checkout's (`gh`'s `--repo`) is left to that repo's CI. A body given inline is
 # checked too; one `gh` would write itself (`--fill`, an editor) cannot be read, and is blocked.
 
 set -euo pipefail
@@ -43,26 +43,25 @@ FALSE = {"0", "f", "F", "false", "FALSE", "False"}  # what gh reads as false in 
 
 
 def origin_repo():
-    """The checkout's origin as (host, owner/name), or None."""
+    """The checkout's origin as owner/name, or None."""
     url = subprocess.run(["git", "-C", cwd, "remote", "get-url", "origin"], capture_output=True, text=True).stdout
-    found = re.search(r"^(?:[\w+.-]+://)?(?:[^@/]+@)?([^/:]+)(?::\d+)?[:/]([^/:]+/[^/]+?)(?:\.git)?/?$", url.strip())
-    return (found.group(1).lower(), found.group(2).lower()) if found else None
+    return owner_name(url)
+
+
+def owner_name(repo):
+    """The owner/name a remote URL or gh's [HOST/]OWNER/REPO ends in, lowercased, or None."""
+    found = re.search(r"([^/:]+/[^/]+?)(?:\.git)?/?$", repo.strip().lower())
+    return found.group(1) if found else None
 
 
 def another_repo(repo):
-    """Whether repo, gh's [HOST/]OWNER/NAME, is not the checkout's origin.
+    """Whether repo, as gh's --repo takes it, names another repo than the checkout's origin.
 
     Another repo's PR is not this checkout's to check: its HEAD and worktrees are elsewhere, and
-    that repo's own CI checks the record."""
-    if not repo:
-        return False
-    origin = origin_repo()
-    if origin is None:
-        return True
-    # gh's [HOST/]OWNER/REPO, on github.com when it names no host.
-    parts = repo.lower().split("/")
-    host = parts.pop(0) if len(parts) > 2 else "github.com"
-    return (host, "/".join(parts)) != origin
+    that repo's own CI checks the record. Only owner/name is compared: a host has many spellings
+    (an SSH alias, ssh.github.com, gh's default host), and a same-named repo on another host is
+    checked here, which blocks rather than lets an unreviewed PR by."""
+    return bool(repo) and owner_name(repo) != origin_repo()
 
 
 def parse(args):
@@ -173,7 +172,7 @@ def check_tool(tool, args):
             return "update the title or body in one pull_request_update call and set ready in the next, so the record checked is the one the PR will have"
         number = args.get("number")
         return check_ready(str(number) if number else None, args.get("repository"))
-    if args.get("draft") is True or another_repo(args.get("repository")):
+    if args.get("draft") is True:
         return None
     where, head = cwd, args.get("head")
     if head:

@@ -224,13 +224,11 @@ check allowed "gh pr create -Rother/project --title 'docs: x' --body-file body.m
 check allowed "gh pr create -R=other/project --title 'docs: x' --body-file body.md"
 check blocked "gh pr create -Rowner/project --title 'docs: x' --body-file body.md"
 check blocked "gh pr create --repo github.com/owner/project --title 'docs: x' --body-file body.md"
-check allowed "gh pr create --repo ghe.example.com/owner/project --title 'docs: x' --body-file body.md"
-git -C "$tmp/work" remote set-url origin git@ghe.example.com:owner/project.git
+check blocked "gh pr create --repo https://github.com/owner/project --title 'docs: x' --body-file body.md"
 check blocked "gh pr create --repo ghe.example.com/owner/project --title 'docs: x' --body-file body.md"
-check allowed "gh pr create --repo github.com/owner/project --title 'docs: x' --body-file body.md"
+git -C "$tmp/work" remote set-url origin ssh://git@ssh.github.com:443/owner/project.git
+check blocked "gh pr create --repo github.com/owner/project --title 'docs: x' --body-file body.md"
 git -C "$tmp/work" remote set-url origin https://github.com/owner/project.git
-tcheck allowed mcp__t3-code__pull_request_create '{"title": "docs: x", "body": "no record", "head": "feat/elsewhere", "repository": "other/project"}'
-tcheck blocked mcp__t3-code__pull_request_create '{"title": "docs: x", "body": "no record", "repository": "owner/project"}'
 git -C "$tmp/work" remote set-url origin "$origin_url"
 check allowed "gh pr view"
 sha="$(git -C "$tmp/work" rev-parse --short HEAD)"
