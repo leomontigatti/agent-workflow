@@ -35,5 +35,5 @@ command; say so in the PR, since CI will be its first run.
 
 When the lint reports the context budget, follow `AGENTS.md` § Every change: shorten first, and
 run `--update-budget` only for growth that earns its load. It sets the budgets of the files the
-branch changed (or the paths you name after it) and keeps every other one, so the diff of
-`tests/context-budget.json` holds only your files.
+branch changed (or the paths you name after it) and keeps every other one, so the diff under
+`tests/context-budget/` holds only your files' budgets.

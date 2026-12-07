@@ -138,6 +138,8 @@ expect_tree "a model id in the decisions log passes" "" "echo '$sol_id' >>upstre
 expect_tree "a contract file linked inside inline code passes" "" \
   'echo "Write \`[the glossary](GLOSSARY.md)\`." >>skills/tdd/SKILL.md && python3 -I tests/lint_skills.py --update-budget >/dev/null'
 expect_tree "a shrink passes" "" "sed -i '\$d' skills/tdd/SKILL.md"
+expect_tree "a full update-budget repairs a malformed budget file" "" \
+  'echo "{" >tests/context-budget/skills/grilling/SKILL.md.json && python3 -I tests/lint_skills.py --update-budget >/dev/null 2>&1 || true'
 expect_tree "update-budget accepts growth" "" \
   'echo more >>skills/tdd/SKILL.md && python3 -I tests/lint_skills.py --update-budget >/dev/null'
 
@@ -145,7 +147,7 @@ expect_tree "update-budget accepts growth" "" \
 # --update-budget sets only the budgets of the files the branch changed: in AGEN-18 a full
 # rewrite lowered two skills that had shrunk on main, whose budgets main had kept, inside an
 # unrelated PR.
-budget_of() { python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["on-load"][sys.argv[2]])' "$@"; }
+budget_of() { python3 -I -c 'import json,sys; print(json.load(open(f"{sys.argv[1]}/{sys.argv[2]}.json"))["on-load"])' "$@"; }
 work="$(mktemp -d)"
 cp -r "$repo/." "$work"
 rm -rf "$work/.git"
@@ -156,21 +158,26 @@ rm -rf "$work/.git"
     git update-ref refs/remotes/origin/main HEAD &&
     git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main &&
     sed -i '$d' skills/grilling/SKILL.md &&
-    git -c user.email=t@t -c user.name=t commit -q -am "shrink grilling on main" &&
+    tr -d ' \n' <tests/context-budget/skills/grilling/SKILL.md.json >budget.tmp &&
+    mv budget.tmp tests/context-budget/skills/grilling/SKILL.md.json &&
+    git -c user.email=t@t -c user.name=t commit -q -am "shrink grilling on main; a budget file in another layout" &&
     git update-ref refs/remotes/origin/main HEAD &&
     git checkout -q -b feat && echo more >>skills/tdd/SKILL.md &&
     python3 -I tests/lint_skills.py --update-budget >/dev/null
 ) || { echo "FAIL scoped update-budget: the setup failed"; fail=1; }
-grilling_before="$(cd "$repo" && budget_of tests/context-budget.json skills/grilling/SKILL.md)"
-if [[ "$(budget_of "$work/tests/context-budget.json" skills/grilling/SKILL.md)" != "$grilling_before" ]]; then
+grilling_before="$(cd "$repo" && budget_of tests/context-budget skills/grilling/SKILL.md)"
+if [[ "$(budget_of "$work/tests/context-budget" skills/grilling/SKILL.md)" != "$grilling_before" ]]; then
   echo "FAIL scoped update-budget: an unchanged file's budget moved"; fail=1
-elif [[ "$(budget_of "$work/tests/context-budget.json" skills/tdd/SKILL.md)" != "$(wc -c <"$work/skills/tdd/SKILL.md" | tr -d ' ')" ]]; then
+elif [[ "$(budget_of "$work/tests/context-budget" skills/tdd/SKILL.md)" != "$(wc -c <"$work/skills/tdd/SKILL.md" | tr -d ' ')" ]]; then
   echo "FAIL scoped update-budget: the changed file's budget did not move"; fail=1
+elif [[ "$(cd "$work" && git status --porcelain -- tests/context-budget)" != " M tests/context-budget/skills/tdd/SKILL.md.json" ]]; then
+  echo "FAIL scoped update-budget: budget files other than the changed file's were rewritten:"
+  (cd "$work" && git status --porcelain -- tests/context-budget); fail=1
 else
   echo "ok   scoped update-budget"
 fi
 (cd "$work" && python3 -I tests/lint_skills.py --update-budget skills/grilling/SKILL.md >/dev/null)
-if [[ "$(budget_of "$work/tests/context-budget.json" skills/grilling/SKILL.md)" == "$(wc -c <"$work/skills/grilling/SKILL.md" | tr -d ' ')" ]]; then
+if [[ "$(budget_of "$work/tests/context-budget" skills/grilling/SKILL.md)" == "$(wc -c <"$work/skills/grilling/SKILL.md" | tr -d ' ')" ]]; then
   echo "ok   update-budget on a named path"
 else
   echo "FAIL update-budget on a named path: its budget did not move"; fail=1
@@ -188,12 +195,35 @@ fi
     git -c user.email=t@t -c user.name=t merge -q --no-commit --no-ff origin/main >/dev/null &&
     python3 -I tests/lint_skills.py --update-budget >/dev/null
 ) || { echo "FAIL update-budget mid-merge: the setup failed"; fail=1; }
-if [[ "$(budget_of "$work/tests/context-budget.json" skills/grilling/SKILL.md)" != "$grilling_before" ]]; then
+if [[ "$(budget_of "$work/tests/context-budget" skills/grilling/SKILL.md)" != "$grilling_before" ]]; then
   echo "FAIL update-budget mid-merge: a file only main changed had its budget moved"; fail=1
-elif [[ "$(budget_of "$work/tests/context-budget.json" skills/tdd/SKILL.md)" != "$(wc -c <"$work/skills/tdd/SKILL.md" | tr -d ' ')" ]]; then
+elif [[ "$(budget_of "$work/tests/context-budget" skills/tdd/SKILL.md)" != "$(wc -c <"$work/skills/tdd/SKILL.md" | tr -d ' ')" ]]; then
   echo "FAIL update-budget mid-merge: the branch's own file kept its old budget"; fail=1
 else
   echo "ok   update-budget mid-merge keeps main's files"
+fi
+rm -rf "$work"
+
+# Two PRs that each grow a different skill merge clean: before #156 every budget sat in one file,
+# so neighbouring entries conflicted (tdd and test-audit sort next to each other).
+work="$(mktemp -d)"
+cp -r "$repo/." "$work"
+rm -rf "$work/.git"
+if (
+  cd "$work" && export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t &&
+    git init -q -b main && git add -A && git commit -q -m base &&
+    git update-ref refs/remotes/origin/main HEAD &&
+    git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main &&
+    git checkout -q -b grow-tdd && echo more >>skills/tdd/SKILL.md &&
+    python3 -I tests/lint_skills.py --update-budget >/dev/null && git add -A && git commit -q -m tdd &&
+    git checkout -q -b grow-test-audit main && echo more >>skills/test-audit/SKILL.md &&
+    python3 -I tests/lint_skills.py --update-budget >/dev/null && git add -A && git commit -q -m test-audit &&
+    git merge -q --no-edit grow-tdd >/dev/null 2>&1 &&
+    python3 -I tests/lint_skills.py >/dev/null
+); then
+  echo "ok   two branches growing different skills merge clean"
+else
+  echo "FAIL two branches growing different skills: the merge conflicted or the merged tree fails the lint"; fail=1
 fi
 rm -rf "$work"
 

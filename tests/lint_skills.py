@@ -18,9 +18,11 @@ Fails (exit 1) when:
   is written anywhere else in the repo, except `tests/` (fixtures assert on ids),
   `upstreams/decisions.md` (a log) and `agents/codex/`, whose wrappers must each name an id the
   block holds;
-- a context load grows past its budget in `tests/context-budget.json`, or has no budget there.
+- a context load grows past its budget in `tests/context-budget/`, or has no budget there.
 
-A context load is text an agent's window carries. Two kinds are budgeted, in bytes:
+A context load is text an agent's window carries. Two kinds are budgeted, in bytes, in one file
+per budgeted path (`tests/context-budget/<path>.json`), so two branches that grow different files
+change different budget files:
 
 - `always`: a skill's or agent wrapper's description, which every session of every project
   loads whether or not it fires;
@@ -28,7 +30,7 @@ A context load is text an agent's window carries. Two kinds are budgeted, in byt
 
 Growth is a decision, so it shows in the PR: `--update-budget` sets the budgets of the files the
 branch changed since its merge-base with the remote default branch to their current sizes, or of
-the paths it is given, and the diff of `tests/context-budget.json` is the growth a reviewer
+the paths it is given, and the diff under `tests/context-budget/` is the growth a reviewer
 weighs. Every other budget stays as it is, so a file that shrank on the default branch is not
 lowered inside an unrelated PR; with no git history to read, it rewrites them all. A file with no
 budget gets one, and a gone file's budget goes, either way. Shrinking never fails; run
@@ -38,6 +40,7 @@ budget gets one, and a gone file's budget goes, either way. Shrinking never fail
 link targets; commands in inline code and fenced blocks, and the unambiguous ones in prose too.
 """
 
+import contextlib
 import fnmatch
 import json
 import os
@@ -51,7 +54,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..
 import model_ids  # noqa: E402
 
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.realpath(__file__)), ".."))
-BUDGET = os.path.join(ROOT, "tests", "context-budget.json")
+BUDGET = os.path.join(ROOT, "tests", "context-budget")
 SHARED_DIRS = ["skills", "agents"]
 INSTALL_ROOT = "~/.agents/workflow/"
 MODEL_ID_HOME = os.path.join("agents", "models.md")
@@ -342,22 +345,37 @@ def context_loads():
     return loads
 
 
+def budget_file(path):
+    return os.path.join(BUDGET, path + ".json")
+
+
+def read_budget():
+    """{"always": {path: bytes}, "on-load": {path: bytes}} from the budget files."""
+    budget = {}
+    for dirpath, _, filenames in os.walk(BUDGET):
+        for name in filenames:
+            if not name.endswith(".json"):
+                continue
+            file = os.path.join(dirpath, name)
+            path = os.path.relpath(file, BUDGET)[:-len(".json")]
+            for kind, size in json.load(open(file, encoding="utf-8")).items():
+                budget.setdefault(kind, {})[path] = size
+    return budget
+
+
 def check_budget(loads):
-    try:
-        budget = json.load(open(BUDGET, encoding="utf-8"))
-    except FileNotFoundError:
-        budget = {}
+    budget = read_budget()
     fix = "if the growth is meant, run tests/lint_skills.py --update-budget and commit the diff"
     for kind, sizes in loads.items():
         allowed = budget.get(kind, {})
         for path, size in sizes.items():
             if path not in allowed:
-                report(BUDGET, 1, f"{kind} {path}: {size} bytes and no budget; {fix}")
+                report(budget_file(path), 1, f"{kind} {path}: {size} bytes and no budget; {fix}")
             elif size > allowed[path]:
                 report(os.path.join(ROOT, path), 1,
                        f"{kind} context grew past its budget, {allowed[path]} to {size} bytes; {fix}")
         for path in sorted(set(allowed) - set(sizes)):
-            report(BUDGET, 1, f"{kind} {path}: budget for a file that is gone; run --update-budget")
+            report(budget_file(path), 1, f"{kind} {path}: budget for a file that is gone; run --update-budget")
 
 
 def changed_paths():
@@ -387,10 +405,7 @@ def changed_paths():
 
 def scoped_budget(loads, paths):
     """loads, with every budget outside paths kept at its committed value."""
-    try:
-        budget = json.load(open(BUDGET, encoding="utf-8"))
-    except FileNotFoundError:
-        return loads
+    budget = read_budget()
     out = {}
     for kind, sizes in loads.items():
         allowed = budget.get(kind, {})
@@ -400,18 +415,43 @@ def scoped_budget(loads, paths):
 
 
 def write_budget(loads):
-    # Written whole to this run's own file, then swapped in: an interrupted or concurrent run
-    # leaves the old budget or a whole new one, never a partial file.
-    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(BUDGET), prefix=".context-budget.")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(loads, f, indent=2, sort_keys=True)
-            f.write("\n")
-        os.chmod(tmp, 0o644)
-        os.replace(tmp, BUDGET)
-    except BaseException:
-        os.unlink(tmp)
-        raise
+    """One file per budgeted path, so two branches that grow different files touch different
+    files. Only a file whose budget changed is written; a gone file's budget is removed."""
+    entries = {}
+    for kind, sizes in loads.items():
+        for path, size in sizes.items():
+            entries.setdefault(path, {})[kind] = size
+    for path, entry in entries.items():
+        file = budget_file(path)
+        text = json.dumps(entry, indent=2, sort_keys=True) + "\n"
+        try:
+            if json.load(open(file, encoding="utf-8")) == entry:
+                continue
+        except FileNotFoundError:
+            os.makedirs(os.path.dirname(file), exist_ok=True)
+        except ValueError:
+            pass  # a malformed file is rewritten whole
+        # Written whole to this run's own file, then swapped in: an interrupted or concurrent run
+        # leaves the old budget or a whole new one, never a partial file.
+        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(file), prefix=".budget.")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(text)
+            os.chmod(tmp, 0o644)
+            os.replace(tmp, file)
+        except BaseException:
+            os.unlink(tmp)
+            raise
+    # A concurrent run may remove the same gone budget or empty directory first.
+    for dirpath, _, filenames in os.walk(BUDGET, topdown=False):
+        for name in filenames:
+            file = os.path.join(dirpath, name)
+            if name.endswith(".json") and os.path.relpath(file, BUDGET)[:-len(".json")] not in entries:
+                with contextlib.suppress(FileNotFoundError):
+                    os.unlink(file)
+        if dirpath != BUDGET:
+            with contextlib.suppress(OSError):
+                os.rmdir(dirpath)
     for kind, sizes in loads.items():
         print(f"{kind}: {sum(sizes.values())} bytes over {len(sizes)} files")
 
@@ -437,7 +477,7 @@ def main():
         paths = named or changed_paths()
         if paths is None:
             print("--update-budget: no git history of this repo to read, so every budget is rewritten; "
-                  "keep only your files' lines in the diff", file=sys.stderr)
+                  "keep only your files' budgets in the diff", file=sys.stderr)
         write_budget(loads if paths is None else scoped_budget(loads, paths))
         return 0
     if sys.argv[1:]:
