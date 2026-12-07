@@ -112,8 +112,9 @@ expect_tree() {
   work="$(mktemp -d)"
   cp -r "$repo/." "$work"
   rm -rf "$work/.git"
-  (cd "$work" && eval "$cmd")
-  if [[ -z "$want" ]]; then
+  if ! (cd "$work" && eval "$cmd") >/dev/null 2>&1; then
+    echo "FAIL $name: the command failed"; fail=1
+  elif [[ -z "$want" ]]; then
     if python3 -I "$work/tests/lint_skills.py" >/dev/null; then echo "ok   $name"
     else echo "FAIL $name: the lint failed"; fail=1; fi
   elif out="$(python3 -I "$work/tests/lint_skills.py" 2>&1)"; then
@@ -139,7 +140,7 @@ expect_tree "a contract file linked inside inline code passes" "" \
   'echo "Write \`[the glossary](GLOSSARY.md)\`." >>skills/tdd/SKILL.md && python3 -I tests/lint_skills.py --update-budget >/dev/null'
 expect_tree "a shrink passes" "" "sed -i '\$d' skills/tdd/SKILL.md"
 expect_tree "a full update-budget repairs a malformed budget file" "" \
-  'echo "{" >tests/context-budget/skills/grilling/SKILL.md.json && python3 -I tests/lint_skills.py --update-budget >/dev/null 2>&1 || true'
+  'echo "{" >tests/context-budget/skills/grilling/SKILL.md.json && python3 -I tests/lint_skills.py --update-budget'
 expect_tree "update-budget accepts growth" "" \
   'echo more >>skills/tdd/SKILL.md && python3 -I tests/lint_skills.py --update-budget >/dev/null'
 
