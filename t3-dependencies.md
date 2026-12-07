@@ -75,7 +75,7 @@ T3 source paths below are in pingdotgg/t3code.
   `worktreeOnMerge: true`, `worktreeOnDelete: true`; `worktreeKeepWhen` left at its default,
   `uncommitted-changes`). Both rules default to `false` (`StorageCleanupSettings` in
   `packages/contracts/src/settings.ts`); on 2026-12-07 the laptop's `settings.json` had only
-  `worktreeOnDelete: true`, reported to the user. Hourly, at startup and on a settings change, it removes a worktree in
+  `worktreeOnDelete: true`, and the user turned `worktreeOnMerge` on the same day. Hourly, at startup and on a settings change, it removes a worktree in
   its managed folder (`~/.t3/worktrees/<project>/`) once the thread's PR merges into the default
   branch or its last thread is deleted, archived threads included (pingdotgg/t3code#16473, since
   0.1.1-nightly.20261020.3386), keeps one with uncommitted changes, an open terminal, a running
@@ -274,8 +274,8 @@ T3 source paths below are in pingdotgg/t3code.
   (`t3-pr-tools`), and T3's injected `<pull_request_linking>` block says "pull_request_create links
   for you"; since 2026-12-07 `THREADS.md` links any PR opened another way, `gh pr create`
   included. Since #48739 the thread settles on merge only when "Auto-settle merged threads"
-  (`sidebarAutoSettleOnMerge`, default on) is on; on 2026-12-07 the laptop's `settings.json` had it
-  set to `false`, reported to the user.
+  (`sidebarAutoSettleOnMerge`, default on) is on; the laptop keeps it `false` on purpose (the user,
+  2026-12-07), so a merged PR does not settle its thread here.
 - **Used by:** `skills/implement/THREADS.md` ("One thread, one branch, one PR");
   `skills/implement/FINISH.md` § 7; `skills/implement-spec/SKILL.md` § 3 step 3
 - **Breaks if:** the tool is renamed or removed, stops taking a URL, or stops showing status or
@@ -1269,8 +1269,10 @@ T3 source paths below are in pingdotgg/t3code.
   `t3_project_update` save a project's scripts to `projectSettingsOverrides[<id>].defaultProjectScripts`,
   where new threads read them, keeping the project's other overrides (pingdotgg/t3code#42128,
   0.1.12-nightly.20261124.5204; fixes #42108, and #14991 closed with it). `t3_project_read` and the
-  app show them too. On 2026-12-07 no project on the laptop had scripts there, though rubens,
-  en-escena, pcp and ringmaster each have a `runOnWorktreeCreate` setup in `t3.json`.
+  app show them too. Used on 2026-12-07: no project on the laptop had scripts there, and
+  `t3_project_update` with each `t3.json`'s setup (rubens, en-escena, pcp, ringmaster) saved it to
+  `defaultProjectScripts`, keeping `defaultAutoPull` and `defaultThreadEnvMode`; a new worktree
+  running it is not yet seen.
 - **Would adopt in:** `skills/implement/THREADS.md` and `agents/implementer.md` step 1: a
   `t3.json` setup change goes to `t3.json` and `t3_project_update`, with no hand edit of
   `settings.json`; then check that a new worktree runs its setup.
