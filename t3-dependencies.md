@@ -768,7 +768,7 @@ T3 source paths below are in pingdotgg/t3code.
   Since pingdotgg/t3code#50155 (0.1.15-nightly.20261207.5851) a tab that a connected desktop did
   not take runs in the headless browser, without the user's sign-ins, and its status carries a
   `profileWarning` saying to ask the user to open the T3 Code window and reopen the page in a new
-  tab (seen on macOS with the window closed); neither skill reads it yet.
+  tab (seen on macOS with the window closed); both skills ask for that on a page behind a sign-in.
 - **Used by:** `skills/prototype/UI.md` § 6 (the hand-over); `skills/implement/PREVIEW.md` step 1
 - **Breaks if:** the preview pane stops showing an agent's tab to the user, or annotations stop
   reaching the agent; then the hand-over gives the URL, as it does outside T3.
@@ -891,10 +891,16 @@ T3 source paths below are in pingdotgg/t3code.
 
 ### t3json-manual-import
 
-- **Workaround:** each project's `t3.json` is imported once per T3 install (project settings →
-  Actions → Import from t3.json); until then T3 runs no setup, in a thread's worktree or an
-  implementer's checkout.
-- **Used by:** `skills/implement/THREADS.md`; `agents/implementer.md` step 1
+- **Workaround:** T3 runs no setup, in a thread's worktree or an implementer's checkout, until its
+  own copy of a project's scripts holds `t3.json`'s, and a `t3.json` change reaches that copy only
+  through an import. Each session checks the copy with `t3_project_read` and writes `t3.json`'s
+  scripts into it with `t3_project_update` when it lacks the setup or its command differs; with
+  folded project settings that write reaches new threads since pingdotgg/t3code#42128
+  (0.1.12-nightly.20261124.5204; used for four projects on 2026-12-07, after a fresh install ran
+  without setup unnoticed). The app's import (project settings → Actions → Import from t3.json)
+  does the same.
+- **Used by:** `skills/implement/THREADS.md` ("Check the install first"); `agents/implementer.md`
+  step 1 (reports `blocked` when the setup did not run)
 - **Would improve if:** T3 reads `runOnWorktreeCreate` from the checked-in `t3.json` without an
   import (`setupProjectScript` in `packages/shared/src/projectScripts.ts` sees only imported
   scripts).
@@ -1262,20 +1268,6 @@ T3 source paths below are in pingdotgg/t3code.
   rule
 
 ## Ready
-
-### folded-project-scripts
-
-- **Condition met:** with `projectSettingsFolded: true`, `t3_project_create` and
-  `t3_project_update` save a project's scripts to `projectSettingsOverrides[<id>].defaultProjectScripts`,
-  where new threads read them, keeping the project's other overrides (pingdotgg/t3code#42128,
-  0.1.12-nightly.20261124.5204; fixes #42108, and #14991 closed with it). `t3_project_read` and the
-  app show them too. Used on 2026-12-07: no project on the laptop had scripts there, and
-  `t3_project_update` with each `t3.json`'s setup (rubens, en-escena, pcp, ringmaster) saved it to
-  `defaultProjectScripts`, keeping `defaultAutoPull` and `defaultThreadEnvMode`; a new worktree
-  running it is not yet seen.
-- **Would adopt in:** `skills/implement/THREADS.md` and `agents/implementer.md` step 1: a
-  `t3.json` setup change goes to `t3.json` and `t3_project_update`, with no hand edit of
-  `settings.json`; then check that a new worktree runs its setup.
 
 ### issue-tools
 
