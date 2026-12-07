@@ -618,11 +618,15 @@ T3 source paths below are in pingdotgg/t3code.
   before keeps its stored `{baseRef: "main"}`, which is this repo's default branch;
   `apps/server/src/scheduledTasks/ScheduledTaskService.ts`), and run a prompt
   that points at a skill here (since pingdotgg/t3code#25423, 0.1.3-nightly.20261027.3748,
-  `schedule_task` with a `scheduledTaskId` also updates a task; `update_scheduled_task` is gone): "Weekly upstream review" on Mondays at 09:00
-  (`skills/upstream-review/SKILL.md`), and "T3 update review" daily at 09:00
-  (`skills/t3-update-review/SKILL.md`). Each opens its bookkeeping PR from that thread. "Weekly
+  `schedule_task` with a `scheduledTaskId` also updates a task; `update_scheduled_task` is gone): "T3 update review" on Mondays at 10:00
+  (`skills/t3-update-review/SKILL.md`), and "Weekly upstream review" on Mondays at 10:30
+  (`skills/upstream-review/SKILL.md`). Each opens its bookkeeping PR from that thread. "Weekly
   test audit" (`skills/test-audit/SKILL.md`) is the same kind of task made on each project that
-  wants it, Mondays at 10:00, and opens its PR on that project. A task whose prompt calls the
+  wants it, Mondays at 11:00, and opens its PR on that project. A `fixed_time` slot missed by more than
+  10 minutes (the laptop asleep, or T3 not running) is skipped, never caught up: `MISSED_FIXED_TIME_GRACE_MS = 10 *
+  MINUTE_MS` in `apps/server/src/scheduledTasks/Schedule.ts`, recorded as "Missed a scheduled run because the server
+  was not running at that time." (pingdotgg/t3code#48502 and #49417 only stop a missed slot from skipping a later
+  on-time one.) The user runs a missed review by hand with `run_scheduled_task_now` or Settings → Scheduled tasks. A task whose prompt calls the
   Skill tool needs a model-invoked skill: the tool refuses one with `disable-model-invocation`,
   and the task still shows `succeeded`. A prompt that opens the `SKILL.md` by path, as the two
   tasks on this repo do, works either way. Since
