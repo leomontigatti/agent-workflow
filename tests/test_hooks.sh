@@ -223,8 +223,8 @@ if grep -v "^Owner/Project " "$tmp/gh.log" | grep -q .; then echo "FAIL a lookup
 GH_REPO= PATH="$tmp/gh:$PATH" check blocked "gh pr ready -Rother/project https://github.com/owner/project/pull/42"
 GH_REPO= PATH="$tmp/gh:$PATH" check blocked "gh pr ready --repo other/project https://github.com/owner/project/pull/42"
 : >"$tmp/gh.log"
-GH_REPO= PATH="$tmp/gh:$PATH" check blocked "gh pr ready https://ghe.example.com/owner/project/pull/42"
-if grep -v "^ghe.example.com/owner/project " "$tmp/gh.log" | grep -q .; then echo "FAIL a PR URL's lookup left its host:"; cat "$tmp/gh.log"; fail=1; else echo "ok   a PR URL's lookups stay on its host"; fi
+GH_REPO= PATH="$tmp/gh:$PATH" check blocked "gh pr ready https://ghe.example.com:443/owner/project/pull/42"
+if [ "$(grep -c "^ghe.example.com/owner/project " "$tmp/gh.log")" -eq 2 ] && [ "$(wc -l <"$tmp/gh.log")" -eq 2 ]; then echo "ok   both of a PR URL's lookups stay on its host"; else echo "FAIL a PR URL's lookups:"; cat "$tmp/gh.log"; fail=1; fi
 : >"$tmp/gh.log"
 GH_REPO= PATH="$tmp/gh:$PATH" check allowed "gh pr ready https://github.com/other/project/pull/42"
 if [ -s "$tmp/gh.log" ]; then echo "FAIL a ready of another repo's PR URL looked it up"; fail=1; else echo "ok   a ready of another repo's PR URL is left to CI"; fi

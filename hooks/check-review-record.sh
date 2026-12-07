@@ -106,9 +106,9 @@ def follows_workflow(where):
 def check_ready(target, repo):
     """Check the record of the PR that target (a number, URL or branch; None: the branch's) names."""
     # gh takes a PR URL's repo over --repo.
-    url = re.match(r"https?://([^/]+/[^/]+/[^/]+)/pull/\d+", target or "")
+    url = re.match(r"https?://([^/:]+)(?::\d+)?/([^/]+/[^/]+)/pull/\d+", target or "")
     if url:
-        repo = url.group(1)  # HOST/OWNER/REPO, so the lookups stay on the URL's host
+        repo = "/".join(url.groups())  # HOST/OWNER/REPO, so the lookups stay on the URL's host
     if another_repo(repo):
         return None
     # gh resolves the target to the PR's number.
