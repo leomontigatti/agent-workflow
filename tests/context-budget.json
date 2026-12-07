@@ -30,8 +30,8 @@
     "skills/writing-for-agents/SKILL.md": 73
   },
   "on-load": {
-    "agents/implementer.md": 4285,
-    "agents/models.md": 9782,
+    "agents/implementer.md": 4493,
+    "agents/models.md": 10028,
     "agents/research.md": 2084,
     "agents/reviewer.md": 1451,
     "skills/babysit-pr/SKILL.md": 16530,
@@ -41,7 +41,7 @@
     "skills/domain-modeling/SKILL.md": 3768,
     "skills/fan-out/SKILL.md": 4972,
     "skills/grilling/SKILL.md": 2071,
-    "skills/implement-spec/SKILL.md": 12033,
+    "skills/implement-spec/SKILL.md": 12638,
     "skills/implement/SKILL.md": 6970,
     "skills/lifetime-audit/SKILL.md": 6403,
     "skills/pr/SKILL.md": 8065,

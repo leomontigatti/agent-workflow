@@ -104,13 +104,15 @@ Fable: anthropic/claude-fable-5-2
   native agent (`reviewer`, `reviewer-terra`, `research`).
 - **A judging role shares the thread's worktree** and writes nothing. **The Implementer**, and
   any role that writes, is a `delegate_task` child with `isolation: "worktree"`, for the checkout
-  T3 prepares, so two writers never share a checkout.
+  T3 prepares, so two writers never share a checkout. T3 runs setup for a worktree child (this
+  and `t3_thread_launch`) only because the starting thread runs in Full access and default mode,
+  as every agent thread does; a thread below it would start its children without setup.
 - **Outside T3** (no `delegate_task`): the fallback column.
 - **Work in another project** on this laptop is a `t3_thread_launch` in that project;
   `delegate_task` runs a child only in this thread's project.
 - **A refused start** (a model id, an effort, an exhausted subscription) is reported with its
   exact error, then the role runs on the fallback column and the report says so. When a call
-  refuses a model id, `orchestrator_capabilities` lists the live ones: fix this block and the
+  refuses a model id, `orchestrator_capabilities` with `search: <id>` finds the live ones: fix this block and the
   wrappers together.
 - **Size a fan-out before starting it.** Count the children and their rounds first. More than 8
   on one family run in batches of 8, each batch read before the next starts, so a subscription

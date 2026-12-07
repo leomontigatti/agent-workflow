@@ -62,7 +62,9 @@ Push the integration branch, then start one implementer per frontier ticket, all
 `implement-spec-<PRD>-<n>-<attempt>`, its effort raised one step for a ticket that adds a
 migration as that file's rule says, titled with the ticket. T3 gives each child a prepared checkout of
 this worktree's commit, with uncommitted edits left out. Count them first, as that
-file's fan-out rule says. The task is pointers only:
+file's fan-out rule says. Before each launch, read `t3_environment_read`'s `machine.pressure`:
+while `memory` is `severe`, start no more children and hold the rest of the frontier until a
+running one finishes, since every child and its dev server share this laptop. The task is pointers only:
 
 ```
 Before anything else, read `~/.agents/workflow/agents/implementer.md` and follow it.
@@ -102,12 +104,16 @@ its ticket retired (a report that crossed § Route change: discard its branch as
    opens with the agent note of the `pr` skill § Rules; one posted in another tracker follows
    that tracker's doc.
 3. Push. After the first merge, open the PR as a **draft** with the PRD PR body of the `pr` skill
-   (§ PRD PRs there), with `gh pr create`, linked to the thread as the `implement` skill's
-   [THREADS.md](../implement/THREADS.md) says; after that, tick the sub-issue's box in its body.
+   (§ PRD PRs there): in T3, `pull_request_create` with `draft: true`, which pushes, opens and
+   links it; outside T3, `gh pr create --draft`, linked as the `implement` skill's
+   [THREADS.md](../implement/THREADS.md) says. After that, tick the sub-issue's box in its body.
    The chain pays one review at the end instead of one per slice.
-4. Delete the implementer's branch on the remote (`git push origin --delete <branch>`) and its
-   worktree and local branch (`git worktree remove <path>`, `git branch -d <branch>`), and every
-   earlier attempt's: no PR will ever merge them, so T3's storage cleanup never removes them.
+4. Delete the implementer's branch on the remote (`git push origin --delete <branch>`), and every
+   earlier attempt's. Then `git worktree remove <path>` and `git branch -d <branch>`. The removal
+   is optional: T3's storage cleanup removes a finished child's worktree once the PRD PR that
+   contains its branch merges, and keeps the branch. Git refuses `branch -d` on a branch a
+   worktree still has checked out, so skipping the removal leaves the local branch for after
+   that merge.
 5. Recompute the frontier from what has merged onto the integration branch, never from the
    tracker's blocking relation, which clears only when a blocker closes, at the end. Spawn, as in step 2, only
    the tickets on it that are not already running: keep the merged and running tickets in the
@@ -162,7 +168,8 @@ When every ticket that is not retired has merged:
 5. Run `implement` step 4 now that the code is final, then step 7's screen approval: an **after**
    that matches its approved variant is shown and stands, and any other is approved by the user in
    the thread before the PR leaves draft.
-6. Add the `## Review` record to the PR body (the `pr` skill), then `gh pr ready <n>`, then push
+6. Add the `## Review` record to the PR body (the `pr` skill), then mark it ready
+   (`pull_request_update` with `ready: true` in T3, `gh pr ready <n>` outside), then push
    one empty commit: a PR marked ready on the commit it was drafted on reports `BLOCKED` with every
    required check green until a new commit lands, and the reviewed commit in the record stands.
    When `docs/agents/issue-tracker.md` § Conventions gives a step for a PR that opens, take it now
