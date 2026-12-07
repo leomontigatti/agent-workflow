@@ -50,7 +50,8 @@ def origin_repo():
 
 def owner_name(repo):
     """The owner/name a remote URL or gh's [HOST/]OWNER/REPO ends in, lowercased, or None."""
-    found = re.search(r"([^/:]+/[^/]+?)(?:\.git)?/?$", repo.strip().lower())
+    path = re.split(r"[?#]", repo.strip().lower())[0]
+    found = re.search(r"([^/:]+/[^/]+?)(?:\.git)?/?$", path)
     return found.group(1) if found else None
 
 
@@ -60,8 +61,12 @@ def another_repo(repo):
     Another repo's PR is not this checkout's to check: its HEAD and worktrees are elsewhere, and
     that repo's own CI checks the record. Only owner/name is compared: a host has many spellings
     (an SSH alias, ssh.github.com, gh's default host), and a same-named repo on another host is
-    checked here, which blocks rather than lets an unreviewed PR by."""
-    return bool(repo) and owner_name(repo) != origin_repo()
+    checked here, which blocks rather than lets an unreviewed PR by. So does a repo the hook
+    cannot read, such as one the shell expands from a variable."""
+    if not repo or "$" in repo or "`" in repo:
+        return False
+    name = owner_name(repo)
+    return name is not None and name != origin_repo()
 
 
 def parse(args):
