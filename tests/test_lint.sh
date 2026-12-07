@@ -123,6 +123,17 @@ expect_tree "a shrink passes" "" "sed -i '\$d' skills/tdd/SKILL.md"
 expect_tree "update-budget accepts growth" "" \
   'echo more >>skills/tdd/SKILL.md && python3 -I tests/lint_skills.py --update-budget >/dev/null'
 
+# One read: a shell result over about 7.7 KB loses its middle, so no shared file may outgrow one.
+pad='head -c 7100 /dev/zero | tr "\\0" x'
+expect_tree "a reference file over one read" "skills/tdd/tests.md:1: .* over the 7000-byte one-read cap" \
+  "$pad >>skills/tdd/tests.md"
+expect_tree "a skill over one read" "skills/grilling/SKILL.md:1: .* over the 7000-byte one-read cap" \
+  "$pad >>skills/grilling/SKILL.md && python3 -I tests/lint_skills.py --update-budget >/dev/null"
+expect_tree "a held file that grows" "skills/prototype/UI.md:1: over the one-read cap and grew" \
+  'echo more >>skills/prototype/UI.md'
+expect_tree "a held file that fits now" "OVER_ONE_READ lists skills/prototype/UI.md" \
+  'head -c 6000 skills/prototype/UI.md >UI && mv UI skills/prototype/UI.md'
+
 # --update-budget sets only the budgets of the files the branch changed: in AGEN-18 a full
 # rewrite lowered two skills that had shrunk on main, whose budgets main had kept, inside an
 # unrelated PR.
