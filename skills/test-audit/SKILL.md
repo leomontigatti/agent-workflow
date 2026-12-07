@@ -45,8 +45,9 @@ edits a protected test beyond renaming it, and lists a low-signal one as an ask.
    - **keep**: name the bug it catches in one line.
    - **delete**: name the anti-pattern or the rule it breaks, or the existing case that already
      catches its bug. A named case is proved, not asserted: break the line the deleted test
-     exercises, run the named case, and keep its red output for the report. A case that stays
-     green catches nothing here, and the verdict turns to keep.
+     exercises, run the named case, and keep its red output: a failed assertion on that
+     behaviour, not a crash. Green, or red for another reason, catches nothing, and the
+     verdict turns to keep.
    - **fold**: its one new assertion belongs in an existing case; name that case.
    - **rewrite**: it names a real bug no other case catches, but its assertion is one of the
      anti-patterns (implementation-coupled, tautological, pass-through). Rewrite it to assert what a
