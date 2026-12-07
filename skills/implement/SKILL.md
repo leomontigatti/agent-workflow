@@ -18,7 +18,8 @@ Start current: when the repository has a remote, `git fetch origin && git log --
 prints nothing, or you merge `origin/<default branch>` in first; without a remote, merge the local
 default branch. The default branch is `git symbolic-ref --short refs/remotes/origin/HEAD`.
 
-Read the issue or request, then `GLOSSARY.md`, the ADRs under `docs/adr/` that touch the area, the
+Read the issue or request, and for a ticket the issue its **Parent** section names too: that spec's
+Testing Decisions and Out of Scope bind the ticket. Then read `GLOSSARY.md`, the ADRs under `docs/adr/` that touch the area, the
 code map `AGENTS.md` routes to, and the tests beside the code you will change. An ADR says why;
 the code says what is. Run `python3 -I ~/.agents/workflow/skills/domain-modeling/scripts/anchors.py`:
 a `gone:` line in the area, or an ADR the code contradicts, is a question for the user before the
