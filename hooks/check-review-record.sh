@@ -131,9 +131,9 @@ def check(args):
 
 def worktree_of(branch):
     """The checkout that has branch checked out, or None."""
-    listed = subprocess.run(["git", "-C", cwd, "worktree", "list", "--porcelain"], capture_output=True, text=True)
+    listed = subprocess.run(["git", "-C", cwd, "worktree", "list", "--porcelain", "-z"], capture_output=True, text=True)
     path = None
-    for line in listed.stdout.splitlines():
+    for line in listed.stdout.split("\0"):
         if line.startswith("worktree "):
             path = line[len("worktree "):]
         elif line == f"branch refs/heads/{branch}":
@@ -148,6 +148,9 @@ def check_tool(tool, args):
     if tool == "update":
         if args.get("ready") is not True:
             return None
+        # T3 applies a new title or body before ready, so the check would read the old ones.
+        if args.get("body") is not None or args.get("title") is not None:
+            return "update the title or body in one pull_request_update call and set ready in the next, so the record checked is the one the PR will have"
         number = args.get("number")
         return check_ready(str(number) if number else None, args.get("repository"))
     if args.get("draft") is True:
@@ -160,7 +163,7 @@ def check_tool(tool, args):
     return check_body(args.get("body") or "", None, args.get("title"), args.get("base"), where)
 
 
-tool = re.search(r"(?:^|__)pull_request_(create|update)$", data.get("tool_name") or "")
+tool = re.fullmatch(r"mcp__t3-code__pull_request_(create|update)", data.get("tool_name") or "")
 if tool:
     problem = check_tool(tool.group(1), data.get("tool_input") or {})
     if problem:

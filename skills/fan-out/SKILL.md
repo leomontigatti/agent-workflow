@@ -38,13 +38,14 @@ Write `/tmp/fan-out-<slug>/notes.md`, outside every repo:
   out exactly once.
 
 When a part changes something you cannot read from here (a secret, a dashboard, a setting
-outside the repo), the notes are a guess. Start one project alone in step 3, whatever its size,
-with one more line in its message: "Report what you found there with `t3_submit_output` before
-you change it, and wait.", and an `outputSchema` for the report:
-`{type: "object", required: ["findings", "blocked"], properties: {findings: {type: "string"},
-blocked: {type: "boolean"}}}`. Read it with `t3_thread_wait` and `untilOutput: true`, called
-again while it times out (each call holds at most 45 s), from its `output`; add it to the notes,
-then start the rest.
+outside the repo), the notes are a guess. First probe one project: a `t3_thread_launch` like
+step 3's, with `clientRequestId` `fan-out-<slug>-<project>-probe`, a message that says "Read
+only: change nothing. Report what you find for § <project> of the notes with
+`t3_submit_output`.", and an `outputSchema` of `{type: "object", required: ["findings",
+"blocked"], properties: {findings: {type: "string"}, blocked: {type: "boolean"}}}`. Read it
+with `t3_thread_wait` and `untilOutput: true`, called again while it times out (each call holds
+at most 45 s); take `output` whenever it is there, a timed-out result included. Add the
+findings to the notes, then launch every project, the probed one too, in step 3.
 
 The notes are the single source of truth for what is shared, so the children stay in step. A
 question a child raises about shared wording is answered in the notes, then pointed at.

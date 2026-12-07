@@ -112,10 +112,9 @@ def tree(sha):
 
 
 def content(path, sha):
-    try:
-        return git("show", f"{sha}:{path}")
-    except subprocess.CalledProcessError:
-        return None
+    """The file at sha. Called only for a path in that commit's tree, so a failed read (a blob
+    the blobless clone cannot fetch) stops the run rather than drop the file from the diff."""
+    return git("show", f"{sha}:{path}")
 
 
 def clip(text):

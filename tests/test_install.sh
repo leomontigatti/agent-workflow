@@ -38,7 +38,7 @@ if jq -e '.hooks.Stop[0].hooks[0].type == "prompt"' "$HOME/.claude/settings.json
 if jq -e '[.hooks.PreToolUse[].hooks[].command] | any(endswith("/block-pkill-f.sh"))' "$HOME/.claude/settings.json" >/dev/null; then ok "pkill hook wired for Claude"; else bad "pkill hook wired for Claude"; fi
 if jq -e '[.hooks.PreToolUse[].hooks[].command] | any(endswith("/block-push-default-branch.sh"))' "$HOME/.claude/settings.json" >/dev/null; then ok "push hook wired for Claude"; else bad "push hook wired for Claude"; fi
 for f in "$HOME/.claude/settings.json" "$HOME/.codex/hooks.json"; do
-  if jq -e '[.hooks.PreToolUse[] | select(.matcher == "mcp__.*__pull_request_(create|update)") | .hooks[].command] | any(endswith("/check-review-record.sh"))' "$f" >/dev/null; then ok "T3 PR tools gated in $(basename "$f")"; else bad "T3 PR tools gated in $(basename "$f")"; fi
+  if jq -e '[.hooks.PreToolUse[] | select(.matcher == "mcp__t3-code__pull_request_(create|update)") | .hooks[].command] | any(endswith("/check-review-record.sh"))' "$f" >/dev/null; then ok "T3 PR tools gated in $(basename "$f")"; else bad "T3 PR tools gated in $(basename "$f")"; fi
 done
 if jq -e '[.hooks.SessionStart[].hooks[].command] | any(endswith("/check-tool-path.sh"))' "$HOME/.codex/hooks.json" >/dev/null; then ok "path hook wired for Codex"; else bad "path hook wired for Codex"; fi
 for f in "$HOME/.claude/settings.json" "$HOME/.codex/hooks.json"; do
