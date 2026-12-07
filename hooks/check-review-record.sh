@@ -49,7 +49,7 @@ def parse(args):
         if name in VALUED.values() or name == "--recover":
             opts[name] = value if eq else next(it, None)
         elif a.startswith("-") and len(a) > 1:
-            opts[name] = value if eq else True
+            opts[name] = value.lower() not in ("false", "0") if eq else True
         else:
             positional.append(a)
     return opts, positional
@@ -62,13 +62,15 @@ def check(args):
     sub = args[0]
     opts, positional = parse(args[1:])
     if sub == "ready":
-        if "--undo" in opts:
+        # Another repo's PR is not this checkout's to check; CI's review-record check covers it.
+        if opts.get("--undo") or opts.get("--repo"):
             return None
         # A number, URL or branch: gh resolves it to the PR's number.
         view = ["gh", "pr", "view", *positional[:1], "--json", "number", "-q", ".number"]
-        if opts.get("--repo"):
-            view += ["--repo", opts["--repo"]]
-        resolved = subprocess.run(view, cwd=cwd, capture_output=True, text=True)
+        try:
+            resolved = subprocess.run(view, cwd=cwd, capture_output=True, text=True)
+        except FileNotFoundError:
+            return None
         number = resolved.stdout.strip()
         if resolved.returncode or not number:
             return None

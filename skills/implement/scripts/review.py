@@ -414,7 +414,9 @@ def run_check(args, rules):
 def main(argv):
     if not argv or argv[0] not in ("tier", "start", "check"):
         sys.exit(__doc__)
-    unknown = [a for a in argv[1:] if a.startswith("-") and a not in FLAGS[argv[0]]]
+    values = {i + 1 for i, a in enumerate(argv) if i and a == "--title"}  # a title may open with a dash
+    unknown = [a for i, a in enumerate(argv[1:], 1)
+               if i not in values and a.startswith("-") and a not in FLAGS[argv[0]]]
     if unknown:
         print(f"{USAGE} (unknown option {unknown[0]})", file=sys.stderr)
         return 2

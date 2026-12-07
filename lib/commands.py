@@ -65,7 +65,18 @@ def _tokens(text):
             end_word()
             i += 1
             continue
-        if text.startswith("<<", i) and not text.startswith("<<<", i):
+        if text.startswith("$((", i):
+            j = text.find("))", i + 3)
+            if j < 0:
+                return None
+            word.append(text[i:j + 2])
+            started, i = True, j + 2
+            continue
+        if text.startswith("<<<", i):
+            word.append("<<<")
+            started, i = True, i + 3
+            continue
+        if text.startswith("<<", i):
             end_word()
             i += 2
             strip = i < n and text[i] == "-"
@@ -74,9 +85,18 @@ def _tokens(text):
                 i += 1
             delim = []
             while i < n and text[i] not in BLANK + "\n;&|()<>":
-                if text[i] not in "'\"\\":
+                if text[i] == "\\" and i + 1 < n:
+                    delim.append(text[i + 1])
+                    i += 2
+                elif text[i] in "'\"":
+                    j = text.find(text[i], i + 1)
+                    if j < 0:
+                        return None
+                    delim.append(text[i + 1:j])
+                    i = j + 1
+                else:
                     delim.append(text[i])
-                i += 1
+                    i += 1
             heredocs.append(("".join(delim), strip))
             continue
         op = next((o for o in OPERATORS if text.startswith(o, i)), None)

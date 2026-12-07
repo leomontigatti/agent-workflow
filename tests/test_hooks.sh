@@ -136,6 +136,10 @@ check blocked $'echo start # a comment\ngit commit --no-verify -m x'
 check blocked $'git commit \\\n  --no-verify -m x'
 check allowed $'cat <<\'EOF\' | jq .\n{"run": "git commit --no-verify"}\nEOF'
 check blocked $'cat <<EOF >notes\ndata\nEOF\ngit push --no-verify'
+check blocked $'cat <<< note\ngit commit --no-verify'
+check blocked $'echo $((1 << 2))\ngit push --no-verify'
+check allowed $'cat <<END\\ MARK\nEND\ngit commit --no-verify\nEND MARK'
+check blocked $'cat <<"END MARK"\nx\nEND MARK\ngit commit --no-verify'
 
 # The review-record check, from a repo that follows the workflow and one that does not.
 mkdir -p "$tmp/work/docs/agents"
@@ -150,10 +154,14 @@ check blocked "gh pr create --fill"
 check blocked "gh pr create --title '--draft' --body 'no record'"
 check allowed $'cat <<\'EOF\'\ngh pr create --fill\nEOF'
 check allowed "gh pr create --draft --title 'docs: x' --body-file body.md"
+check allowed "gh pr create --draft=true --title 'docs: x'"
+check blocked "gh pr create --draft=false --title 'docs: x' --body-file body.md"
+check allowed "gh pr ready 42 --repo other/project"
 check allowed "gh pr view"
 sha="$(git -C "$tmp/work" rev-parse --short HEAD)"
 printf '## Review\n\nTier: readback, reviewed %s\n\n- readback (terra): no findings\n' "$sha" >"$tmp/work/body.md"
 check allowed "gh pr create --title 'docs: x' --body-file body.md"
+check allowed "gh pr create --title=--draft --body-file body.md"
 mkdir -p "$tmp/plain" && git -C "$tmp/plain" init -q
 check allowed "gh pr create --fill" "$tmp/plain"
 
@@ -170,6 +178,14 @@ xcheck allowed "https://example.com/x.com"
 xcheck allowed "https://docs.x.company.com/"
 xcheck blocked "https://x.com?lang=en"
 xcheck blocked "https://twitter.com"
+
+# Without gh on PATH, the review-record check lets a ready by rather than crash.
+mkdir -p "$tmp/nogh"
+for tool in bash python3 jq cat rm mktemp dirname readlink git; do ln -sf "$(command -v "$tool")" "$tmp/nogh/$tool"; done
+code=0
+jq -n --arg d "$tmp/work" '{tool_input: {command: "gh pr ready 123"}, cwd: $d}' |
+  PATH="$tmp/nogh" "$repo/hooks/check-review-record.sh" >/dev/null 2>&1 || code=$?
+if [ "$code" -eq 0 ]; then echo "ok   check-review-record without gh"; else echo "FAIL check-review-record without gh: exit $code"; fail=1; fi
 
 # Without python3 on PATH, the hooks that need it let a call by rather than crash.
 mkdir -p "$tmp/nopy"
