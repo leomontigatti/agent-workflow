@@ -1,0 +1,261 @@
+#!/usr/bin/env bash
+#
+# Feeds each hook the JSON a harness sends and checks which commands it blocks (exit 2) and which
+# it lets by: hooks/block-push-default-branch.sh from a throwaway repo whose origin's default
+# branch is main, then hooks/block-pkill-f.sh.
+
+set -euo pipefail
+
+repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+hook="$repo/hooks/block-push-default-branch.sh"
+fail=0
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+git init -q --bare -b main "$tmp/origin.git"
+git clone -q "$tmp/origin.git" "$tmp/work" 2>/dev/null
+git -C "$tmp/work" -c user.email=t@t -c user.name=t commit -q --allow-empty -m base
+git -C "$tmp/work" push -q origin main
+git -C "$tmp/work" remote set-head origin main
+git -C "$tmp/work" switch -q -c feat/x
+
+# check <blocked|allowed> <command> [cwd]
+check() {
+  local want="$1" command="$2" cwd="${3:-$tmp/work}" code=0
+  printf '%s' "$command" >"$tmp/command"
+  jq -n --rawfile c "$tmp/command" --arg d "$cwd" '{tool_input: {command: $c}, cwd: $d}' |
+    "$hook" >/dev/null 2>&1 || code=$?
+  local got="crashed"
+  [ "$code" -eq 0 ] && got=allowed
+  [ "$code" -eq 2 ] && got=blocked
+  local shown="${command:0:80}"
+  shown="${shown//$'\n'/\\n}"
+  if [ "$got" = "$want" ]; then echo "ok   $want: $shown"; else echo "FAIL want $want, got $got (exit $code): $shown"; fail=1; fi
+}
+
+check blocked "git push origin main"
+check blocked "git push -u origin HEAD:main"
+check blocked "git push origin +HEAD:refs/heads/main"
+check blocked "git push --force origin main"
+check blocked "git fetch -q && git push origin main"
+check blocked "git -C $tmp/work push origin main" /
+check blocked "git push --all origin"
+check blocked "git push --mirror origin"
+check allowed "git push -u origin feat/x"
+check allowed "git push origin HEAD:feat/x"
+check allowed "git push origin v1.0.1"
+check allowed "git push"
+check allowed "git push --delete origin feat/x"
+check blocked "git push --delete origin feat/x main"
+check blocked "git push origin :main"
+check allowed "git log --oneline main"
+check allowed "echo 'git push origin main' > notes.md"
+check blocked $'# Publish\ngit push origin HEAD:main'
+check blocked "if true; then git push origin HEAD:main; fi"
+check allowed $'cat <<\'EOF\' > notes.md\ngit push origin main\nEOF'
+check blocked $'cat <<EOF > notes.md\nx\nEOF\ngit push origin main'
+check blocked "$(head -c 200000 /dev/zero | tr '\0' 'x'); git push origin main"
+git -C "$tmp/work" branch -q --track feat/up origin/main
+git -C "$tmp/work" switch -q feat/up
+git -C "$tmp/work" config push.default upstream
+check blocked "git push"
+git -C "$tmp/work" config --unset push.default
+git -C "$tmp/work" switch -q feat/x
+
+git -C "$tmp/work" switch -q main
+check blocked "git push"
+check blocked "git push origin"
+check blocked "git push origin HEAD"
+check allowed "git push origin v1.0.1"
+check allowed "git push --tags origin"
+
+git -C "$tmp/work" switch -q feat/x
+check blocked $'cat <<<EOF\ngit push origin HEAD:main'
+check allowed $'cat <<\'123\' > notes.md\ngit push origin main\n123'
+check blocked $'git push \\\n  origin HEAD:main'
+check blocked "git push --repo origin HEAD:main"
+check blocked "env -i PATH=/usr/bin git push origin HEAD:main"
+check blocked "command -- git push origin HEAD:main"
+git -C "$tmp/work" config push.default matching
+check blocked "git push"
+git -C "$tmp/work" config --unset push.default
+git -C "$tmp/work" config remote.origin.push HEAD:main
+check blocked "git push"
+git -C "$tmp/work" config --unset remote.origin.push
+check allowed "git push"
+git -C "$tmp/work" config remote.origin.push 'refs/heads/*:refs/heads/*'
+check blocked "git push"
+git -C "$tmp/work" config --unset remote.origin.push
+git -C "$tmp/work" remote add publish "$tmp/origin.git"
+git -C "$tmp/work" config remote.pushDefault publish
+git -C "$tmp/work" config remote.publish.push HEAD:main
+check blocked "git push"
+git -C "$tmp/work" config --unset remote.pushDefault
+check allowed "git push"
+check blocked $'cat <<\\EOF > notes.md\nx\nEOF\ngit push origin HEAD:main'
+check allowed $'cat <<\'END OF FILE\' > notes.md\ngit push origin main\nEND OF FILE'
+
+hook="$repo/hooks/block-pkill-f.sh"
+check blocked "pkill -f node"
+check blocked "pkill -fx node"
+check blocked "pkill --full node"
+check blocked "pkill -9 -f node"
+check blocked "pkill -u t3 -f node"
+check blocked "pkill --signal TERM -f node"
+check blocked "pkill -u t3 --full node"
+check blocked "sleep 1; pkill -u t3 -f node"
+check blocked $'echo hi\npkill -u t3 -f node'
+# shellcheck disable=SC2016 # the hook must see the literal `$(...)`, unexpanded
+check blocked 'pkill -u "$(id -u)" -f node'
+check allowed "pkill node"
+check allowed "pkill -u t3 node"
+check allowed "pgrep -f node"
+check allowed "echo never run pkill -f in a hook"
+check allowed "pkill node; grep -f x y"
+check allowed "pkill -u t3 node && grep -f x y"
+check allowed "pkill node | grep -f x"
+check allowed $'pkill node\ngrep -f x y'
+check allowed "pkill -u t3 node # inspect with pgrep -f node"
+
+hook="$repo/hooks/block-no-verify.sh"
+check blocked "git commit --no-verify -m x"
+check blocked "git commit -nm x"
+check blocked "git commit -a -n"
+check blocked "git -C sub commit -n"
+check blocked "git push --no-verify origin feat/x"
+check blocked "echo ok && git commit --no-verify -m x"
+check allowed "git commit -m 'skip with -n or --no-verify? never'"
+check allowed "git commit -m -n"
+check allowed "git commit -am x"
+check allowed "git push -n origin feat/x"
+check allowed "echo git commit --no-verify"
+check allowed "git commit --message --no-verify"
+check allowed "git push -o --no-verify origin feat/x"
+check blocked $'echo start # a comment\ngit commit --no-verify -m x'
+check blocked $'git commit \\\n  --no-verify -m x'
+check allowed $'cat <<\'EOF\' | jq .\n{"run": "git commit --no-verify"}\nEOF'
+check blocked $'cat <<EOF >notes\ndata\nEOF\ngit push --no-verify'
+check blocked $'cat <<< note\ngit commit --no-verify'
+check blocked $'echo $((1 << 2))\ngit push --no-verify'
+check blocked $'echo $(( ((1 << 2)) + (1 << 3) ))\ngit push --no-verify'
+check blocked $'echo $((1 << shift))\ngit push --no-verify'
+check allowed $'cat <<.END\ngit push --no-verify\n.END'
+check blocked $'(( mask = 1 << 2 ))\ngit push --no-verify'
+check blocked $'n=$(( $(grep -c x <<< "a\\"x") + 2 ))\ngit push --no-verify'
+check blocked $'echo \'open\ngit push --no-verify'
+check allowed $'cat <<\'EOF\' >body.md\ngit push --no-verify\nEOF\nprintf \'%s\\n\' $\'It\\\'s ready\''
+check blocked $'cat <<\'EOF\' >body.md\ndata\nEOF\necho \'open\ngit push --no-verify'
+check blocked $'echo "open\ngit push --no-verify'
+check blocked $'echo "Status: $(jq .s s.json | tr -d \'"\')"\ngit push --no-verify'
+check allowed "printf '%s\\n' \$';' git push --no-verify"
+check allowed "echo ';' git push --no-verify"
+check blocked $'x="$(cat <<\'EOF\'\nnote (\nEOF\n)"\ngit commit --no-verify -m \'a )\''
+check allowed $'git commit -m "$(cat <<\'EOF\'\nfix: a (b, not git push --no-verify\nEOF\n)"'
+check blocked $'echo "$(echo x # (\n)" && git commit -n'
+# shellcheck disable=SC2016
+check blocked 'git commit -m "$(echo "fix(api):" ${TITLE:-fix #123})" -n'
+# shellcheck disable=SC2016
+check blocked "git commit -m \${TITLE:-'fix: handle } in JSON'} -n"
+# shellcheck disable=SC2016
+check allowed "printf '%s' \${X:-'a; git push --no-verify'}"
+# shellcheck disable=SC2016
+check blocked 'prefix=${json%%{*}; git commit -n -m update'
+# shellcheck disable=SC2016
+check blocked "git commit -m \${TITLE:-\$'It\\'s ready'} -n"
+# shellcheck disable=SC2016
+check blocked 'git commit -m ${TITLE:-"$(printf "%s" "Handle { in JSON")"} -n'
+check blocked $'echo $(( $(printf \'%s\' 1; : \'(\') + 2 ))\ngit push --no-verify'
+check allowed $'cat <<END\\ MARK\nEND\ngit commit --no-verify\nEND MARK'
+check blocked $'cat <<"END MARK"\nx\nEND MARK\ngit commit --no-verify'
+
+# The review-record check, from a repo that follows the workflow and one that does not.
+mkdir -p "$tmp/work/docs/agents"
+printf '# Review\n' >"$tmp/work/docs/agents/review.md"
+git -C "$tmp/work" add docs && git -C "$tmp/work" -c user.email=t@t -c user.name=t commit -q -m review
+printf 'no record\n' >"$tmp/work/body.md"
+hook="$repo/hooks/check-review-record.sh"
+check blocked "gh pr create --title 'docs: x' --body-file body.md"
+check blocked "gh pr create -t 'docs: x' -F body.md"
+check blocked "gh pr create --title 'docs: x' --body 'no record'"
+check blocked "gh pr create --fill"
+check blocked "gh pr create --title '--draft' --body 'no record'"
+check allowed $'cat <<\'EOF\'\ngh pr create --fill\nEOF'
+check allowed "gh pr create --draft --title 'docs: x' --body-file body.md"
+check allowed "gh pr create --draft=true --title 'docs: x'"
+check allowed "gh pr create --draft<<<note --title 'docs: x'"
+check allowed "gh pr create <<< \$((1+2)) --draft --title 'docs: x'"
+check blocked "gh pr create --draft=false <<<--draft --title 'docs: x' --body-file body.md"
+check blocked "gh pr create --draft=false --title 'docs: x' --body-file body.md"
+
+# A stub gh that resolves any PR to 7 and fails the rest, so a check that runs ends blocked.
+mkdir -p "$tmp/gh"
+printf '#!/usr/bin/env bash\necho "$*" >>"%s/gh.log"\ncase "$*" in *".number"*) echo 7 ;; *) exit 1 ;; esac\n' "$tmp" >"$tmp/gh/gh"
+chmod +x "$tmp/gh/gh"
+PATH="$tmp/gh:$PATH" check blocked "gh pr ready --undo=f"
+PATH="$tmp/gh:$PATH" check allowed "gh pr ready --undo"
+: >"$tmp/gh.log"
+PATH="$tmp/gh:$PATH" check allowed "gh pr ready 42 --repo other/project"
+if [ -s "$tmp/gh.log" ]; then echo "FAIL a ready in another repo looked a PR up"; fail=1; else echo "ok   a ready in another repo is left to CI"; fi
+origin_url="$(git -C "$tmp/work" remote get-url origin)"
+git -C "$tmp/work" remote set-url origin https://github.com/owner/project.git
+# The stub writes its own $GH_REPO when it runs.
+# shellcheck disable=SC2016
+printf '#!/usr/bin/env bash\necho "$GH_REPO $*" >>"%s/gh.log"\ncase "$*" in *".number"*) echo 7 ;; *) exit 1 ;; esac\n' "$tmp" >"$tmp/gh/gh"
+: >"$tmp/gh.log"
+GH_REPO=other/project PATH="$tmp/gh:$PATH" check blocked "gh pr ready 42 --repo Owner/Project"
+if grep -v "^Owner/Project " "$tmp/gh.log" | grep -q .; then echo "FAIL a lookup left the --repo PR:"; cat "$tmp/gh.log"; fail=1; else echo "ok   both lookups target the --repo PR"; fi
+git -C "$tmp/work" remote set-url origin "$origin_url"
+check allowed "gh pr view"
+sha="$(git -C "$tmp/work" rev-parse --short HEAD)"
+printf '## Review\n\nTier: readback, reviewed %s\n\n- readback (terra): no findings\n' "$sha" >"$tmp/work/body.md"
+check allowed "gh pr create --title 'docs: x' --body-file body.md"
+check allowed "gh pr create --title=--draft --body-file body.md"
+check allowed "gh pr create --title=--pr --body-file body.md"
+check allowed "gh pr create --title=--base --body-file body.md"
+mkdir -p "$tmp/plain" && git -C "$tmp/plain" init -q
+check allowed "gh pr create --fill" "$tmp/plain"
+
+hook="$repo/hooks/block-x-fetch.sh"
+xcheck() {
+  local want="$1" url="$2" code=0
+  jq -n --arg u "$url" '{tool_input: {url: $u}}' | "$hook" >/dev/null 2>&1 || code=$?
+  local got=crashed; [ "$code" -eq 0 ] && got=allowed; [ "$code" -eq 2 ] && got=blocked
+  if [ "$got" = "$want" ]; then echo "ok   $want: $url"; else echo "FAIL want $want, got $got: $url"; fail=1; fi
+}
+xcheck blocked "https://x.com/poteto/status/1"
+xcheck blocked "https://mobile.twitter.com/a/status/1"
+xcheck allowed "https://example.com/x.com"
+xcheck allowed "https://docs.x.company.com/"
+xcheck blocked "https://x.com?lang=en"
+xcheck blocked "https://twitter.com"
+
+# Without gh on PATH, the review-record check lets a ready by rather than crash.
+mkdir -p "$tmp/nogh"
+for tool in bash python3 jq cat rm mktemp dirname readlink git; do ln -sf "$(command -v "$tool")" "$tmp/nogh/$tool"; done
+code=0
+jq -n --arg d "$tmp/work" '{tool_input: {command: "gh pr ready 123"}, cwd: $d}' |
+  PATH="$tmp/nogh" "$repo/hooks/check-review-record.sh" >/dev/null 2>&1 || code=$?
+if [ "$code" -eq 0 ]; then echo "ok   check-review-record without gh"; else echo "FAIL check-review-record without gh: exit $code"; fail=1; fi
+
+# Without python3 on PATH, the hooks that need it let a call by rather than crash.
+mkdir -p "$tmp/nopy"
+for tool in bash jq cat rm mktemp dirname readlink git; do ln -sf "$(command -v "$tool")" "$tmp/nopy/$tool"; done
+for name in block-no-verify block-push-default-branch check-review-record; do
+  code=0
+  jq -n '{tool_input: {command: "pwd"}}' | PATH="$tmp/nopy" "$repo/hooks/$name.sh" >/dev/null 2>&1 || code=$?
+  if [ "$code" -eq 0 ]; then echo "ok   $name without python3"; else echo "FAIL $name without python3: exit $code"; fail=1; fi
+done
+
+hook="$repo/hooks/report-behind.sh"
+git -C "$tmp/work" switch -q main
+git -C "$tmp/work" -c user.email=t@t -c user.name=t commit -q --allow-empty -m ahead
+git -C "$tmp/work" push -q origin main
+git -C "$tmp/work" reset -q --hard HEAD~1
+out="$(jq -n --arg d "$tmp/work" '{cwd: $d}' | "$hook")"
+if grep -q "1 commit(s) behind origin/main" <<<"$out"; then echo "ok   report-behind names the gap"; else echo "FAIL report-behind: $out"; fail=1; fi
+git -C "$tmp/work" merge -q --ff-only origin/main
+out="$(jq -n --arg d "$tmp/work" '{cwd: $d}' | "$hook")"
+if [ -z "$out" ]; then echo "ok   report-behind is silent when current"; else echo "FAIL report-behind when current: $out"; fail=1; fi
+
+exit "$fail"

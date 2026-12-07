@@ -21,19 +21,22 @@ moment it is tagged, so each change goes through a PR and nothing is committed t
 - `evals/`: measurements of the agents themselves, run by hand when a model changes;
   [`reviewer-recall`](evals/reviewer-recall/README.md) replays known bugs through each reviewer,
   [`ask-triage`](evals/ask-triage/README.md) the user's past rulings on found races and edge cases.
-- [`install.sh`](install.sh): run by a project's Setup on each Capy thread's machine. It links
-  this repo at the stable path `~/.agents/workflow`, which is how a skill names a file here, and
-  each skill at `~/.agents/skills/<name>`, where a session reads it.
+- [`install.sh`](install.sh): run on the laptop, by the user. It links this repo at the stable path
+  `~/.agents/workflow`, which is how a skill names a file here; each skill at
+  `~/.agents/skills/<name>` (Codex) and `~/.claude/skills/<name>` (Claude Code); the harness
+  wrappers under `agents/claude/` and `agents/codex/`; and the `hooks/` into both harnesses'
+  settings. [`update.sh`](update.sh) checks out the newest release tag and runs it.
+- `hooks/`: the user-level hooks both harnesses run, one rule each, with `tests/test_hooks.sh`.
 
 ## Every change
 
-- **Branch and PR.** Work in the thread's own clone, on a `feat/`, `fix/`, `docs/` or `chore/`
+- **Branch and PR.** Work in the thread's own worktree, on a `feat/`, `fix/`, `docs/` or `chore/`
   branch, and open a PR against `main`. The PR body names the projects whose behaviour changes and
   what each must add or rename to keep meeting the contract.
 - **Write for agents.** Every skill, brief and doc here is read by an agent: use the `writing-for-agents` skill
   before editing one.
-- **Tag a release** to ship: a project's machine checks out the newest `vX.Y.Z` tag on every boot
-  ([`update.sh`](update.sh)), so a merge reaches no project until a tag is on it or after it. Tag
+- **Tag a release** to ship: the laptop takes the newest `vX.Y.Z` tag when `update.sh` runs, so a
+  merge reaches no session until a tag is on it or after it. Tag
   the merge commit, or one tag over several merges: patch for a fix, minor for a new rule, major
   when a project must change something. Projects also pin the action to a tag
   ([its README](actions/review-record/README.md)).
@@ -62,8 +65,8 @@ moment it is tagged, so each change goes through a PR and nothing is committed t
   The projects' own PRs come from the user-invoked [`fan-out`](skills/fan-out/SKILL.md) skill.
 - **A check that gets stricter is fanned out before it is tagged.** Run the branch's
   copy of the check on a clone of each project's default branch, list each project's new
-  failures in the PR, and tag only when the user has seen them: at a project's next boot the tag
-  turns a check it runs from `~/.agents/workflow` red on its `main`.
+  failures in the PR, and tag only when the user has seen them: once `update.sh` takes the tag,
+  a check a project runs from `~/.agents/workflow` turns red on its `main`.
 - **A model changes in `agents/models.md`**, its `model-ids` block for an id; nothing else
   names one.
 - **An idea taken from an upstream** gets its row in `upstreams/decisions.md`, and its license

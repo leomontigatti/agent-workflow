@@ -5,7 +5,7 @@ description: "Implementation workflow: explore, test-first at named seams, valid
 
 # Implement
 
-[THREADS.md](THREADS.md) holds the rules for branches, machines and PRs every step assumes.
+[THREADS.md](THREADS.md) holds the rules for branches, worktrees and PRs every step assumes.
 
 **A reversible choice is yours.** A choice a revert takes back (a seam, a name, where code lives,
 a test's shape) the session makes, names in the final report, and builds on. The session stops

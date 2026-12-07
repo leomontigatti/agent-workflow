@@ -40,12 +40,30 @@ expect_failure "broken link" skills/tdd/SKILL.md 'See [this](missing.md).' "brok
 expect_failure "broken anchor" skills/tdd/SKILL.md 'See [this](tests.md#no-such-heading).' "broken anchor"
 expect_failure "upstream mention" skills/tdd/SKILL.md 'Taken from mattpocock/skills.' "mentions an upstream"
 expect_failure "former upstream" agents/reviewer.md 'Adapted from show-me.' "mentions an upstream: show-me"
-expect_failure "retired platform in a skill" skills/tdd/SKILL.md 'In a T3 thread, use its preview.' "names a retired platform: T3"
-expect_failure "retired platform before a hyphen" skills/tdd/SKILL.md 'Install t3code-cli first.' "names a retired platform: t3code"
 expect_failure "model id without its provider" skills/tdd/SKILL.md "Run it on $sol_id." "model id outside agents/models.md: $sol_id"
 expect_failure "model id with its provider" evals/reviewer-recall/README.md "Use $opus_full here." "model id outside agents/models.md: $opus_full"
 expect_failure "model id in a dot directory" .github/workflows/lint.yml "# $sol_id" "model id outside agents/models.md: $sol_id"
-expect_failure "retired platform tool in the contract" contract.md 'Run `instabox exec` there.' "names a retired platform: instabox"
+
+expect_wrapper() {
+  local name="$1" file="$2" model="$3" want="$4" work
+  work="$(mktemp -d)"
+  cp -r "$repo/." "$work"
+  rm -rf "$work/.git"
+  sed -i "s/^model = .*/model = \"$model\"/" "$work/agents/codex/$file"
+  if out="$(python3 -I "$work/tests/lint_skills.py" 2>&1)"; then
+    echo "FAIL $name: the lint passed"; fail=1
+  elif ! grep -q -- "$want" <<<"$out"; then
+    echo "FAIL $name: expected '$want' in:"; echo "$out"; fail=1
+  else
+    echo "ok   $name"
+  fi
+  rm -rf "$work"
+}
+
+terra_id="$(sed -n 's/^Terra: openai\///p' "$repo/agents/models.md")"
+expect_wrapper "wrapper on another listed model" reviewer.toml "$terra_id" "is not Sol's id"
+expect_wrapper "suffixed wrapper on another listed model" reviewer-terra.toml "$sol_id" "is not Terra's id"
+expect_wrapper "wrapper on an unlisted model" research.toml "gpt-0-none" "is not an id in the model-ids block"
 
 # The name cases edit the frontmatter in place: appending a line cannot reach it.
 expect_name() {
@@ -123,16 +141,6 @@ expect_tree "a shrink passes" "" "sed -i '\$d' skills/tdd/SKILL.md"
 expect_tree "update-budget accepts growth" "" \
   'echo more >>skills/tdd/SKILL.md && python3 -I tests/lint_skills.py --update-budget >/dev/null'
 
-# One read: a shell result over about 7.7 KB loses its middle, so no shared file may outgrow one.
-pad='head -c 7100 /dev/zero | tr "\\0" x'
-expect_tree "a reference file over one read" "skills/tdd/tests.md:1: .* over the 7000-byte one-read cap" \
-  "$pad >>skills/tdd/tests.md"
-expect_tree "a skill over one read" "skills/grilling/SKILL.md:1: .* over the 7000-byte one-read cap" \
-  "$pad >>skills/grilling/SKILL.md && python3 -I tests/lint_skills.py --update-budget >/dev/null"
-expect_tree "a held file that grows" "skills/prototype/UI.md:1: over the one-read cap and grew" \
-  'echo more >>skills/prototype/UI.md'
-expect_tree "a held file that fits now" "OVER_ONE_READ lists skills/prototype/UI.md" \
-  'head -c 6000 skills/prototype/UI.md >UI && mv UI skills/prototype/UI.md'
 
 # --update-budget sets only the budgets of the files the branch changed: in AGEN-18 a full
 # rewrite lowered two skills that had shrunk on main, whose budgets main had kept, inside an
