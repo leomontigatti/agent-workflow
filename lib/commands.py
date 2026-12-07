@@ -4,7 +4,8 @@ commands(text) yields each simple command as its list of words, with env assignm
 wrappers (`sudo`, `env`, `then`, ...) dropped from its front. Words are split as the shell
 splits them: quotes, backslash escapes and line continuations, `#` comments to the end of the
 line, heredoc bodies skipped as data, and `;`, `&&`, `||`, `|`, `&`, `(`, `)` and newlines
-between commands. Text it cannot split (an open quote) yields nothing, so a hook lets it by.
+between commands. Text it cannot split (an open quote) is split line by line instead, and a line
+it still cannot split yields nothing, so a hook lets it by.
 """
 
 import re
@@ -21,11 +22,19 @@ def _arithmetic_end(text, i):
     depth, n = 2, len(text)
     while i < n:
         c = text[i]
-        if c in "'\"":
-            j = text.find(c, i + 1)
+        if c == "'":
+            j = text.find("'", i + 1)
             if j < 0:
                 return None
             i = j + 1
+            continue
+        if c == '"':
+            i += 1
+            while i < n and text[i] != '"':
+                i += 2 if text[i] == "\\" else 1
+            if i >= n:
+                return None
+            i += 1
             continue
         if c == "\\":
             i += 2
@@ -96,8 +105,9 @@ def _tokens(text):
                 i += 1
             skip = True
             continue
-        if text.startswith("$((", i):
-            j = _arithmetic_end(text, i + 3)
+        if text.startswith("$((", i) or (not started and text.startswith("((", i)):
+            start = i + (3 if c == "$" else 2)
+            j = _arithmetic_end(text, start)
             if j is None:
                 return None
             word.append(text[i:j])
@@ -151,7 +161,8 @@ def _tokens(text):
 def commands(text):
     words = _tokens(text)
     if words is None:
-        return
+        # Unsplittable as a whole: split each line on its own, so one odd line hides no other.
+        words = [w for line in text.split("\n") for w in (_tokens(line) or []) + ["\n"]]
     current = []
     for word in words + [";"]:
         if word in OPERATORS:
