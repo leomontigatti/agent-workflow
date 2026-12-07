@@ -426,7 +426,7 @@ Verdicts marked proposed stand until this review's PR merges. Already decided, s
 
 | Id | Idea | Verdict | Where or why |
 | -- | ---- | ------- | ------------ |
-| `mattpocock-skills:implement-reads-ticket-spec` | `implement` given a ticket reads its parent spec with it. | adopted (proposed) | To do: `skills/implement/SKILL.md` § 1, the first sentence of the reading list. |
+| `mattpocock-skills:implement-reads-ticket-spec` | `implement` given a ticket reads its parent spec with it. | adopted (proposed) | `skills/implement/SKILL.md` § 1 and `skills/implement/REVIEW.md` § 5, the parent's Out of scope to every reviewer (#219). |
 | `pstack:eval-preregistered-arms` | An eval preregisters its threshold, runs a control and a negative control, ablates multi-part edits, grades deterministically first, swaps pairwise order and checks verbosity, and calls a gap inside the spread inconclusive. | later (proposed) | When an eval in `evals/` compares two skill variants or prose with a judge (the craft-skill ablation); ours score against known answers with repeats. |
 | `tstack:catch-up` | "Catch up" on an old thread: drop and clean it up, or modernize it and summarize where it stands. | later (proposed) | Rides on `tstack:modernize`. |
 | `pstack:no-prose` | Turn enforceable prose into checks, delete what restates code, prune the rest by blinded ablation. | declined (proposed) | `skills/retro/SKILL.md` § Fix ladder and routed-docs sweep, `skills/writing-for-agents/SKILL.md` § Pruning; the ablation is `addy-skills:process-over-prose`. |
