@@ -196,6 +196,40 @@ check allowed "gh pr create --title=--draft --body-file body.md"
 check allowed "gh pr create --title=--pr --body-file body.md"
 check allowed "gh pr create --title=--base --body-file body.md"
 mkdir -p "$tmp/plain" && git -C "$tmp/plain" init -q
+
+# T3's PR tools: the same check, on the MCP tool's own arguments.
+# tcheck <blocked|allowed> <tool name> <tool_input JSON> [cwd]
+tcheck() {
+  local want="$1" name="$2" input="$3" cwd="${4:-$tmp/work}" code=0
+  jq -n --arg n "$name" --argjson i "$input" --arg d "$cwd" '{tool_name: $n, tool_input: $i, cwd: $d}' |
+    "$hook" >/dev/null 2>&1 || code=$?
+  local got="crashed"
+  [ "$code" -eq 0 ] && got=allowed
+  [ "$code" -eq 2 ] && got=blocked
+  if [ "$got" = "$want" ]; then echo "ok   $want: $name $input"; else echo "FAIL want $want, got $got (exit $code): $name $input"; fail=1; fi
+}
+record="$(cat "$tmp/work/body.md")"
+tcheck allowed mcp__t3__pull_request_create "$(jq -cn --arg b "$record" '{title: "docs: x", body: $b}')"
+tcheck blocked mcp__t3__pull_request_create '{"title": "docs: x", "body": "no record"}'
+tcheck blocked mcp__t3__pull_request_create '{"title": "docs: x", "body": "no record", "draft": false}'
+tcheck allowed mcp__t3__pull_request_create '{"title": "docs: x", "body": "no record", "draft": true}'
+tcheck blocked mcp__t3code__pull_request_create '{"title": "docs: x"}'
+tcheck blocked mcp__t3__pull_request_create "$(jq -cn --arg b "$record" '{title: "docs: x", body: $b, head: "feat/elsewhere"}')"
+git -C "$tmp/work" worktree add -q -b feat/other "$tmp/other" 2>/dev/null
+echo "x = 1" >"$tmp/other/other.py"
+git -C "$tmp/other" add other.py && git -C "$tmp/other" -c user.email=t@t -c user.name=t commit -q -m other
+tcheck blocked mcp__t3__pull_request_create "$(jq -cn --arg b "$record" '{title: "docs: x", body: $b, head: "feat/other"}')"
+tcheck allowed mcp__t3__pull_request_create "$(jq -cn --arg b "$record" '{title: "docs: x", body: $b, head: "feat/x"}')" "$tmp/other"
+tcheck allowed mcp__t3__pull_request_create '{"title": "docs: x", "body": "no record"}' "$tmp/plain"
+tcheck allowed mcp__t3__pull_request_update '{"body": "no record"}'
+tcheck allowed mcp__t3__pull_request_update '{"ready": false}'
+tcheck allowed mcp__t3__pull_request_read '{"ready": true}'
+: >"$tmp/gh.log"
+PATH="$tmp/gh:$PATH" tcheck blocked mcp__t3__pull_request_update '{"ready": true, "number": 42}'
+if grep -q "pr view 42 " "$tmp/gh.log"; then echo "ok   a T3 ready looks its PR up by number"; else echo "FAIL a T3 ready lookup:"; cat "$tmp/gh.log"; fail=1; fi
+: >"$tmp/gh.log"
+PATH="$tmp/gh:$PATH" tcheck allowed mcp__t3__pull_request_update '{"ready": true, "number": 42, "repository": "other/project"}'
+if [ -s "$tmp/gh.log" ]; then echo "FAIL a T3 ready in another repo looked a PR up"; fail=1; else echo "ok   a T3 ready in another repo is left to CI"; fi
 check allowed "gh pr create --fill" "$tmp/plain"
 
 hook="$repo/hooks/block-x-fetch.sh"
