@@ -372,20 +372,22 @@ def print_start(author, base, rules):
 
 
 def run_check(args, rules):
-    if "--pr" in args:
-        n = args[args.index("--pr") + 1]
+    # Each flag takes the word after it as its value, even one that opens with a dash (a title).
+    opts = {args[i]: args[i + 1] for i in range(0, len(args) - 1, 2)}
+    if "--pr" in opts:
+        n = opts["--pr"]
         pr = json.loads(subprocess.run(["gh", "pr", "view", n, "--json", "body,baseRefName,headRefOid,author,title"],
                                        check=True, capture_output=True, text=True).stdout)
         # The head too: a push or `gh pr update-branch` may not have reached this checkout yet.
         git("fetch", "-q", "origin", pr["baseRefName"], f"pull/{n}/head")
         body, head, author, title = pr["body"], pr["headRefOid"], pr["author"]["login"], pr.get("title")
         base = git("merge-base", f"origin/{pr['baseRefName']}", head)
-    elif "--body" in args:
+    elif "--body" in opts:
         # Before a push: the head is the checkout's, and only a Dependabot author skips the check.
-        body = open(args[args.index("--body") + 1], encoding="utf-8").read()
+        body = open(opts["--body"], encoding="utf-8").read()
         head, author = git("rev-parse", "HEAD"), ""
-        title = args[args.index("--title") + 1] if "--title" in args else None
-        base = args[args.index("--base") + 1] if "--base" in args else git("merge-base", default_base(), head)
+        title = opts.get("--title")
+        base = opts["--base"] if "--base" in opts else git("merge-base", default_base(), head)
     else:
         body, base, head = os.environ.get("PR_BODY"), os.environ.get("BASE_SHA"), os.environ.get("HEAD_SHA")
         author, title = os.environ.get("PR_AUTHOR", ""), os.environ.get("PR_TITLE")

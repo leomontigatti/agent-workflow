@@ -138,6 +138,7 @@ check allowed $'cat <<\'EOF\' | jq .\n{"run": "git commit --no-verify"}\nEOF'
 check blocked $'cat <<EOF >notes\ndata\nEOF\ngit push --no-verify'
 check blocked $'cat <<< note\ngit commit --no-verify'
 check blocked $'echo $((1 << 2))\ngit push --no-verify'
+check blocked $'echo $(( ((1 << 2)) + (1 << 3) ))\ngit push --no-verify'
 check allowed $'cat <<END\\ MARK\nEND\ngit commit --no-verify\nEND MARK'
 check blocked $'cat <<"END MARK"\nx\nEND MARK\ngit commit --no-verify'
 
@@ -155,13 +156,29 @@ check blocked "gh pr create --title '--draft' --body 'no record'"
 check allowed $'cat <<\'EOF\'\ngh pr create --fill\nEOF'
 check allowed "gh pr create --draft --title 'docs: x' --body-file body.md"
 check allowed "gh pr create --draft=true --title 'docs: x'"
+check allowed "gh pr create --draft<<<note --title 'docs: x'"
 check blocked "gh pr create --draft=false --title 'docs: x' --body-file body.md"
-check allowed "gh pr ready 42 --repo other/project"
+
+# A stub gh that resolves any PR to 7 and fails the rest, so a check that runs ends blocked.
+mkdir -p "$tmp/gh"
+printf '#!/usr/bin/env bash\necho "$*" >>"%s/gh.log"\ncase "$*" in *".number"*) echo 7 ;; *) exit 1 ;; esac\n' "$tmp" >"$tmp/gh/gh"
+chmod +x "$tmp/gh/gh"
+PATH="$tmp/gh:$PATH" check blocked "gh pr ready --undo=f"
+PATH="$tmp/gh:$PATH" check allowed "gh pr ready --undo"
+: >"$tmp/gh.log"
+PATH="$tmp/gh:$PATH" check allowed "gh pr ready 42 --repo other/project"
+if [ -s "$tmp/gh.log" ]; then echo "FAIL a ready in another repo looked a PR up"; fail=1; else echo "ok   a ready in another repo is left to CI"; fi
+origin_url="$(git -C "$tmp/work" remote get-url origin)"
+git -C "$tmp/work" remote set-url origin https://github.com/owner/project.git
+PATH="$tmp/gh:$PATH" check blocked "gh pr ready 42 --repo Owner/Project"
+git -C "$tmp/work" remote set-url origin "$origin_url"
 check allowed "gh pr view"
 sha="$(git -C "$tmp/work" rev-parse --short HEAD)"
 printf '## Review\n\nTier: readback, reviewed %s\n\n- readback (terra): no findings\n' "$sha" >"$tmp/work/body.md"
 check allowed "gh pr create --title 'docs: x' --body-file body.md"
 check allowed "gh pr create --title=--draft --body-file body.md"
+check allowed "gh pr create --title=--pr --body-file body.md"
+check allowed "gh pr create --title=--base --body-file body.md"
 mkdir -p "$tmp/plain" && git -C "$tmp/plain" init -q
 check allowed "gh pr create --fill" "$tmp/plain"
 

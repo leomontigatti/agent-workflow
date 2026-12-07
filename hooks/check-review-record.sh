@@ -20,7 +20,7 @@ cat >"$input"
 here="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.."
 
 python3 -I - "$input" "$here" <<'PY'
-import json, os, subprocess, sys, tempfile
+import json, os, re, subprocess, sys, tempfile
 sys.path.insert(0, os.path.join(sys.argv[2], "lib"))
 from commands import commands
 
@@ -35,6 +35,14 @@ VALUED = {"-t": "--title", "-b": "--body", "-F": "--body-file", "-B": "--base", 
           "-a": "--assignee", "-l": "--label", "-m": "--milestone", "-p": "--project",
           "-r": "--reviewer", "-R": "--repo", "-T": "--template"}
 FLAGS = {"-d": "--draft", "-f": "--fill", "-w": "--web", "-e": "--editor"}
+FALSE = {"0", "f", "F", "false", "FALSE", "False"}  # what gh reads as false in --flag=<value>
+
+
+def origin_repo():
+    """The checkout's origin as owner/name, or None."""
+    url = subprocess.run(["git", "-C", cwd, "remote", "get-url", "origin"], capture_output=True, text=True).stdout
+    found = re.search(r"[:/]([^/:]+/[^/]+?)(?:\.git)?/?$", url.strip())
+    return found.group(1).lower() if found else None
 
 
 def parse(args):
@@ -49,7 +57,7 @@ def parse(args):
         if name in VALUED.values() or name == "--recover":
             opts[name] = value if eq else next(it, None)
         elif a.startswith("-") and len(a) > 1:
-            opts[name] = value.lower() not in ("false", "0") if eq else True
+            opts[name] = value not in FALSE if eq else True
         else:
             positional.append(a)
     return opts, positional
@@ -63,7 +71,8 @@ def check(args):
     opts, positional = parse(args[1:])
     if sub == "ready":
         # Another repo's PR is not this checkout's to check; CI's review-record check covers it.
-        if opts.get("--undo") or opts.get("--repo"):
+        repo = opts.get("--repo")
+        if opts.get("--undo") or (repo and repo.lower().removeprefix("github.com/") != origin_repo()):
             return None
         # A number, URL or branch: gh resolves it to the PR's number.
         view = ["gh", "pr", "view", *positional[:1], "--json", "number", "-q", ".number"]

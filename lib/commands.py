@@ -66,15 +66,19 @@ def _tokens(text):
             i += 1
             continue
         if text.startswith("$((", i):
-            j = text.find("))", i + 3)
-            if j < 0:
+            depth, j = 2, i + 3
+            while j < n and depth:
+                depth += {"(": 1, ")": -1}.get(text[j], 0)
+                j += 1
+            if depth:
                 return None
-            word.append(text[i:j + 2])
-            started, i = True, j + 2
+            word.append(text[i:j])
+            started, i = True, j
             continue
         if text.startswith("<<<", i):
-            word.append("<<<")
-            started, i = True, i + 3
+            end_word()
+            out.append("<<<")
+            i += 3
             continue
         if text.startswith("<<", i):
             end_word()
