@@ -15,8 +15,9 @@ while it is clean and on that branch.
 - **Make the checkout current before reading a project file.** At the thread's start, a
   read-only thread's included, run `git fetch origin && git log --oneline HEAD..origin/<default
   branch>`: the worktree is current when it prints nothing. When it prints commits, merge
-  `origin/<default branch>` in, then read again every project file already read. A
-  `delegate_task` child skips the check: its parent ran it.
+  `origin/<default branch>` in, then read again every project file already read. A read-only
+  thread changes no branch: it reads each project file as `git show origin/<default
+  branch>:<path>` instead of merging. A `delegate_task` child skips the check: its parent ran it.
 - **Work where you started.** The thread's worktree is the working directory. Never `git checkout`
   or `git switch` in the main checkout, and never create a worktree of your own (`git worktree
   add`, Claude's `EnterWorktree`): T3 tracks only the branch and PR of the worktree it created,

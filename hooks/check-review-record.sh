@@ -11,6 +11,8 @@
 # checked too; one `gh` would write itself (`--fill`, an editor) cannot be read, and is blocked.
 
 set -euo pipefail
+# Without python3 the check cannot run: let the call by (check-tool-path.sh warns at start).
+command -v python3 >/dev/null 2>&1 || { cat >/dev/null; exit 0; }
 
 input="$(mktemp)"
 trap 'rm -f "$input"' EXIT
@@ -28,37 +30,54 @@ cwd = data.get("cwd") or os.getcwd()
 review = os.path.join(sys.argv[2], "skills", "implement", "scripts", "review.py")
 
 
-def opt(args, *names):
-    for i, a in enumerate(args):
-        for n in names:
-            if a == n and i + 1 < len(args):
-                return args[i + 1]
-            if n.startswith("--") and a.startswith(n + "="):
-                return a[len(n) + 1:]
-    return None
+# gh pr create/ready options that take a value, each short name mapped to its long one.
+VALUED = {"-t": "--title", "-b": "--body", "-F": "--body-file", "-B": "--base", "-H": "--head",
+          "-a": "--assignee", "-l": "--label", "-m": "--milestone", "-p": "--project",
+          "-r": "--reviewer", "-R": "--repo", "-T": "--template"}
+FLAGS = {"-d": "--draft", "-f": "--fill", "-w": "--web", "-e": "--editor"}
+
+
+def parse(args):
+    """The options (by long name) and the positional arguments, as gh reads them."""
+    opts, positional, it = {}, [], iter(args)
+    for a in it:
+        if a == "--":
+            positional += list(it)
+            break
+        name, eq, value = a.partition("=") if a.startswith("--") else (a, "", "")
+        name = VALUED.get(name, FLAGS.get(name, name))
+        if name in VALUED.values() or name == "--recover":
+            opts[name] = value if eq else next(it, None)
+        elif a.startswith("-") and len(a) > 1:
+            opts[name] = value if eq else True
+        else:
+            positional.append(a)
+    return opts, positional
 
 
 def check(args):
     top = subprocess.run(["git", "-C", cwd, "rev-parse", "--show-toplevel"], capture_output=True, text=True)
     if top.returncode or not os.path.exists(os.path.join(top.stdout.strip(), "docs", "agents", "review.md")):
         return None
-    sub, rest = args[0], args[1:]
+    sub = args[0]
+    opts, positional = parse(args[1:])
     if sub == "ready":
-        if "--undo" in rest:
+        if "--undo" in opts:
             return None
-        number = next((a for a in rest if not a.startswith("-")), None)
-        if number is None:
-            view = subprocess.run(["gh", "pr", "view", "--json", "number", "-q", ".number"], cwd=cwd,
-                                  capture_output=True, text=True)
-            number = view.stdout.strip()
-            if view.returncode or not number:
-                return None
+        # A number, URL or branch: gh resolves it to the PR's number.
+        view = ["gh", "pr", "view", *positional[:1], "--json", "number", "-q", ".number"]
+        if opts.get("--repo"):
+            view += ["--repo", opts["--repo"]]
+        resolved = subprocess.run(view, cwd=cwd, capture_output=True, text=True)
+        number = resolved.stdout.strip()
+        if resolved.returncode or not number:
+            return None
         run = [sys.executable, "-I", review, "check", "--pr", number]
     else:
-        if "--draft" in rest or "-d" in rest:
+        if opts.get("--draft") is True:
             return None
-        body_file = opt(rest, "--body-file", "-F")
-        body = opt(rest, "--body", "-b")
+        body_file = opts.get("--body-file")
+        body = opts.get("--body")
         if body_file is None and body is None:
             return "write the PR body to a file and pass it with --body-file, so its `## Review` record can be checked"
         if body_file is None or body_file == "-":
@@ -68,7 +87,7 @@ def check(args):
             with os.fdopen(fd, "w", encoding="utf-8") as f:
                 f.write(body)
         run = [sys.executable, "-I", review, "check", "--body", os.path.join(cwd, body_file)]
-        title, base = opt(rest, "--title", "-t"), opt(rest, "--base", "-B")
+        title, base = opts.get("--title"), opts.get("--base")
         if title:
             run += ["--title", title]
         if base:

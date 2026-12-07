@@ -130,6 +130,12 @@ check allowed "git commit -m -n"
 check allowed "git commit -am x"
 check allowed "git push -n origin feat/x"
 check allowed "echo git commit --no-verify"
+check allowed "git commit --message --no-verify"
+check allowed "git push -o --no-verify origin feat/x"
+check blocked $'echo start # a comment\ngit commit --no-verify -m x'
+check blocked $'git commit \\\n  --no-verify -m x'
+check allowed $'cat <<\'EOF\' | jq .\n{"run": "git commit --no-verify"}\nEOF'
+check blocked $'cat <<EOF >notes\ndata\nEOF\ngit push --no-verify'
 
 # The review-record check, from a repo that follows the workflow and one that does not.
 mkdir -p "$tmp/work/docs/agents"
@@ -141,6 +147,8 @@ check blocked "gh pr create --title 'docs: x' --body-file body.md"
 check blocked "gh pr create -t 'docs: x' -F body.md"
 check blocked "gh pr create --title 'docs: x' --body 'no record'"
 check blocked "gh pr create --fill"
+check blocked "gh pr create --title '--draft' --body 'no record'"
+check allowed $'cat <<\'EOF\'\ngh pr create --fill\nEOF'
 check allowed "gh pr create --draft --title 'docs: x' --body-file body.md"
 check allowed "gh pr view"
 sha="$(git -C "$tmp/work" rev-parse --short HEAD)"
@@ -160,6 +168,17 @@ xcheck blocked "https://x.com/poteto/status/1"
 xcheck blocked "https://mobile.twitter.com/a/status/1"
 xcheck allowed "https://example.com/x.com"
 xcheck allowed "https://docs.x.company.com/"
+xcheck blocked "https://x.com?lang=en"
+xcheck blocked "https://twitter.com"
+
+# Without python3 on PATH, the hooks that need it let a call by rather than crash.
+mkdir -p "$tmp/nopy"
+for tool in bash jq cat rm mktemp dirname readlink git; do ln -sf "$(command -v "$tool")" "$tmp/nopy/$tool"; done
+for name in block-no-verify block-push-default-branch check-review-record; do
+  code=0
+  jq -n '{tool_input: {command: "pwd"}}' | PATH="$tmp/nopy" "$repo/hooks/$name.sh" >/dev/null 2>&1 || code=$?
+  if [ "$code" -eq 0 ]; then echo "ok   $name without python3"; else echo "FAIL $name without python3: exit $code"; fail=1; fi
+done
 
 hook="$repo/hooks/report-behind.sh"
 git -C "$tmp/work" switch -q main

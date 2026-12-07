@@ -71,6 +71,7 @@ FAMILY = {"sol": "codex", "terra": "codex", "luna": "codex", "opus": "claude", "
 FLAGS = {"tier": set(), "start": set(), "check": {"--pr", "--body", "--base", "--title"}}
 MODELS_MD = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "..", "agents", "models.md")
 INSTALLED = "~/.agents/workflow"
+AGENTS = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "..", "agents")
 BRIEFS = {"readback": "skills/code-review/READBACK.md", "correctness": "skills/code-review/CORRECTNESS.md",
           "standards": "skills/code-review/SKILL.md", "spec": "skills/code-review/SKILL.md"}
 AUTHORS = {"claude": "Claude", "codex": "Codex"}
@@ -316,6 +317,19 @@ def print_tier(base, rules):
     print("Reviewers: " + ", ".join(label(r) for r in needs))
 
 
+def native_reviewer(family, model):
+    """The reviewer wrapper under agents/<family>/ that runs on the model, or None."""
+    folder = os.path.join(AGENTS, family)
+    for entry in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
+        if not entry.startswith("reviewer"):
+            continue
+        text = open(os.path.join(folder, entry), encoding="utf-8").read()
+        found = re.search(r'^model\s*[:=]\s*"?([\w.-]+)"?\s*$', text, re.M)
+        if found and (found.group(1) == model or (family == "claude" and found.group(1) in model)):
+            return os.path.splitext(entry)[0]
+    return None
+
+
 def start_call(author, axis, model_id, effort, brief, name):
     """The one call that starts a reviewer from a session of the author's family, in T3."""
     family = FAMILY[name.lower()]
@@ -324,10 +338,14 @@ def start_call(author, axis, model_id, effort, brief, name):
     prompt = json.dumps(f"Before anything else, read `{INSTALLED}/agents/reviewer.md` and follow it. "
                         f"Your brief is `{INSTALLED}/{brief}`{part}. <the change, its diff command, the spec>")
     title = json.dumps(f"Review round 1: {axis} ({name})")
+    agent = native_reviewer(family, model) if family == author else None
     if family == author == "claude":
-        return f'Agent({{ description: {title}, model: "{model}", effort: "{effort}", prompt: {prompt} }})'
+        kind = f'subagent_type: "{agent}", ' if agent else ""
+        return f'Agent({{ description: {title}, {kind}model: "{model}", effort: "{effort}", prompt: {prompt} }})'
     if family == author == "codex":
-        return f'Codex agent {{ title: {title}, model: "{model}", model_reasoning_effort: "{effort}", message: {prompt} }}'
+        kind = f'agent_type: "{agent}", ' if agent else ""
+        return (f'Codex agent {{ title: {title}, {kind}model: "{model}", model_reasoning_effort: "{effort}", '
+                f'message: {prompt} }}')
     provider, key = ("codex", "reasoningEffort") if family == "codex" else ("claudeAgent", "effort")
     return (f'delegate_task({{ title: {title}, task: {prompt}, mode: "async", target: {{ providerInstanceId: '
             f'"{provider}", model: "{model}", options: {{ {key}: "{effort}" }} }} }})')

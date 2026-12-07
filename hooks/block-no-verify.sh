@@ -8,6 +8,8 @@
 # report (the `implement` skill's step 6), never one to skip.
 
 set -euo pipefail
+# Without python3 the check cannot run: let the call by (check-tool-path.sh warns at start).
+command -v python3 >/dev/null 2>&1 || { cat >/dev/null; exit 0; }
 
 input="$(mktemp)"
 trap 'rm -f "$input"' EXIT
@@ -19,7 +21,12 @@ sys.path.insert(0, sys.argv[2])
 from commands import commands
 
 command = (json.loads(open(sys.argv[1], encoding="utf-8").read() or "{}").get("tool_input") or {}).get("command") or ""
-VALUE_FLAGS = set("mFCct")  # commit's short flags whose value follows
+SHORT_VALUES = {"commit": set("mFCct"), "push": set("o")}  # short flags whose value follows
+LONG_VALUES = {
+    "commit": {"--message", "--file", "--author", "--date", "--reuse-message", "--reedit-message",
+               "--fixup", "--squash", "--template", "--cleanup", "--trailer", "--pathspec-from-file"},
+    "push": {"--repo", "--push-option", "--receive-pack", "--exec"},
+}
 
 
 def skips(words):
@@ -30,17 +37,20 @@ def skips(words):
         rest = rest[2:]
     if not rest or rest[0] not in ("commit", "push"):
         return False
+    sub = rest[0]
     args = iter(rest[1:])
     for arg in args:
         if arg == "--":
             return False
         if arg == "--no-verify":
             return True
-        if rest[0] == "commit" and arg.startswith("-") and not arg.startswith("--"):
+        if arg in LONG_VALUES[sub]:
+            next(args, None)
+        elif arg.startswith("-") and not arg.startswith("--"):
             for i, ch in enumerate(arg[1:]):
-                if ch == "n":
+                if ch == "n" and sub == "commit":
                     return True
-                if ch in VALUE_FLAGS:
+                if ch in SHORT_VALUES[sub]:
                     if i == len(arg) - 2:
                         next(args, None)
                     break

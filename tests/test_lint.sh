@@ -44,6 +44,27 @@ expect_failure "model id without its provider" skills/tdd/SKILL.md "Run it on $s
 expect_failure "model id with its provider" evals/reviewer-recall/README.md "Use $opus_full here." "model id outside agents/models.md: $opus_full"
 expect_failure "model id in a dot directory" .github/workflows/lint.yml "# $sol_id" "model id outside agents/models.md: $sol_id"
 
+expect_wrapper() {
+  local name="$1" file="$2" model="$3" want="$4" work
+  work="$(mktemp -d)"
+  cp -r "$repo/." "$work"
+  rm -rf "$work/.git"
+  sed -i "s/^model = .*/model = \"$model\"/" "$work/agents/codex/$file"
+  if out="$(python3 -I "$work/tests/lint_skills.py" 2>&1)"; then
+    echo "FAIL $name: the lint passed"; fail=1
+  elif ! grep -q -- "$want" <<<"$out"; then
+    echo "FAIL $name: expected '$want' in:"; echo "$out"; fail=1
+  else
+    echo "ok   $name"
+  fi
+  rm -rf "$work"
+}
+
+terra_id="$(sed -n 's/^Terra: openai\///p' "$repo/agents/models.md")"
+expect_wrapper "wrapper on another listed model" reviewer.toml "$terra_id" "is not Sol's id"
+expect_wrapper "suffixed wrapper on another listed model" reviewer-terra.toml "$sol_id" "is not Terra's id"
+expect_wrapper "wrapper on an unlisted model" research.toml "gpt-0-none" "is not an id in the model-ids block"
+
 # The name cases edit the frontmatter in place: appending a line cannot reach it.
 expect_name() {
   local name="$1" script="$2" want="$3" work

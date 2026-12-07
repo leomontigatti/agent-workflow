@@ -9,7 +9,7 @@
 set -euo pipefail
 
 url="$(jq -r '.tool_input.url // ""')"
-if printf '%s' "$url" | grep -Eiq '^https?://([a-z0-9-]+\.)*(x|twitter)\.com/'; then
+if printf '%s' "$url" | grep -Eiq '^https?://([a-z0-9-]+\.)*(x|twitter)\.com([/?#:]|$)'; then
   echo "A direct fetch of an X link fails. Read it with the reading-x-posts skill (~/.agents/skills/reading-x-posts/SKILL.md)." >&2
   exit 2
 fi

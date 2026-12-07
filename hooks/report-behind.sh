@@ -18,5 +18,5 @@ default="$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null)" || ex
 behind="$(git rev-list --count "HEAD..$default" 2>/dev/null)" || exit 0
 [ "${behind:-0}" -gt 0 ] || exit 0
 
-message="This checkout is $behind commit(s) behind $default: merge $default in before reading any project file (THREADS.md, \"Make the checkout current\")."
+message="This checkout is $behind commit(s) behind $default: merge $default in before reading any project file, or, in a read-only thread, read each one as \`git show $default:<path>\` (THREADS.md, \"Make the checkout current\")."
 jq -cn --arg m "$message" '{hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: $m}}'

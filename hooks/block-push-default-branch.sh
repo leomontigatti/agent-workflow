@@ -19,6 +19,8 @@
 # A configured `*` refspec counts when it matches the default branch.
 
 set -euo pipefail
+# Without python3 the check cannot run: let the call by (check-tool-path.sh warns at start).
+command -v python3 >/dev/null 2>&1 || { cat >/dev/null; exit 0; }
 
 # The input goes through a file: a large command (a long heredoc) overflows an environment variable.
 input="$(mktemp)"

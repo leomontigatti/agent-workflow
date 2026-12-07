@@ -16,7 +16,7 @@ ok() { echo "ok   $*"; }
 bad() { echo "FAIL $*"; fail=1; }
 
 mkdir -p "$HOME/.claude" "$HOME/.claude/skills/grilling"
-echo '{"permissions":{"allow":["Bash(git status)"]},"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"/own/hook.sh"}]}]}}' >"$HOME/.claude/settings.json"
+echo '{"permissions":{"allow":["Bash(git status)"]},"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"/own/hook.sh"}]}],"Stop":[{"hooks":[{"type":"prompt","prompt":"Is the task done?"}]}]}}' >"$HOME/.claude/settings.json"
 
 if "$repo/install.sh" >/dev/null; then bad "a conflict makes install exit 1"; else ok "a conflict makes install exit 1"; fi
 if [ -d "$HOME/.claude/skills/grilling" ] && [ ! -L "$HOME/.claude/skills/grilling" ]; then ok "the conflicting dir is left alone"; else bad "the conflicting dir is left alone"; fi
@@ -34,6 +34,7 @@ ok "every skill linked for both harnesses"
 if [ -f "$HOME/.claude/agents/reviewer-opus.md" ] && [ -f "$HOME/.codex/agents/reviewer.toml" ]; then ok "agents linked"; else bad "agents linked"; fi
 if jq -e '.permissions.allow == ["Bash(git status)"]' "$HOME/.claude/settings.json" >/dev/null; then ok "other settings kept"; else bad "other settings kept"; fi
 if jq -e '[.hooks.PreToolUse[].hooks[].command] | index("/own/hook.sh") != null' "$HOME/.claude/settings.json" >/dev/null; then ok "own hook kept"; else bad "own hook kept"; fi
+if jq -e '.hooks.Stop[0].hooks[0].type == "prompt"' "$HOME/.claude/settings.json" >/dev/null; then ok "own prompt hook kept"; else bad "own prompt hook kept"; fi
 if jq -e '[.hooks.PreToolUse[].hooks[].command] | any(endswith("/block-pkill-f.sh"))' "$HOME/.claude/settings.json" >/dev/null; then ok "pkill hook wired for Claude"; else bad "pkill hook wired for Claude"; fi
 if jq -e '[.hooks.PreToolUse[].hooks[].command] | any(endswith("/block-push-default-branch.sh"))' "$HOME/.claude/settings.json" >/dev/null; then ok "push hook wired for Claude"; else bad "push hook wired for Claude"; fi
 if jq -e '[.hooks.SessionStart[].hooks[].command] | any(endswith("/check-tool-path.sh"))' "$HOME/.codex/hooks.json" >/dev/null; then ok "path hook wired for Codex"; else bad "path hook wired for Codex"; fi

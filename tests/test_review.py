@@ -506,7 +506,18 @@ class StartCommand(Checkout):
         sol = [c for c in calls if "correctness (Sol)" in c]
         self.assertEqual(len(sol), 1, calls)
         self.assertTrue(sol[0].startswith("Codex agent"), sol)
+        self.assertIn('agent_type: "reviewer"', sol[0])
         self.assertTrue(any("SKILL.md`, the Standards sub-agent" in c for c in opus), opus)
+
+    def test_a_native_reviewer_call_names_its_reviewer_wrapper(self):
+        os.makedirs(os.path.join(self.work, "docs/agents"))
+        with open(os.path.join(self.work, "docs/agents/review.md"), "w") as f:
+            f.write("```review-paths\nfull money: ^app/finances/\n```\n")
+        self.commit("app/finances/price.py")
+        calls = self.calls(self.run_script("start", "claude").stdout)
+        native = [c for c in calls if c.startswith("Agent(")]
+        self.assertTrue(native, calls)
+        self.assertTrue(all('subagent_type: "reviewer-opus"' in c for c in native), native)
 
     def test_the_printed_record_passes_the_check_once_filled_in(self):
         # AGEN-13 and RUBE-61 had their first bodies refused for a missing readback line.

@@ -226,11 +226,21 @@ def check_upstreams(path, text, names):
 
 def check_model_ids():
     text = open(os.path.join(ROOT, MODEL_ID_HOME), encoding="utf-8").read()
-    ids = [w for full in model_ids.read(text).values() for w in (full, full.partition("/")[2])]
+    named = model_ids.read(text)
+    ids = [w for full in named.values() for w in (full, full.partition("/")[2])]
     for path in walk([os.path.join("agents", "codex")], (".toml",)):
-        model = tomllib.load(open(path, "rb")).get("model", "")
+        wrapper = tomllib.load(open(path, "rb"))
+        model = wrapper.get("model", "")
         if model not in ids:
             report(path, 1, f"model {model!r} is not an id in the model-ids block of agents/models.md")
+            continue
+        # The model a wrapper is for: its name's suffix (reviewer-terra), else the one its
+        # description runs it "on" (on Sol).
+        suffix = wrapper.get("name", "").rpartition("-")[2]
+        said = [n for n in named if n.lower() == suffix.lower()] or \
+            [n for n in named if re.search(rf"\bon {re.escape(n)}\b", wrapper.get("description", ""), re.I)]
+        if len(said) == 1 and model not in (named[said[0]], named[said[0]].partition("/")[2]):
+            report(path, 1, f"model {model!r} is not {said[0].capitalize()}'s id, the model this wrapper is for")
     pattern = re.compile(r"(?<![\w-])(" + "|".join(map(re.escape, sorted(ids, key=len, reverse=True))) + r")(?![\w-]|\.\w)")
     for path in walk(["."], ("",), hidden=True):
         rel = os.path.relpath(path, ROOT)

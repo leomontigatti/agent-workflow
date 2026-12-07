@@ -46,7 +46,9 @@ drift=0
 note() { printf '%s\n' "$*"; }
 drifted() { drift=1; note "$*"; }
 
-command -v jq >/dev/null 2>&1 || { echo "install.sh needs jq" >&2; exit 1; }
+for tool in jq python3; do
+  command -v "$tool" >/dev/null 2>&1 || { echo "install.sh needs $tool" >&2; exit 1; }
+done
 
 # ours <path>: whether a link target is one this script makes.
 ours() {
@@ -116,7 +118,7 @@ wire_hooks() {
     current='{}'
   fi
   merged="$(jq --argjson want "$want" --arg dir "$root_link/hooks/" '
-    def ours: (.hooks // []) | any(.command | startswith($dir));
+    def ours: (.hooks // []) | any((.command? // "") | tostring | startswith($dir));
     .hooks = ((.hooks // {})
       | with_entries(.value |= map(select(ours | not)))
       | reduce ($want | keys[]) as $event (.; .[$event] = ((.[$event] // []) + $want[$event]))
