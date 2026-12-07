@@ -73,7 +73,9 @@ T3 source paths below are in pingdotgg/t3code.
 
 - **Relies on:** T3's storage cleanup is on (`storageCleanup` in `~/.t3/userdata/settings.json`:
   `worktreeOnMerge: true`, `worktreeOnDelete: true`; `worktreeKeepWhen` left at its default,
-  `uncommitted-changes`). Hourly, at startup and on a settings change, it removes a worktree in
+  `uncommitted-changes`). Both rules default to `false` (`StorageCleanupSettings` in
+  `packages/contracts/src/settings.ts`); on 2026-12-07 the laptop's `settings.json` had only
+  `worktreeOnDelete: true`, and the user turned `worktreeOnMerge` on the same day. Hourly, at startup and on a settings change, it removes a worktree in
   its managed folder (`~/.t3/worktrees/<project>/`) once the thread's PR merges into the default
   branch or its last thread is deleted, archived threads included (pingdotgg/t3code#16473, since
   0.1.1-nightly.20261020.3386), keeps one with uncommitted changes, an open terminal, a running
@@ -272,7 +274,8 @@ T3 source paths below are in pingdotgg/t3code.
   (`t3-pr-tools`), and T3's injected `<pull_request_linking>` block says "pull_request_create links
   for you"; since 2026-12-07 `THREADS.md` links any PR opened another way, `gh pr create`
   included. Since #48739 the thread settles on merge only when "Auto-settle merged threads"
-  (`sidebarAutoSettleOnMerge`, default on) is on; the laptop's setting is unread.
+  (`sidebarAutoSettleOnMerge`, default on) is on; the laptop keeps it `false` on purpose (the user,
+  2026-12-07), so a merged PR does not settle its thread here.
 - **Used by:** `skills/implement/THREADS.md` ("One thread, one branch, one PR");
   `skills/implement/FINISH.md` § 7; `skills/implement-spec/SKILL.md` § 3 step 3
 - **Breaks if:** the tool is renamed or removed, stops taking a URL, or stops showing status or
@@ -398,6 +401,8 @@ T3 source paths below are in pingdotgg/t3code.
   wake comes "unless you did it via CLI": a `gh pr merge` wakes nobody, and `babysit-pr` reads
   the round after its merge anyway. The "this machine" settings readings above were the old T3
   box's; the laptop's `settings.json` is unread.
+  Since pingdotgg/t3code#50303 (0.1.15-nightly.20261207.5851) a watch result reaches a running
+  native goal in the same turn instead of queueing for a later one; no skill runs as a goal.
 - **Used by:** `skills/babysit-pr/SKILL.md` § 2 and § 5; `skills/implement/FINISH.md` § 7;
   `skills/implement/THREADS.md` ("A launched thread reports to its own inbox");
   `skills/fan-out/SKILL.md` § 4
@@ -585,6 +590,9 @@ T3 source paths below are in pingdotgg/t3code.
   Claude's Plan mode runs it without asking. Since pingdotgg/t3code#31840 (0.1.11-nightly.20261117.4814) a failed Claude turn on a live process keeps its background tasks, so `t3_background_wait` still finds them and their completion still wakes the thread.
   Since pingdotgg/t3code#47243 and #29773 it takes `taskIds`, an array of 1 to 20, and a call
   fails when none of them exist; `HEAVY.md` passes `taskIds: [<id>]` since 2026-12-07.
+  Since pingdotgg/t3code#50390 (0.1.15-nightly.20261207.5851) a native Claude subagent's finished
+  background command leaves `pendingBackgroundTasks` once Claude drops it, instead of staying
+  listed until the root wakes.
 - **Used by:** `skills/implement/HEAVY.md` § 3 (`gh run watch` on the § Heavy CI run)
 - **Breaks if:** `t3_background_wait` goes away or stops returning when the command exits, so the
   session has to poll the run.
@@ -757,6 +765,10 @@ T3 source paths below are in pingdotgg/t3code.
   should see it, tell them to open it there; opening it again will not show it",
   `NOT_VISIBLE_REASON` in `apps/server/src/preview/ServerBrowser.ts`); both skills tell the user
   to open it in the thread's browser panel and never reopen it.
+  Since pingdotgg/t3code#50155 (0.1.15-nightly.20261207.5851) a tab that a connected desktop did
+  not take runs in the headless browser, without the user's sign-ins, and its status carries a
+  `profileWarning` saying to ask the user to open the T3 Code window and reopen the page in a new
+  tab (seen on macOS with the window closed); neither skill reads it yet.
 - **Used by:** `skills/prototype/UI.md` § 6 (the hand-over); `skills/implement/PREVIEW.md` step 1
 - **Breaks if:** the preview pane stops showing an agent's tab to the user, or annotations stop
   reaching the agent; then the hand-over gives the URL, as it does outside T3.
@@ -874,8 +886,8 @@ T3 source paths below are in pingdotgg/t3code.
   started run failed, and the scheduled tasks a thread read lists carry `lastRunError`;
   `list_scheduled_tasks` takes a `scheduledTaskId` (#27716) and returns a webhook URL only on
   creation. A run that completes without its report is still `succeeded`.
-- **Watch:** PR pingdotgg/t3code#23131 (open: scheduled runs record how their turn ended); a
-  completed run without its result has no issue of its own
+- **Watch:** PR pingdotgg/t3code#23131 (scheduled runs record how their turn ended) closed
+  unmerged on 2026-11-22; a completed run without its result has no open issue or PR of its own
 
 ### t3json-manual-import
 
@@ -888,20 +900,6 @@ T3 source paths below are in pingdotgg/t3code.
   scripts).
 - **Watch:** pingdotgg/t3code#5063 (closed 2026-08-15, yet the runner still reads only imported
   scripts)
-
-### folded-project-scripts
-
-- **Workaround:** with `projectSettingsFolded: true` in `~/.t3/userdata/settings.json` (this
-  machine), T3 runs only the scripts in `projectSettingsOverrides[<projectId>].defaultProjectScripts`
-  and ignores the project's imported ones, so a worktree's setup never runs until the script is
-  copied there by hand (done for each project on 2026-10-27). A change to a project's `t3.json`
-  setup goes to three places: `t3.json`, the imported copy (`t3_project_update`, or the import
-  in project settings), and the override in `settings.json`, edited after a backup.
-- **Used by:** `skills/implement/THREADS.md`; `agents/implementer.md` step 1
-- **Would improve if:** a folded project's imported scripts and `t3_project_update`'s writes
-  reach new threads; then delete each project's `defaultProjectScripts` override and the older
-  `projectScriptOverrides` entry, after checking that a new worktree still runs its setup.
-- **Watch:** pingdotgg/t3code#14991 (open; its fix PRs #22827 and #21224 closed unmerged)
 
 ### storage-cleanup-stack-layers
 
@@ -1143,6 +1141,8 @@ T3 source paths below are in pingdotgg/t3code.
   memory limits (pingdotgg/t3code#27239, #27176): "under agent memory pressure the preview
   browser is throttled too". Whether that bears on the snapshot timeouts is untested; a preview
   run's notes on memory pressure would settle it.
+  Recordings are made with `preview_recording_start` and `preview_recording_stop`
+  (`skills/implement/PREVIEW.md` step 6; en-escena's and pcp's `docs/agents/verification.md`).
 - **Used by:** `skills/implement/PREVIEW.md`; `skills/implement/CHECK.md` § 4; `contract.md`
   (the `verification.md` row)
 - **Would improve if:** both hold, in the installed T3: a snapshot renders `backdrop-filter`
@@ -1262,6 +1262,20 @@ T3 source paths below are in pingdotgg/t3code.
   rule
 
 ## Ready
+
+### folded-project-scripts
+
+- **Condition met:** with `projectSettingsFolded: true`, `t3_project_create` and
+  `t3_project_update` save a project's scripts to `projectSettingsOverrides[<id>].defaultProjectScripts`,
+  where new threads read them, keeping the project's other overrides (pingdotgg/t3code#42128,
+  0.1.12-nightly.20261124.5204; fixes #42108, and #14991 closed with it). `t3_project_read` and the
+  app show them too. Used on 2026-12-07: no project on the laptop had scripts there, and
+  `t3_project_update` with each `t3.json`'s setup (rubens, en-escena, pcp, ringmaster) saved it to
+  `defaultProjectScripts`, keeping `defaultAutoPull` and `defaultThreadEnvMode`; a new worktree
+  running it is not yet seen.
+- **Would adopt in:** `skills/implement/THREADS.md` and `agents/implementer.md` step 1: a
+  `t3.json` setup change goes to `t3.json` and `t3_project_update`, with no hand edit of
+  `settings.json`; then check that a new worktree runs its setup.
 
 ### issue-tools
 
