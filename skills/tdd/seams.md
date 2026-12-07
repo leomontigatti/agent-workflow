@@ -4,7 +4,7 @@ How the `tdd` skill's § Seams picks the seams a change is tested through ([SKIL
 
 You can't test everything, so naming the seams up front is how testing effort lands on the critical paths and complex logic instead of every edge case. Take them from the ticket or spec when it names them. Otherwise pick them yourself and name them in your report: a seam is a reversible choice, so you build on your pick.
 
-Pick by asking "What's the public interface, and which seams catch its bugs?", from the behaviours at risk, not from the files: for each, the cheapest check that goes red on its bug (name the bug, as [SKILL.md](SKILL.md) § Rules of the loop says), with a one-line note on what it catches and what it misses.
+Pick by asking "What's the public interface, and which seams catch its bugs?", from the behaviours at risk, not from the files: for each, the cheapest check that goes red on its bug (name the bug, as [the `implement` skill's](../implement/SKILL.md#rules-of-the-loop) § Rules of the loop says), with a one-line note on what it catches and what it misses.
 
 - **No test**: the type checker, the schema or the framework proves it ([SKILL.md](SKILL.md) § What a good test is).
 - **A test at a seam**: domain logic, through its public interface.

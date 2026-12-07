@@ -17,7 +17,7 @@ test that catches no bug. The rest of the standards and the spec are the full re
    > anything you would ask about before approving. Say "nothing surprising" if there is
    > nothing. Then, for every test case the diff adds or grows, name in one line the bug it
    > catches (the wrong implementation that makes it fail), or flag it as low-signal with the
-   > anti-pattern it matches in `~/.agents/workflow/skills/tdd/SKILL.md` § Anti-patterns, or the
+   > anti-pattern it matches in `~/.agents/workflow/skills/implement/SKILL.md` § Anti-patterns, or the
    > existing case that already catches its bug, and flag each name that promises a clause its
    > assertions do not check ("Name only what it asserts" in the same skill). Where the diff
    > rewrites or deletes an instruction (skill or brief text, an `AGENTS.md` line), set the old

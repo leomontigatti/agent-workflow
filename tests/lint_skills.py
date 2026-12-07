@@ -65,7 +65,7 @@ ONE_READ = 7000
 OVER_ONE_READ = {
     "agents/models.md": 9891,
     "skills/babysit-pr/SKILL.md": 14303,
-    "skills/code-review/SKILL.md": 10502,
+    "skills/code-review/SKILL.md": 10498,
     "skills/diagnosing-bugs/SKILL.md": 9834,
     "skills/implement-spec/SKILL.md": 11711,
     "skills/pr/SKILL.md": 7985,

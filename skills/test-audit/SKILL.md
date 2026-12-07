@@ -16,8 +16,9 @@ the whole window and edits only test files.
 
 A test is judged by the bar the project already holds new tests to:
 
-- `~/.agents/workflow/skills/tdd/SKILL.md`: § Anti-patterns, the "Name the bug first" and "Name
-  only what it asserts" rules and § Keeping the suite lean;
+- `~/.agents/workflow/skills/implement/SKILL.md`: § Anti-patterns and the "Name the bug first"
+  and "Name only what it asserts" rules, and `~/.agents/workflow/skills/tdd/SKILL.md` § Keeping
+  the suite lean;
 - the coding standards and test notes `AGENTS.md` routes to, which win where they differ.
 
 A test is **kept** when you can name the bug it catches: the wrong implementation that makes it
