@@ -43,7 +43,11 @@ edits a protected test beyond renaming it, and lists a low-signal one as an ask.
    exercises and the tests already near it, and give it one verdict:
    - **keep**: name the bug it catches in one line.
    - **delete**: name the anti-pattern or the rule it breaks, or the existing case that already
-     catches its bug.
+     catches its bug. A named case is proved, not asserted: break the line the deleted test
+     exercises (a scratch edit, reverted at once), run the named case, and keep the edit, the
+     command and the red output: a failed assertion on that behaviour, not a crash. Green, red
+     for another reason, or a case this audit also deletes or changes, and the verdict turns
+     to keep.
    - **fold**: its one new assertion belongs in an existing case; name that case.
    - **rewrite**: it names a real bug no other case catches, but its assertion is one of the
      anti-patterns (implementation-coupled, tautological, pass-through). Rewrite it to assert what a
@@ -81,7 +85,7 @@ edits a protected test beyond renaming it, and lists a low-signal one as an ask.
    Window: <watermark short sha>..<new short sha>, <n> cases judged
 
    ## Asks       (protected or user's call: file, test, reason, your pick)
-   ## Deleted    (file, test, reason)
+   ## Deleted    (file, test, reason; for a case covered elsewhere, that case, the edit, command and red output)
    ## Folded     (file, test, the case it went into)
    ## Rewritten  (file, test, the anti-pattern it dropped)
    ## Retitled   (file, old name → new name, or the assertion added)
