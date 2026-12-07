@@ -16,9 +16,13 @@ ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 BLANK = " \t\r"
 
 
-def _arithmetic_end(text, i):
-    """The index just past the `))` closing a `$((` whose body starts at i, or None."""
-    depth, n = 2, len(text)
+class _Op(str):
+    """An operator, told apart from a quoted word with the same text (`';'`)."""
+
+
+def _paren_end(text, i, depth):
+    """The index just past the parenthesis closing `depth` open ones before i, or None."""
+    n = len(text)
     while i < n:
         c = text[i]
         if c == "'":
@@ -30,6 +34,11 @@ def _arithmetic_end(text, i):
         if c == '"':
             i += 1
             while i < n and text[i] != '"':
+                if text.startswith("$(", i):
+                    i = _paren_end(text, i + 2, 1)
+                    if i is None:
+                        return None
+                    continue
                 i += 2 if text[i] == "\\" else 1
             if i >= n:
                 return None
@@ -101,6 +110,14 @@ def _tokens(text, lenient=False):
             i += 1
             stop = '"' if not lenient or re.search(r'(?<!\\)"', text[i:]) else '"\n'
             while i < n and text[i] not in stop:
+                if text.startswith("$(", i):
+                    j = _paren_end(text, i + 2, 1)
+                    if j is not None:
+                        word.append(text[i:j])
+                        i = j
+                        continue
+                    if not lenient:
+                        return None
                 if text[i] == "\\" and i + 1 < n and text[i + 1] in '"\\$`\n':
                     if text[i + 1] != "\n":
                         word.append(text[i + 1])
@@ -129,7 +146,7 @@ def _tokens(text, lenient=False):
             continue
         if text.startswith("$((", i) or (not started and text.startswith("((", i)):
             start = i + (3 if c == "$" else 2)
-            j = _arithmetic_end(text, start)
+            j = _paren_end(text, start, 2)
             if j is None:
                 return None
             word.append(text[i:j])
@@ -162,7 +179,7 @@ def _tokens(text, lenient=False):
         if op:
             end_word()
             skip = False
-            out.append(op)
+            out.append(_Op(op))
             i += len(op)
             if op == "\n":
                 for delim, strip in heredocs:
@@ -186,8 +203,8 @@ def commands(text):
         # An open quote ends at its line's end, so one odd line hides no other.
         words = _tokens(text, lenient=True) or []
     current = []
-    for word in words + [";"]:
-        if word in OPERATORS:
+    for word in words + [_Op(";")]:
+        if isinstance(word, _Op):
             while current and (current[0] in PREFIXES or ASSIGNMENT.match(current[0])):
                 current.pop(0)
             if current:
