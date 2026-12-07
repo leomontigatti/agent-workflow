@@ -40,8 +40,9 @@ Build at those seams in **vertical slices**: one failing test, the minimal code 
 repeat. The rules and anti-patterns below bind every cycle and every test you keep; the `tdd`
 skill holds the rest of the craft.
 
-A bug fix keeps a **regression test** that goes red on the bug and green on the fix, even when
-the user asks to skip tests: the final report says it was kept.
+A fix to behaviour keeps a **regression test** that goes red on the bug and green on the fix, even
+when the user asks to skip tests: the final report says it was kept. A fix to copy, styling or CI
+keeps none (the first rule below): its PR says why and how the fix was checked, as step 7 says.
 
 ### Rules of the loop
 
