@@ -33,12 +33,16 @@ text.
    that clicks, since background tabs lose about three times as many clicks, and `open: false` for
    a look. Keep the returned `tabId` and pass it on every call; parallel subagents
    each open their own tab (`reuseExistingTab: false`) and finish driving before they report: a
-   subagent resumed later by its own background task has lost the preview tools.
+   subagent resumed later by its own background task has lost the preview tools. When the result
+   carries `notVisibleReason`, no client shows the tab: tell the user to open it in this thread's
+   browser panel, and never open it again, since a second open does not show it either.
 2. **Size** the viewport the screen is designed for with `preview_resize`, once: it is meant to hold
    across navigations and sign-ins. Read the width the page laid out at with `preview_evaluate`
    (`innerWidth`), before each capture too: the response's `viewport` can say 1280x800 whatever
    the page got, and the page sometimes lays out at 1280 after a resize to 1440. Check a dense
-   screen (a table, a long row) at the narrower width the project names too.
+   screen (a table, a long row) at the narrower width the project names too. When the resize fails
+   because the desktop did not draw the page at the new size, the T3 window is hidden or
+   minimized: ask the user to bring it forward, or resize to `fill` for a look. Never retry blind.
 3. **Capture the reference** (`implement` step 1): the before, before the first edit, or the
    approved variant from its prototype branch: `preview_snapshot` with `save: true`, its
    `screenshotPath` the evidence file, or the browser CLI when `docs/agents/verification.md`
