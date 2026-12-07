@@ -25,6 +25,7 @@ here="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.."
 
 python3 -I - "$input" "$here" <<'PY'
 import json, os, re, subprocess, sys, tempfile
+from urllib.parse import unquote
 sys.path.insert(0, os.path.join(sys.argv[2], "lib"))
 from commands import commands
 
@@ -50,7 +51,7 @@ def origin_repo():
 
 def owner_name(repo):
     """The owner/name a remote URL or gh's [HOST/]OWNER/REPO ends in, lowercased, or None."""
-    path = re.split(r"[?#]", repo.strip().lower())[0]
+    path = unquote(re.split(r"[?#]", repo.strip())[0]).lower()
     found = re.search(r"([^/:]+/[^/]+?)(?:\.git)?/?$", path)
     return found.group(1) if found else None
 
@@ -62,11 +63,12 @@ def another_repo(repo):
     that repo's own CI checks the record. Only owner/name is compared: a host has many spellings
     (an SSH alias, ssh.github.com, gh's default host), and a same-named repo on another host is
     checked here, which blocks rather than lets an unreviewed PR by. So does a repo the hook
-    cannot read, such as one the shell expands from a variable."""
+    cannot read, such as one the shell expands from a variable, and any repo when the checkout's
+    origin cannot be read."""
     if not repo or "$" in repo or "`" in repo:
         return False
-    name = owner_name(repo)
-    return name is not None and name != origin_repo()
+    name, origin = owner_name(repo), origin_repo()
+    return None not in (name, origin) and name != origin
 
 
 def parse(args):
@@ -79,6 +81,11 @@ def parse(args):
         # A short option with its value attached, as gh reads `-Rowner/name` and `-R=owner/name`.
         if not a.startswith("--") and len(a) > 2 and a[:2] in VALUED:
             opts[VALUED[a[:2]]] = a[2:].removeprefix("=")
+            continue
+        # Grouped short flags (`-fRowner/name`) are not unpicked: one that may set the repo makes it
+        # unreadable, so the PR is checked.
+        if not a.startswith("--") and len(a) > 2 and "R" in a:
+            opts["--repo"] = "$"
             continue
         name, eq, value = a.partition("=") if a.startswith("--") else (a, "", "")
         name = VALUED.get(name, FLAGS.get(name, name))

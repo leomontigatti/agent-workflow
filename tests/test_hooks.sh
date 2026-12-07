@@ -228,11 +228,16 @@ check blocked "gh pr create --repo https://github.com/owner/project --title 'doc
 check blocked "gh pr create --repo ghe.example.com/owner/project --title 'docs: x' --body-file body.md"
 check blocked "gh pr create --repo 'https://github.com/owner/project#readme' --title 'docs: x' --body-file body.md"
 check blocked "gh pr create --repo 'https://github.com/owner/project?tab=readme' --title 'docs: x' --body-file body.md"
+check blocked "gh pr create --repo https://github.com/owner/projec%74 --title 'docs: x' --body-file body.md"
+check blocked "gh pr create --repo other/project -fRowner/project --title 'docs: x' --body-file body.md"
 # shellcheck disable=SC2016
 check blocked 'gh pr create --repo "$target_repo" --title "docs: x" --body-file body.md'
 git -C "$tmp/work" remote set-url origin ssh://git@ssh.github.com:443/owner/project.git
 check blocked "gh pr create --repo github.com/owner/project --title 'docs: x' --body-file body.md"
 git -C "$tmp/work" remote set-url origin https://github.com/owner/project.git
+git -C "$tmp/work" remote remove origin
+check blocked "gh pr create --repo other/project --title 'docs: x' --body-file body.md"
+git -C "$tmp/work" remote add origin https://github.com/owner/project.git
 git -C "$tmp/work" remote set-url origin "$origin_url"
 check allowed "gh pr view"
 sha="$(git -C "$tmp/work" rev-parse --short HEAD)"
