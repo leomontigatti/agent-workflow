@@ -153,6 +153,7 @@ check allowed "echo ';' git push --no-verify"
 check blocked $'x="$(cat <<\'EOF\'\nnote (\nEOF\n)"\ngit commit --no-verify -m \'a )\''
 check allowed $'git commit -m "$(cat <<\'EOF\'\nfix: a (b, not git push --no-verify\nEOF\n)"'
 check blocked $'echo "$(echo x # (\n)" && git commit -n'
+# shellcheck disable=SC2016
 check blocked 'git commit -m "$(echo "fix(api):" ${TITLE:-fix #123})" -n'
 check blocked $'echo $(( $(printf \'%s\' 1; : \'(\') + 2 ))\ngit push --no-verify'
 check allowed $'cat <<END\\ MARK\nEND\ngit commit --no-verify\nEND MARK'
