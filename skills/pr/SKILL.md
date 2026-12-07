@@ -10,12 +10,12 @@ The title is a Conventional Commit subject (`feat:`, `fix:`, `docs:`, `chore:`, 
 `test:`, with a scope when one module owns the change) in English, whose words name the effect a
 reader cares about, not the mechanism that delivers it (`cut websocket frames 70% with gzip`, not
 `negotiate permessage-deflate`); when
-`docs/agents/pull-requests.md` names a command that checks it, run it before `gh pr create`. When
-`gh pr create` fails because GitHub's GraphQL budget is spent (`gh api rate_limit --jq
+`docs/agents/pull-requests.md` names a command that checks it, run it before opening the PR (T3's
+`pull_request_create`, or `gh pr create` outside T3). When `gh pr create` fails because GitHub's GraphQL budget is spent (`gh api rate_limit --jq
 .resources.graphql` shows `remaining` near 0), open it through REST, which has its own budget:
 `gh api repos/{owner}/{repo}/pulls -f title=<title> -f head=<branch> -f base=<base> -F
-body=@<file>`. Nothing wakes the thread for a PR opened that way: subscribe to it, as the
-`babysit-pr` skill's step 2 says.
+body=@<file>`. T3 does not link a PR opened that way: link it as the `implement` skill's
+[THREADS.md](../implement/THREADS.md) says.
 
 The body has two readers: the `review-record` check, which reads `## Review`, and the user, who
 opens a PR only now and then, and never to approve it: screens are approved in the thread before
@@ -40,7 +40,7 @@ Closes #N <the issue this PR builds; omit the line when it builds none>
 
 ## Rules
 
-- **Nothing private leaves.** Before `gh pr create` or a body edit, read the title, the body and
+- **Nothing private leaves.** Before opening the PR or editing its body, read the title, the body and
   anything it quotes for a secret, a token, a private host or personal data, and take it out.
 - **An agent's comment says so.** Every comment you post on GitHub under the user's account (a PR
   or issue comment, a review reply) opens with this note, then a blank line, then the comment:
@@ -111,7 +111,7 @@ Tier: full, reviewed 1a2b3c4
   count.
 - **Check the record before GitHub does**: run `python3 -I
   ~/.agents/workflow/skills/implement/scripts/review.py check --body <file>` (`--base <ref>` on a
-  stacked layer) on the body file before `gh pr create` and every body edit, until it prints
+  stacked layer) on the body file before opening the PR and before every body edit, until it prints
   `review record: ok`; each failure names the line it expects.
 
 ## PRD PRs

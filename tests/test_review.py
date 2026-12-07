@@ -475,10 +475,10 @@ class StartCommand(Checkout):
     """`start <family>`: the calls that start the round's reviewers, and the record they fill."""
 
     def calls(self, out):
-        return [line.strip() for line in out.splitlines() if line.lstrip().startswith("tools.subagent.create(")]
+        return [line.strip() for line in out.splitlines()
+                if line.lstrip().startswith(("delegate_task(", "Agent(", "Codex agent"))]
 
-    def test_each_model_gets_one_create_call_that_starts_it(self):
-        # RUBE-60 (2026-12-02) created four drafts, then had each start refused for its shape.
+    def test_each_reviewer_gets_the_call_its_family_starts_it_with(self):
         os.makedirs(os.path.join(self.work, "src"))
         with open(os.path.join(self.work, "src/app.py"), "w") as f:
             f.write("x\n" * 40)
@@ -488,23 +488,36 @@ class StartCommand(Checkout):
         calls = self.calls(run.stdout)
         self.assertEqual(len(calls), 2, run.stdout)
         ids = review.load_models(open(os.path.join(ROOT, "agents", "models.md"), encoding="utf-8").read())["ids"]
-        self.assertIn(f'model_id: "{ids["terra"]}", reasoning_mode: "low"', calls[0])
-        self.assertIn(f'model_id: "{ids["sol"]}", reasoning_mode: "medium"', calls[1])
-        self.assertTrue(all('start: { machine: "shared"' in call for call in calls), calls)
-        self.assertNotIn("subagent.start", run.stdout)
-        self.assertIn("await Promise.all([", run.stdout)
+        terra, sol = ids["terra"].partition("/")[2], ids["sol"].partition("/")[2]
+        self.assertIn(f'providerInstanceId: "codex", model: "{terra}", options: {{ reasoningEffort: "low" }}', calls[0])
+        self.assertIn(f'providerInstanceId: "codex", model: "{sol}", options: {{ reasoningEffort: "medium" }}', calls[1])
+        self.assertTrue(all(call.startswith("delegate_task(") for call in calls), calls)
 
-    def test_the_axes_on_one_model_share_its_call(self):
+    def test_the_full_tier_starts_each_axis_on_its_family(self):
         os.makedirs(os.path.join(self.work, "docs/agents"))
         with open(os.path.join(self.work, "docs/agents/review.md"), "w") as f:
             f.write("```review-paths\nfull money: ^app/finances/\n```\n")
         self.commit("app/finances/price.py")
         calls = self.calls(self.run_script("start", "codex").stdout)
-        self.assertEqual(len(calls), 2, calls)
-        for axis in ("standards (Opus)", "spec (Opus)", "correctness (Opus)"):
-            self.assertIn(axis, calls[0])
-        self.assertIn("correctness (Sol)", calls[1])
-        self.assertIn("SKILL.md`, the Standards sub-agent", calls[0])
+        self.assertEqual(len(calls), 4, calls)
+        opus = [c for c in calls if "(Opus)" in c]
+        self.assertEqual(len(opus), 3, calls)
+        self.assertTrue(all('providerInstanceId: "claudeAgent"' in c and 'effort: "medium"' in c for c in opus), opus)
+        sol = [c for c in calls if "correctness (Sol)" in c]
+        self.assertEqual(len(sol), 1, calls)
+        self.assertTrue(sol[0].startswith("Codex agent"), sol)
+        self.assertIn('agent_type: "reviewer"', sol[0])
+        self.assertTrue(any("SKILL.md`, the Standards sub-agent" in c for c in opus), opus)
+
+    def test_a_native_reviewer_call_names_its_reviewer_wrapper(self):
+        os.makedirs(os.path.join(self.work, "docs/agents"))
+        with open(os.path.join(self.work, "docs/agents/review.md"), "w") as f:
+            f.write("```review-paths\nfull money: ^app/finances/\n```\n")
+        self.commit("app/finances/price.py")
+        calls = self.calls(self.run_script("start", "claude").stdout)
+        native = [c for c in calls if c.startswith("Agent(")]
+        self.assertTrue(native, calls)
+        self.assertTrue(all('subagent_type: "reviewer-opus"' in c for c in native), native)
 
     def test_the_printed_record_passes_the_check_once_filled_in(self):
         # AGEN-13 and RUBE-61 had their first bodies refused for a missing readback line.

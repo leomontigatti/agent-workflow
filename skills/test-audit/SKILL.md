@@ -31,8 +31,7 @@ edits a protected test beyond renaming it, and lists a low-signal one as an ask.
 
 1. **Window.** The watermark is the default-branch commit the last audit reached, in
    `~/.local/state/test-audit/<repo>.json` (`{"reviewed": "<sha>"}`, `<repo>` the GitHub
-   `owner-name`). In a thread, whose machine is cleared, the file is `test-audit/<repo>.json` in
-   the project's drive instead. With no file, start at the default-branch commit of seven days ago
+   `owner-name`). With no file, start at the default-branch commit of seven days ago
    (`git rev-list -1 --before="7 days ago" origin/<default>`), or at the empty tree
    (`git hash-object -t tree /dev/null`) when the repo is younger than that. The window is
    `git diff <watermark> origin/<default>` over the test files, as the tests layout `AGENTS.md`
@@ -98,6 +97,7 @@ edits a protected test beyond renaming it, and lists a low-signal one as an ask.
 
 ## Cadence
 
-Weekly: an automation per project, "Weekly test audit", on Mondays at 10:00, in a new thread
-on that project. A missed week leaves the watermark where it was, so the next run covers
-both. A run's thread is its record: a thread with no report is a failed run.
+Weekly: a T3 scheduled task per project, "Weekly test audit", on Mondays at 11:00, in a fresh
+thread on that project. T3 skips a slot missed by more than 10 minutes; the user runs it by hand (`run_scheduled_task_now`). A missed week leaves the watermark where it was, so the next run covers
+both. A run's thread is its record: a thread with no report is a failed run, whatever the task's
+`lastRunStatus` says.

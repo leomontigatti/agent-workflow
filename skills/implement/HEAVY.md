@@ -44,8 +44,11 @@ and why. The remote never blocks the run.
 ## 3. Wait for it
 
 The watch is `timeout 1800 gh run watch <run-id> --exit-status`: 30 minutes, after which the run
-counts as one that never finishes (§ 4). Start it in the background, run the rest of
-§ Before committing here, and read the watch's result when those are clean.
+counts as one that never finishes (§ 4). In Claude Code, start it with Bash
+`run_in_background: true`, then run the rest of § Before committing here; when those are clean,
+call `t3_background_wait` with `taskIds: [<the watch's task ID>]` (outside T3, the background command's
+completion wakes the session). A harness with no background command (Codex) runs the rest first,
+then the watch in the foreground.
 
 ## 4. Read the result
 
@@ -55,8 +58,9 @@ level while its job still succeeds, so find the step that runs each § Heavy com
 its `run:` line in the workflow, and read it too.
 
 - **success**, with each command's step `success`: green on that SHA.
-- **failure** or **timed_out**: red here too. Read its log uncut with
-  `gh run view --job <job-id> --log-failed`, fix it here, commit, push, and start again from § 2
+- **failure** or **timed_out**: red here too. Read its log: on an open PR in T3, `ci_logs` with
+  the job's name as `check` and a `tailLines` that reaches the error (up to 2000); before the PR
+  opens, or outside T3, uncut with `gh run view --job <job-id> --log-failed`. Fix it here, commit, push, and start again from § 2
   on the new SHA.
 - **skipped**, the job or a command's step: when a job it `needs` failed, that job's failure is
   red as above. When the workflow's own skip rule (a job's or a step's `if:`) matches the diff,

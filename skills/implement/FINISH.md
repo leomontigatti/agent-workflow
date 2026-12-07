@@ -10,37 +10,38 @@ a PR; otherwise report the result and leave the tree for the user. An explicit r
 user not to commit overrides this. Conventional-commit subject and body, in the code language
 `AGENTS.md` sets.
 
-A commit runs the project's hooks. When one cannot run on this machine (killed for memory, a
-crash before it starts), the machine is too small: end the turn, leave the checkout as it is,
-and tell the user the work is uncommitted on this machine and the size
-`docs/agents/validation.md` § Before committing names for the hook; then wait for their direction.
-Commit with the hooks running, never with `--no-verify`.
+A commit runs the project's hooks. When one cannot run (a missing tool, a crash before it
+starts), end the turn, leave the checkout as it is, and tell the user the work is uncommitted
+and why; then wait for their direction. Commit with the hooks running, never with `--no-verify`.
 
 ## 7. Open the PR and hand it off
 
 **Screens are approved before the PR.** When step 4 captured a reference and an after, show them
 to the user. An after that matches its approved variant was approved at the pick: show the pair
 and go on. Any other pair, a before included, ends the turn on the question, with what step 4 launched already stopped:
-show each image in the reply, and list its path when the reply cannot carry it. An adjustment the
+in a T3 thread, embed each image by its absolute path in the reply; elsewhere, list the paths. An adjustment the
 user asks for is a change like any other: steps 2 to 6 again, then show the new after. The
 approval holds until a later commit changes what a captured screen shows; then show it again.
 Done when every captured screen matches its approved variant or the user has approved it, or
 step 4 captured none. The images stay
 in the thread: the PR carries none.
 
-When the run started from an issue or the user asked for a PR: push the branch, open it ready for
-review (never a draft; a PRD run under `implement-spec` keeps its PR a draft until the last slice
-lands) with a body written by following the `pr` skill, carrying its closing line, opened with the
-platform's PR tool as [THREADS.md](THREADS.md) says. Before opening it, write the body to a file
+When the run started from an issue or the user asked for a PR: open it ready for review (never a
+draft; a PRD run under `implement-spec` keeps its PR a draft until the last slice lands) with a
+body written by following the `pr` skill, carrying its closing line. In T3, open it with
+`pull_request_create` (`title`, `body`, and `base` when it is not the default branch), which
+pushes the branch, opens the PR and links it to the thread in one call; outside T3, push and run
+`gh pr create --body-file <file>`. Before opening it, write the body to a file
 and run `python3 -I <this-skill-dir>/scripts/review.py check --body <file> --title <title>`: open the PR only
 once it prints `review record: ok`, so the record's check never goes red on a PR already called
-ready. A `fix:` PR that changes no test carries a line of its own, `No regression test: <reason>`,
+ready (a hook runs the same check on `gh pr create` and `pull_request_create`). A `fix:` PR that changes no test carries a line of its own, `No regression test: <reason>`,
 or the check fails. An issue is the unit of work here, so a run that starts from one ends in the PR
 that closes it unless the user says otherwise.
-Done when `gh pr view` shows it open.
+Done when the PR is open: `pull_request_create` returns its URL, or `gh pr view` shows it.
 
-Then follow the `babysit-pr` skill: this session judges the review rounds, and the platform does
-the waiting, waking the thread when the PR's checks finish. Stop only at the
+Then follow the `babysit-pr` skill: this session judges the review rounds and merges the PR when
+the merge is the agent's, and T3's `watch_pull_request` (or, outside T3, a background
+`gh pr checks --watch`) does the waiting, so the session wakes only when a round needs it. Stop only at the
 skill's report.
 
 ## The final report

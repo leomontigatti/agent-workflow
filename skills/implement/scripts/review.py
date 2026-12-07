@@ -8,7 +8,7 @@ Usage, from a project checkout:
                                             brief from agents/models.md, per author family
   python3 -I review.py start <claude|codex> [base]
                                             the calls that start that tier's reviewers when
-                                            that family wrote the change, one per model, and
+                                            that family wrote the change, one per reviewer, and
                                             the `## Review` record to fill in; pass the base
                                             given to `tier`
   python3 -I review.py check --pr <n>       check PR <n>'s `## Review` record
@@ -71,6 +71,7 @@ FAMILY = {"sol": "codex", "terra": "codex", "luna": "codex", "opus": "claude", "
 FLAGS = {"tier": set(), "start": set(), "check": {"--pr", "--body", "--base", "--title"}}
 MODELS_MD = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "..", "agents", "models.md")
 INSTALLED = "~/.agents/workflow"
+AGENTS = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "..", "agents")
 BRIEFS = {"readback": "skills/code-review/READBACK.md", "correctness": "skills/code-review/CORRECTNESS.md",
           "standards": "skills/code-review/SKILL.md", "spec": "skills/code-review/SKILL.md"}
 AUTHORS = {"claude": "Claude", "codex": "Codex"}
@@ -316,23 +317,47 @@ def print_tier(base, rules):
     print("Reviewers: " + ", ".join(label(r) for r in needs))
 
 
+def native_reviewer(family, model):
+    """The reviewer wrapper under agents/<family>/ that runs on the model, or None."""
+    folder = os.path.join(AGENTS, family)
+    for entry in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
+        if not entry.startswith("reviewer"):
+            continue
+        text = open(os.path.join(folder, entry), encoding="utf-8").read()
+        found = re.search(r'^model\s*[:=]\s*"?([\w.-]+)"?\s*$', text, re.M)
+        if found and (found.group(1) == model or (family == "claude" and found.group(1) in model)):
+            return os.path.splitext(entry)[0]
+    return None
+
+
+def start_call(author, axis, model_id, effort, brief, name):
+    """The one call that starts a reviewer from a session of the author's family, in T3."""
+    family = FAMILY[name.lower()]
+    model = model_id.partition("/")[2]
+    part = f", the {axis.capitalize()} sub-agent" if axis in ("standards", "spec") else ""
+    prompt = json.dumps(f"Before anything else, read `{INSTALLED}/agents/reviewer.md` and follow it. "
+                        f"Your brief is `{INSTALLED}/{brief}`{part}. <the change, its diff command, the spec>")
+    title = json.dumps(f"Review round 1: {axis} ({name})")
+    agent = native_reviewer(family, model) if family == author else None
+    if family == author == "claude":
+        kind = f'subagent_type: "{agent}", ' if agent else ""
+        return f'Agent({{ description: {title}, {kind}model: "{model}", effort: "{effort}", prompt: {prompt} }})'
+    if family == author == "codex":
+        kind = f'agent_type: "{agent}", ' if agent else ""
+        return (f'Codex agent {{ title: {title}, {kind}model: "{model}", model_reasoning_effort: "{effort}", '
+                f'message: {prompt} }}')
+    provider, key = ("codex", "reasoningEffort") if family == "codex" else ("claudeAgent", "effort")
+    return (f'delegate_task({{ title: {title}, task: {prompt}, mode: "async", target: {{ providerInstanceId: '
+            f'"{provider}", model: "{model}", options: {{ {key}: "{effort}" }} }} }})')
+
+
 def print_start(author, base, rules):
-    """The program that starts the round's reviewers, one create call per model, and the record they fill."""
+    """The calls that start the round's reviewers, one per reviewer, and the record they fill."""
     tier, _, needs, n, models = plan(base, rules)
     names = {model_id: name.capitalize() for name, model_id in models["ids"].items()}
-    calls = {}
+    print("Start every reviewer in one message, each prompt filled in:")
     for axis, model_id, effort, brief in reviewers(needs, author, models):
-        part = f", the {axis.capitalize()} sub-agent" if axis in ("standards", "spec") else ""
-        prompt = (f"Before anything else, read `{INSTALLED}/agents/reviewer.md` and follow it. "
-                  f"Your brief is `{INSTALLED}/{brief}`{part}. <the change, its diff command, the spec>")
-        calls.setdefault((model_id, effort), []).append(
-            f"{{ title: {json.dumps(f'Review round 1: {axis} ({names[model_id]})')}, prompt: {json.dumps(prompt)} }}")
-    print("Run this in one program, one call per model, with each prompt filled in:")
-    print("await Promise.all([")
-    for (model_id, effort), tasks in calls.items():
-        print(f"  tools.subagent.create({{ tasks: [{', '.join(tasks)}], start: {{ machine: \"shared\", "
-              f"model: {{ model_id: {json.dumps(model_id)}, reasoning_mode: {json.dumps(effort)} }} }} }}),")
-    print("]);")
+        print("  " + start_call(author, axis, model_id, effort, brief, names[model_id]))
     print()
     print("The PR body's record (the pr skill § Review), with the reviewed commit and each outcome:")
     print("## Review")
@@ -347,20 +372,22 @@ def print_start(author, base, rules):
 
 
 def run_check(args, rules):
-    if "--pr" in args:
-        n = args[args.index("--pr") + 1]
+    # Each flag takes the word after it as its value, even one that opens with a dash (a title).
+    opts = {args[i]: args[i + 1] for i in range(0, len(args) - 1, 2)}
+    if "--pr" in opts:
+        n = opts["--pr"]
         pr = json.loads(subprocess.run(["gh", "pr", "view", n, "--json", "body,baseRefName,headRefOid,author,title"],
                                        check=True, capture_output=True, text=True).stdout)
         # The head too: a push or `gh pr update-branch` may not have reached this checkout yet.
         git("fetch", "-q", "origin", pr["baseRefName"], f"pull/{n}/head")
         body, head, author, title = pr["body"], pr["headRefOid"], pr["author"]["login"], pr.get("title")
         base = git("merge-base", f"origin/{pr['baseRefName']}", head)
-    elif "--body" in args:
+    elif "--body" in opts:
         # Before a push: the head is the checkout's, and only a Dependabot author skips the check.
-        body = open(args[args.index("--body") + 1], encoding="utf-8").read()
+        body = open(opts["--body"], encoding="utf-8").read()
         head, author = git("rev-parse", "HEAD"), ""
-        title = args[args.index("--title") + 1] if "--title" in args else None
-        base = args[args.index("--base") + 1] if "--base" in args else git("merge-base", default_base(), head)
+        title = opts.get("--title")
+        base = opts["--base"] if "--base" in opts else git("merge-base", default_base(), head)
     else:
         body, base, head = os.environ.get("PR_BODY"), os.environ.get("BASE_SHA"), os.environ.get("HEAD_SHA")
         author, title = os.environ.get("PR_AUTHOR", ""), os.environ.get("PR_TITLE")
@@ -389,7 +416,9 @@ def run_check(args, rules):
 def main(argv):
     if not argv or argv[0] not in ("tier", "start", "check"):
         sys.exit(__doc__)
-    unknown = [a for a in argv[1:] if a.startswith("-") and a not in FLAGS[argv[0]]]
+    values = {i + 1 for i, a in enumerate(argv) if i and a == "--title"}  # a title may open with a dash
+    unknown = [a for i, a in enumerate(argv[1:], 1)
+               if i not in values and a.startswith("-") and a not in FLAGS[argv[0]]]
     if unknown:
         print(f"{USAGE} (unknown option {unknown[0]})", file=sys.stderr)
         return 2

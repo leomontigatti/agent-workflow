@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 #
-# Brings this clone to the newest release and installs it: a project's Setup runs it on every
-# boot, so a machine restored from an old snapshot still starts on the current workflow.
+# Brings this clone to the newest release and installs it: the user runs it to update the laptop,
+# and a session may run it at its start (the user's instructions say when).
 #
 #   ./update.sh
 #
 # The newest release is the highest `vX.Y.Z` tag, so a commit on `main` reaches a project only
 # once a tag is on it. An origin that cannot be reached is reported and the newest tag already
-# here is used: a boot does not fail on it. A checkout with uncommitted changes is someone's
-# work, and is refused and left alone. A session runs it too, beside the boot's run, so a run
-# waits for the one before it to finish its install.
+# here is used: the update does not fail on it. A checkout with uncommitted changes is someone's
+# work, and is refused and left alone. Two runs at once take turns: a run waits for the one
+# before it to finish its install.
 
 set -euo pipefail
 

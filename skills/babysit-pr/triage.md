@@ -64,8 +64,18 @@ findings. Format:
 
 ## Reading the round
 
-The PR's state, then every unresolved thread with its id. A comment or review a maintainer hid on
-GitHub (`isMinimized`) is left out, and a thread whose every
+In T3, two calls read the whole round: the state table's fields, then `pull_request_read` with
+`include: ["threads", "comments", "checks"]`. It returns the unresolved `reviewThreads` with their
+ids, every top-level comment and review body (`kind: "review"`, with its `reviewState`), and each
+check run with whether it is `required`, with hidden comments already left out; while its
+`truncated` is true, read on with its `nextCursor` as `cursor`:
+
+```bash
+gh pr view <n> --json state,isDraft,headRefOid,mergeable,mergeStateStatus,reviewDecision
+```
+
+Outside T3, the PR's state, then every unresolved thread with its id. A comment or review a maintainer hid on
+GitHub (`isMinimized`) is left out, as T3's PR watch leaves it out, and a thread whose every
 comment is hidden with it:
 
 ```bash
@@ -99,7 +109,8 @@ gh api graphql -F owner='{owner}' -F repo='{repo}' -F n=<n> -f query='
 
 ## Answering the round
 
-The thread ids come from the review thread's `id` above.
+In T3, `pull_request_respond` (step 4 of [SKILL.md](SKILL.md)). Outside T3, the thread ids come
+from the review thread's `id` above.
 
 ```bash
 gh api graphql -f query='mutation($id:ID!,$body:String!){
