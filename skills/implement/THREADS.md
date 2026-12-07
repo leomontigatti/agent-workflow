@@ -14,10 +14,11 @@ while it is clean and on that branch.
 - **Check the install first.** `ls ~/.agents/skills` lists the shared skills and
   `~/.agents/workflow` resolves. When either is missing, `install.sh` has not run on this laptop:
   stop and say so. T3 runs setup from its own copy of `t3.json`'s scripts, never from the file:
-  when `t3_project_read` on this project lacks `t3.json`'s `runOnWorktreeCreate` script with
-  the same command, write `t3.json`'s scripts into it with `t3_project_update` (`scripts`; the
-  project's other settings stay), run the script in this worktree with `T3CODE_PROJECT_ROOT` set
-  to the main checkout, and say so in the final report.
+  when `t3_project_read` on this project lacks the `runOnWorktreeCreate` script of `git show
+  origin/<default branch>:t3.json` with the same command, write that file's scripts into it with
+  `t3_project_update` (`scripts`; the project's other settings stay), then, once the checkout is
+  current, run the script in this worktree with `T3CODE_PROJECT_ROOT` set to the main checkout,
+  and say so in the final report.
 - **Make the checkout current before reading a project file.** At the thread's start, a
   read-only thread's included, run `git fetch origin && git log --oneline HEAD..origin/<default
   branch>`: the worktree is current when it prints nothing. When it prints commits, merge
