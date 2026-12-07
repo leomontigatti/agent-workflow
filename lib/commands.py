@@ -4,8 +4,7 @@ commands(text) yields each simple command as its list of words, with env assignm
 wrappers (`sudo`, `env`, `then`, ...) dropped from its front. Words are split as the shell
 splits them: quotes, backslash escapes and line continuations, `#` comments to the end of the
 line, heredoc bodies skipped as data, and `;`, `&&`, `||`, `|`, `&`, `(`, `)` and newlines
-between commands. Text it cannot split (an open quote) is split line by line instead, and a line
-it still cannot split yields nothing, so a hook lets it by.
+between commands. An open quote ends at the end of its line, so the lines after it are still read.
 """
 
 import re
@@ -46,8 +45,16 @@ def _arithmetic_end(text, i):
     return None
 
 
-def _tokens(text):
-    """Words and operators, or None when a quote is left open."""
+def _tokens(text, lenient=False):
+    """Words and operators, or None when a quote is left open. Lenient, an open quote ends at
+    the end of its line instead."""
+
+    def close(j):
+        if j >= 0 or not lenient:
+            return j
+        k = text.find("\n", i)
+        return n if k < 0 else k
+
     out, word, started, heredocs, i, n = [], [], False, [], 0, len(text)
     skip = False  # the next word is a here-string's data
 
@@ -69,16 +76,31 @@ def _tokens(text):
                 word.append(text[i + 1])
             started, i = True, i + 2
             continue
+        if text.startswith("$'", i):
+            i += 2
+            while i < n and text[i] != "'":
+                if text[i] == "\\" and i + 1 < n:
+                    word.append(text[i + 1])
+                    i += 2
+                    continue
+                word.append(text[i])
+                i += 1
+            if i >= n:
+                if not lenient:
+                    return None
+            started, i = True, i + 1
+            continue
         if c == "'":
-            j = text.find("'", i + 1)
+            j = close(text.find("'", i + 1))
             if j < 0:
                 return None
             word.append(text[i + 1:j])
-            started, i = True, j + 1
+            started, i = True, j + (text[j:j + 1] == "'")
             continue
         if c == '"':
             i += 1
-            while i < n and text[i] != '"':
+            stop = '"' if not lenient or re.search(r'(?<!\\)"', text[i:]) else '"\n'
+            while i < n and text[i] not in stop:
                 if text[i] == "\\" and i + 1 < n and text[i + 1] in '"\\$`\n':
                     if text[i + 1] != "\n":
                         word.append(text[i + 1])
@@ -86,9 +108,9 @@ def _tokens(text):
                     continue
                 word.append(text[i])
                 i += 1
-            if i >= n:
+            if i >= n and not lenient:
                 return None
-            started, i = True, i + 1
+            started, i = True, i + (text[i:i + 1] == '"')
             continue
         if c == "#" and not started:
             while i < n and text[i] != "\n":
@@ -161,8 +183,8 @@ def _tokens(text):
 def commands(text):
     words = _tokens(text)
     if words is None:
-        # Unsplittable as a whole: split each line on its own, so one odd line hides no other.
-        words = [w for line in text.split("\n") for w in (_tokens(line) or []) + ["\n"]]
+        # An open quote ends at its line's end, so one odd line hides no other.
+        words = _tokens(text, lenient=True) or []
     current = []
     for word in words + [";"]:
         if word in OPERATORS:
