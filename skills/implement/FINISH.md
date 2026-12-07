@@ -35,8 +35,8 @@ pushes the branch, opens the PR and links it to the thread in one call; outside 
 and run `python3 -I <this-skill-dir>/scripts/review.py check --body <file> --title <title>`: open the PR only
 once it prints `review record: ok`, so the record's check never goes red on a PR already called
 ready (a hook runs the same check on `gh pr create` and `pull_request_create`). A `fix:` PR that changes no test carries a line of its own, `No regression test: <reason>`,
-the reason naming what the fix touched and how it was checked (`copy only; read on the rendered page`),
-or the check fails. An issue is the unit of work here, so a run that starts from one ends in the PR
+or the check fails. The check reads only that a reason is there; write one that names what the fix
+touched and how it was checked (`copy only; read on the rendered page`). An issue is the unit of work here, so a run that starts from one ends in the PR
 that closes it unless the user says otherwise.
 Done when the PR is open: `pull_request_create` returns its URL, or `gh pr view` shows it.
 
