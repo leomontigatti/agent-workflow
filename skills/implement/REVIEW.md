@@ -6,7 +6,7 @@ Step 5 of the `implement` skill ([SKILL.md](SKILL.md)). Steps 6 and 7 follow in
 ## 5. Review
 
 Spawn every reviewer the way "Spawning a reviewer" in the `code-review` skill says. When the
-ticket has an **Out of scope**, paste it into every reviewer's prompt, whatever the tier: a hunk that
+ticket or its parent spec (step 1) has an **Out of scope**, paste each into every reviewer's prompt, whatever the tier: a hunk that
 touches an item it lists is a finding.
 
 Tier the review by risk: run `python3 -I <this-skill-dir>/scripts/review.py tier` (pass the base
