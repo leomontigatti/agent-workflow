@@ -35,7 +35,10 @@ text.
    each open their own tab (`reuseExistingTab: false`) and finish driving before they report: a
    subagent resumed later by its own background task has lost the preview tools. When the result
    carries `notVisibleReason`, no client shows the tab: tell the user to open it in this thread's
-   browser panel, and never open it again, since a second open does not show it either.
+   browser panel, and never open it again, since a second open does not show it either. When it
+   carries `profileWarning`, the tab runs in T3's headless browser, without the user's sign-ins:
+   for a page behind a sign-in, ask the user to open the T3 Code window, then open the page again
+   in a new tab (`reuseExistingTab: false`).
 2. **Size** the viewport the screen is designed for with `preview_resize`, once: it is meant to hold
    across navigations and sign-ins. Read the width the page laid out at with `preview_evaluate`
    (`innerWidth`), before each capture too: the response's `viewport` can say 1280x800 whatever
