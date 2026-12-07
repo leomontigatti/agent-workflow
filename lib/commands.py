@@ -14,16 +14,21 @@ PREFIXES = {"sudo", "then", "do", "else", "elif", "if", "while", "until", "!", "
             "command", "exec", "nohup", "env"}
 ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 BLANK = " \t\r"
+# What follows `<<` in a heredoc: a delimiter word, never a number (`$((1 << 2))` is a shift).
+HEREDOC = re.compile(r"-?[ \t]*[A-Za-z_'\"\\]")
 
 
 def _tokens(text):
     """Words and operators, or None when a quote is left open."""
     out, word, started, heredocs, i, n = [], [], False, [], 0, len(text)
+    skip = False  # the next word is a here-string's data
 
     def end_word():
-        nonlocal word, started
+        nonlocal word, started, skip
         if started:
-            out.append("".join(word))
+            if not skip:
+                out.append("".join(word))
+            skip = False
         word, started = [], False
 
     while i < n:
@@ -65,22 +70,14 @@ def _tokens(text):
             end_word()
             i += 1
             continue
-        if text.startswith("$((", i):
-            depth, j = 2, i + 3
-            while j < n and depth:
-                depth += {"(": 1, ")": -1}.get(text[j], 0)
-                j += 1
-            if depth:
-                return None
-            word.append(text[i:j])
-            started, i = True, j
-            continue
         if text.startswith("<<<", i):
             end_word()
-            out.append("<<<")
             i += 3
+            while i < n and text[i] in BLANK:
+                i += 1
+            skip = True
             continue
-        if text.startswith("<<", i):
+        if text.startswith("<<", i) and HEREDOC.match(text, i + 2):
             end_word()
             i += 2
             strip = i < n and text[i] == "-"
@@ -106,6 +103,7 @@ def _tokens(text):
         op = next((o for o in OPERATORS if text.startswith(o, i)), None)
         if op:
             end_word()
+            skip = False
             out.append(op)
             i += len(op)
             if op == "\n":

@@ -69,6 +69,7 @@ def check(args):
         return None
     sub = args[0]
     opts, positional = parse(args[1:])
+    env = None
     if sub == "ready":
         # Another repo's PR is not this checkout's to check; CI's review-record check covers it.
         repo = opts.get("--repo")
@@ -76,8 +77,10 @@ def check(args):
             return None
         # A number, URL or branch: gh resolves it to the PR's number.
         view = ["gh", "pr", "view", *positional[:1], "--json", "number", "-q", ".number"]
+        # The repo gh pr ready targets, for both lookups: --repo, else GH_REPO, else the checkout's.
+        env = {**os.environ, "GH_REPO": repo} if repo else None
         try:
-            resolved = subprocess.run(view, cwd=cwd, capture_output=True, text=True)
+            resolved = subprocess.run(view, cwd=cwd, capture_output=True, text=True, env=env)
         except FileNotFoundError:
             return None
         number = resolved.stdout.strip()
@@ -103,7 +106,7 @@ def check(args):
             run += ["--title", title]
         if base:
             run += ["--base", f"origin/{base}"]
-    result = subprocess.run(run, cwd=cwd, capture_output=True, text=True)
+    result = subprocess.run(run, cwd=cwd, capture_output=True, text=True, env=env)
     return None if result.returncode == 0 else (result.stderr or result.stdout).strip()
 
 
