@@ -139,6 +139,8 @@ check blocked $'cat <<EOF >notes\ndata\nEOF\ngit push --no-verify'
 check blocked $'cat <<< note\ngit commit --no-verify'
 check blocked $'echo $((1 << 2))\ngit push --no-verify'
 check blocked $'echo $(( ((1 << 2)) + (1 << 3) ))\ngit push --no-verify'
+check blocked $'echo $((1 << shift))\ngit push --no-verify'
+check allowed $'cat <<.END\ngit push --no-verify\n.END'
 check blocked $'echo $(( $(printf \'%s\' 1; : \'(\') + 2 ))\ngit push --no-verify'
 check allowed $'cat <<END\\ MARK\nEND\ngit commit --no-verify\nEND MARK'
 check blocked $'cat <<"END MARK"\nx\nEND MARK\ngit commit --no-verify'
@@ -158,6 +160,7 @@ check allowed $'cat <<\'EOF\'\ngh pr create --fill\nEOF'
 check allowed "gh pr create --draft --title 'docs: x' --body-file body.md"
 check allowed "gh pr create --draft=true --title 'docs: x'"
 check allowed "gh pr create --draft<<<note --title 'docs: x'"
+check allowed "gh pr create <<< \$((1+2)) --draft --title 'docs: x'"
 check blocked "gh pr create --draft=false <<<--draft --title 'docs: x' --body-file body.md"
 check blocked "gh pr create --draft=false --title 'docs: x' --body-file body.md"
 

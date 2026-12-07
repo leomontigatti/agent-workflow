@@ -14,8 +14,27 @@ PREFIXES = {"sudo", "then", "do", "else", "elif", "if", "while", "until", "!", "
             "command", "exec", "nohup", "env"}
 ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 BLANK = " \t\r"
-# What follows `<<` in a heredoc: a delimiter word, never a number (`$((1 << 2))` is a shift).
-HEREDOC = re.compile(r"-?[ \t]*[A-Za-z_'\"\\]")
+
+
+def _arithmetic_end(text, i):
+    """The index just past the `))` closing a `$((` whose body starts at i, or None."""
+    depth, n = 2, len(text)
+    while i < n:
+        c = text[i]
+        if c in "'\"":
+            j = text.find(c, i + 1)
+            if j < 0:
+                return None
+            i = j + 1
+            continue
+        if c == "\\":
+            i += 2
+            continue
+        depth += {"(": 1, ")": -1}.get(c, 0)
+        i += 1
+        if depth == 0:
+            return i
+    return None
 
 
 def _tokens(text):
@@ -77,7 +96,14 @@ def _tokens(text):
                 i += 1
             skip = True
             continue
-        if text.startswith("<<", i) and HEREDOC.match(text, i + 2):
+        if text.startswith("$((", i):
+            j = _arithmetic_end(text, i + 3)
+            if j is None:
+                return None
+            word.append(text[i:j])
+            started, i = True, j
+            continue
+        if text.startswith("<<", i):
             end_word()
             i += 2
             strip = i < n and text[i] == "-"
