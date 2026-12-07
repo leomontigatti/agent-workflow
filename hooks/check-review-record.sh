@@ -105,14 +105,21 @@ def follows_workflow(where):
 
 def check_ready(target, repo):
     """Check the record of the PR that target (a number, URL or branch; None: the branch's) names."""
+    # gh takes a PR URL's repo over --repo.
+    url = re.match(r"https?://[^/]+/([^/]+/[^/]+)/pull/\d+", target or "")
+    if url:
+        repo = url.group(1)
     if another_repo(repo):
         return None
     # gh resolves the target to the PR's number.
     view = ["gh", "pr", "view", *([target] if target else []), "--json", "number", "-q", ".number"]
     # The repo the call targets, for both lookups: its own, else GH_REPO, else the checkout's. One
     # the hook cannot read is in doubt, so the PR is looked up in the checkout's repo.
-    readable = repo and "$" not in repo and "`" not in repo
-    env = {**os.environ, "GH_REPO": repo} if readable else None
+    env = None
+    if repo and ("$" in repo or "`" in repo):
+        env = {k: v for k, v in os.environ.items() if k != "GH_REPO"}
+    elif repo:
+        env = {**os.environ, "GH_REPO": repo}
     try:
         resolved = subprocess.run(view, cwd=cwd, capture_output=True, text=True, env=env)
     except FileNotFoundError:

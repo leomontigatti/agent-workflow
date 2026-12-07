@@ -219,9 +219,15 @@ printf '#!/usr/bin/env bash\necho "$GH_REPO $*" >>"%s/gh.log"\ncase "$*" in *".n
 : >"$tmp/gh.log"
 GH_REPO=other/project PATH="$tmp/gh:$PATH" check blocked "gh pr ready 42 --repo Owner/Project"
 if grep -v "^Owner/Project " "$tmp/gh.log" | grep -q .; then echo "FAIL a lookup left the --repo PR:"; cat "$tmp/gh.log"; fail=1; else echo "ok   both lookups target the --repo PR"; fi
+# gh takes a PR URL's repo over --repo.
+GH_REPO= PATH="$tmp/gh:$PATH" check blocked "gh pr ready -Rother/project https://github.com/owner/project/pull/42"
+GH_REPO= PATH="$tmp/gh:$PATH" check blocked "gh pr ready --repo other/project https://github.com/owner/project/pull/42"
 : >"$tmp/gh.log"
-GH_REPO= PATH="$tmp/gh:$PATH" check blocked "gh pr ready 42 -dRowner/project"
-if grep -q '^\$ ' "$tmp/gh.log"; then echo "FAIL an unreadable repo went to gh:"; cat "$tmp/gh.log"; fail=1; else echo "ok   an unreadable repo stays out of GH_REPO"; fi
+GH_REPO= PATH="$tmp/gh:$PATH" check allowed "gh pr ready https://github.com/other/project/pull/42"
+if [ -s "$tmp/gh.log" ]; then echo "FAIL a ready of another repo's PR URL looked it up"; fail=1; else echo "ok   a ready of another repo's PR URL is left to CI"; fi
+: >"$tmp/gh.log"
+GH_REPO=other/project PATH="$tmp/gh:$PATH" check blocked "gh pr ready 42 -dRowner/project"
+if grep -v '^ ' "$tmp/gh.log" | grep -q .; then echo "FAIL an unreadable repo was not looked up in the checkout's:"; cat "$tmp/gh.log"; fail=1; else echo "ok   an unreadable repo is looked up in the checkout's"; fi
 # A PR opened in another repo is checked by that repo's CI, not against this checkout.
 check allowed "gh pr create --repo other/project --title 'docs: x' --body-file body.md"
 check allowed "gh pr create -R github.com/other/project --title 'docs: x' --body 'no record'"
