@@ -6,7 +6,7 @@ names its model, and nothing else names one.
 ## The rule
 
 **A different family from the author, whenever both are reachable.** The author is the family of
-the session that wrote the code or the text being judged: Claude when the thread runs on a Claude model, Codex when it runs on a GPT model. A role that judges, reviews or hunts runs on the other family, so it
+the session that wrote the code or the text being judged: Claude when the thread runs on Claude Code, Codex when it runs on Codex. A role that judges, reviews or hunts runs on the other family, so it
 does not share the author's blind spots. A role that produces alternatives runs on both, so the
 panel is diverse. Only a role that does the author's own work (implementing, mapping the codebase
 for it) stays on the author's family. When only one family is reachable, the role runs on its
@@ -29,7 +29,7 @@ A task can run on a different model than its row names when that model fits it b
 judgment too hard for the light model, say). The family rule still holds, and the report names
 the model and why, as it does for a fallback.
 
-A provider can run another model than the one asked for. When the platform reports the model
+A provider can run another model than the one asked for. When the harness reports the model
 that ran, the report names it, and its tier and family are the review's; otherwise the requested
 model stands.
 
@@ -44,7 +44,7 @@ model stands.
 | Research              | primary sources outside the repo ([`research.md`](research.md)) | Terra                                              | low     | Sonnet                                       |
 | Miners                | slices of transcripts or diffs (`retro`, `upstream-review`) | Terra                                  | low     | Sonnet                                       |
 | Implementer           | one ticket (`implement-spec`)                             | the author's family: Opus or Sol                          | medium  | none                     |
-| Codebase mapping      | a narrow read of 4+ files for the session                 | a subagent on the thread's own model                      | low     | inline                       |
+| Codebase mapping      | a narrow read of 4+ files for the session                 | the harness's own explorer (Claude's `Explore`, Codex's default agent) | default | inline              |
 
 Sol, Terra and Luna are the Codex family; Opus and Sonnet the Claude family. Fable is a Claude model no role runs on: its id is there for the reviewer-recall eval. Their ids are in
 the `model-ids` block under [Reaching each model](#reaching-each-model).
@@ -81,11 +81,10 @@ of 15. A diff outside the full tier keeps one reviewer, to spare the quota.
 Every role starts fresh, from its brief alone, never as a fork of this session: a fork inherits the
 author's reasoning, the blind spot a judging role exists to escape.
 
-A session runs as a Capy thread, and the author's family is the family of the thread's model. Each
-role is a **subagent** of that thread, started with the row's model and effort in its `model`
-field: `{model_id, reasoning_mode}`, where `reasoning_mode` is the table's effort and `model_id` is
-the model's line below: the provider, a slash, then the model. This block is the one place a
-role's id is written; `review.py tier` reads it, one `<Name>: <id>` per line.
+Sessions run in T3 Code threads, on Claude Code or Codex, and the author's family is the family of
+the thread's harness. Each model's id is its line below: the provider, a slash, then the model.
+This block is the one place a role's id is written; `review.py tier` reads it, one
+`<Name>: <id>` per line, and the wrappers under `agents/codex/` are checked against it.
 
 ```model-ids
 Sol: openai/gpt-6.2-sol
@@ -96,38 +95,37 @@ Sonnet: anthropic/claude-sonnet-5-5
 Fable: anthropic/claude-fable-5-2
 ```
 
-A role starts inside the platform's program tool with `tools.subagent.create({ tasks: [{ title,
-prompt }], start: { machine: "shared", model: { model_id, reasoning_mode } } })`, and
-`machine: "fresh"` for a role that writes. One call takes one model and one placement for all its
-`tasks`: a round on two models is two calls in the same program. Create and start in that one
-call; a draft started later takes `tools.subagent.start({ indices: [n], machine, model })`.
-
-- **A subagent shares the thread's machine and checkout, or gets a machine of its own** with a
-  clean checkout. A judging role shares: it reads there, uncommitted work included, and writes
-  nothing. A role that writes gets its own machine, so two writers never share a checkout.
-- **Each family runs on the user's connected subscription** for it. A start that is refused (a
-  model id, an effort, an exhausted subscription) is reported with its exact error, then the role
-  runs on the fallback column and the report says so. When an id is refused, list the platform's
-  models and fix the table.
+- **Claude Code in a T3 thread**: the main session calls `delegate_task` once per Codex role,
+  with `target: {providerInstanceId: "codex", model, options: {reasoningEffort}}`, `model` being
+  the id after the slash. A Claude role is the Agent tool: `reviewer-opus` for a review, the
+  general agent with the model set for the rest.
+- **Codex**: a Claude role goes through T3's `delegate_task` with
+  `target: {providerInstanceId: "claudeAgent", model, options: {effort}}`; a Codex role is a
+  native agent (`reviewer`, `reviewer-terra`, `research`).
+- **A judging role shares the thread's worktree** and writes nothing. **The Implementer**, and
+  any role that writes, is a `delegate_task` child with `isolation: "worktree"`, for the checkout
+  T3 prepares, so two writers never share a checkout.
+- **Outside T3** (no `delegate_task`): the fallback column.
+- **Work in another project** on this laptop is a `t3_thread_launch` in that project;
+  `delegate_task` runs a child only in this thread's project.
+- **A refused start** (a model id, an effort, an exhausted subscription) is reported with its
+  exact error, then the role runs on the fallback column and the report says so. When a call
+  refuses a model id, `orchestrator_capabilities` lists the live ones: fix this block and the
+  wrappers together.
 - **Size a fan-out before starting it.** Count the children and their rounds first. More than 8
   on one family run in batches of 8, each batch read before the next starts, so a subscription
   limit stops a batch and not the whole run.
-- **The Implementer** is a subagent on its own machine; it pushes its branch, since the
-  orchestrator's machine cannot see its files.
-- **Work in another project** is a thread started in that project, on the row's model. It boots
-  on that project's Setup and its result comes back as a message that wakes this thread. A
-  thread started in this same project reports only when its prompt tells it to message this
-  one.
-- **Nothing shows how much of a subscription is left.** A limit shows as a failed model call:
-  stop the fan-out there, report what ran and what did not, and leave the rest for the user's
-  word.
 
-A role run above its row (the ladder, the hardest work) is the same start with the higher model or
-effort in `model`.
+The table's effort goes in `target.options` under the provider's own name: `reasoningEffort` for
+Codex, `effort` for Claude. A wrapper pins its row's model and effort. A role run above them (the
+ladder, the hardest work) is a `delegate_task` with the model and effort in `target`, on the
+role's own provider, and its task opens with the brief line below. In Claude Code the Agent tool's
+`model` and `effort` do the same. Outside T3, a harness with no such override ends the ladder at
+rung 1.
 
 ## The briefs
 
 Each role's instructions are one file here, read by every way the role runs:
 [`reviewer.md`](reviewer.md), [`research.md`](research.md), [`implementer.md`](implementer.md).
-A subagent's task opens by telling it to read the brief at its installed path,
+A role's task opens by telling it to read the brief at its installed path,
 `~/.agents/workflow/agents/<brief>.md`, before anything else.

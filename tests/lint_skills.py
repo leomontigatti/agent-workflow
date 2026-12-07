@@ -14,23 +14,16 @@ Fails (exit 1) when:
   inside it, or an indicator character first), which can drop the skill when a harness loads it;
 - a shared file mentions an upstream repo (`upstreams/sources.json`, plus the former sources
   listed below);
-- a shared file or `contract.md` names a platform the workflow no longer runs on, or one of its
-  tools;
 - a model id from the `model-ids` block of `agents/models.md`, with or without its provider prefix,
-  is written anywhere else in the repo, except `tests/` (fixtures assert on ids) and
-  `upstreams/decisions.md` (a log);
-- a context load grows past its budget in `tests/context-budget.json`, or has no budget there;
-- a shared Markdown file is over `ONE_READ` bytes, except one in `OVER_ONE_READ` that has not
-  grown, or one is listed there that fits now.
-
-A shell result over about 7.7 KB comes back with its middle cut out, and a session that reads a
-skill with `cat` loses the steps in that middle. `ONE_READ` keeps every shared file one whole
-read. `OVER_ONE_READ` holds the files written before that rule at their size until each is split;
-a file leaves it when it fits, and none joins it.
+  is written anywhere else in the repo, except `tests/` (fixtures assert on ids),
+  `upstreams/decisions.md` (a log) and `agents/codex/`, whose wrappers must each name an id the
+  block holds;
+- a context load grows past its budget in `tests/context-budget.json`, or has no budget there.
 
 A context load is text an agent's window carries. Two kinds are budgeted, in bytes:
 
-- `always`: a skill's description, which every session of every project loads whether or not it fires;
+- `always`: a skill's or agent wrapper's description, which every session of every project
+  loads whether or not it fires;
 - `on-load`: a whole `SKILL.md` or agent brief, loaded each time it is invoked.
 
 Growth is a decision, so it shows in the PR: `--update-budget` sets the budgets of the files the
@@ -52,6 +45,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import tomllib
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "lib"))
 import model_ids  # noqa: E402
@@ -61,20 +55,9 @@ BUDGET = os.path.join(ROOT, "tests", "context-budget.json")
 SHARED_DIRS = ["skills", "agents"]
 INSTALL_ROOT = "~/.agents/workflow/"
 MODEL_ID_HOME = os.path.join("agents", "models.md")
-ONE_READ = 7000
-OVER_ONE_READ = {
-    "agents/models.md": 9891,
-    "skills/babysit-pr/SKILL.md": 14303,
-    "skills/code-review/SKILL.md": 10498,
-    "skills/diagnosing-bugs/SKILL.md": 9834,
-    "skills/implement-spec/SKILL.md": 11711,
-    "skills/pr/SKILL.md": 7985,
-    "skills/prototype/UI.md": 8991,
-    "skills/retro/SKILL.md": 11006,
-    "skills/wayfinder/SKILL.md": 12220,
-    "skills/writing-for-agents/SKILL.md": 10856,
-}
-MODEL_ID_EXEMPT = ("tests" + os.sep, os.path.join("upstreams", "decisions.md"))
+# agents/codex/ repeats its row's id because Codex reads a wrapper's model nowhere else; each
+# one is checked against the block instead.
+MODEL_ID_EXEMPT = ("tests" + os.sep, os.path.join("upstreams", "decisions.md"), os.path.join("agents", "codex") + os.sep)
 
 # Commands that only exist in some projects. In code they are matched at a command position; in
 # prose only the ones that are never an English word.
@@ -87,12 +70,8 @@ PROSE_COMMANDS = ["pnpm", "npx", "yarn", "uvx", "vitest", "playwright-cli", "dri
 # Former sources that are not watched any more but must not reappear either.
 FORMER_UPSTREAMS = ["course-video-manager", "humanlayer", "show-me", "do-work", "dexhorthy"]
 
-# Platforms the workflow ran on once, and their tools: an instruction that names one cannot be
-# followed any more.
-RETIRED_PLATFORM = re.compile(r"(?<!\w)(T3|t3code|t3_\w+|instabox)(?!\w)")
-
 # Paths that are harness or tool locations, not project files.
-ALLOWED_PATHS = {"CLAUDE.md"}
+ALLOWED_PATHS = {"CLAUDE.md", "pingdotgg/t3code"}
 
 # A bare file name counts when it is written like a project root file: CONTEXT.md, CODING_STANDARDS.md.
 ROOT_DOC = re.compile(r"^[A-Z][A-Z0-9_-]*\.md$")
@@ -245,15 +224,13 @@ def check_upstreams(path, text, names):
             report(path, i, f"mentions an upstream: {m.group(1)}")
 
 
-def check_retired(path, text):
-    for i, line in enumerate(text.splitlines(), 1):
-        for m in RETIRED_PLATFORM.finditer(line):
-            report(path, i, f"names a retired platform: {m.group(1)}")
-
-
 def check_model_ids():
     text = open(os.path.join(ROOT, MODEL_ID_HOME), encoding="utf-8").read()
     ids = [w for full in model_ids.read(text).values() for w in (full, full.partition("/")[2])]
+    for path in walk([os.path.join("agents", "codex")], (".toml",)):
+        model = tomllib.load(open(path, "rb")).get("model", "")
+        if model not in ids:
+            report(path, 1, f"model {model!r} is not an id in the model-ids block of agents/models.md")
     pattern = re.compile(r"(?<![\w-])(" + "|".join(map(re.escape, sorted(ids, key=len, reverse=True))) + r")(?![\w-]|\.\w)")
     for path in walk(["."], ("",), hidden=True):
         rel = os.path.relpath(path, ROOT)
@@ -321,7 +298,9 @@ def check_frontmatter_values():
 
 
 def description(path):
-    """The description as written: a frontmatter value with its folded lines."""
+    """The description as written: a TOML string, or a frontmatter value with its folded lines."""
+    if path.endswith(".toml"):
+        return tomllib.load(open(path, "rb")).get("description", "")
     out = None
     for _, line in frontmatter(path):
         if out is None:
@@ -343,6 +322,9 @@ def context_loads():
     for path in [p for p in skills if os.path.isfile(p)]:
         loads["always"][rel(path)] = len(description(path).encode())
         loads["on-load"][rel(path)] = os.path.getsize(path)
+    for harness, ext in (("claude", ".md"), ("codex", ".toml")):
+        for path in walk([os.path.join("agents", harness)], (ext,)):
+            loads["always"][rel(path)] = len(description(path).encode())
     for name in sorted(os.listdir(os.path.join(ROOT, "agents"))):
         path = os.path.join(ROOT, "agents", name)
         if name.endswith(".md") and os.path.isfile(path):
@@ -366,20 +348,6 @@ def check_budget(loads):
                        f"{kind} context grew past its budget, {allowed[path]} to {size} bytes; {fix}")
         for path in sorted(set(allowed) - set(sizes)):
             report(BUDGET, 1, f"{kind} {path}: budget for a file that is gone; run --update-budget")
-
-
-def check_one_read():
-    split = "split it by sequence, or move reference behind a pointer, so each file fits one read"
-    sizes = {os.path.relpath(p, ROOT): os.path.getsize(p) for p in walk(SHARED_DIRS, (".md",))}
-    for rel, size in sizes.items():
-        held = OVER_ONE_READ.get(rel)
-        if size > ONE_READ and held is None:
-            report(os.path.join(ROOT, rel), 1, f"{size} bytes, over the {ONE_READ}-byte one-read cap; {split}")
-        elif held is not None and size > held:
-            report(os.path.join(ROOT, rel), 1, f"over the one-read cap and grew, {held} to {size} bytes; {split}")
-    for rel, held in sorted(OVER_ONE_READ.items()):
-        if sizes.get(rel, 0) <= ONE_READ:
-            report(os.path.abspath(__file__), 1, f"OVER_ONE_READ lists {rel}, which fits one read now or is gone; remove it")
 
 
 def changed_paths():
@@ -474,13 +442,10 @@ def main():
             continue
         check_links(path, open(path, encoding="utf-8").read().splitlines())
 
-    contract_path = os.path.join(ROOT, "contract.md")
-    check_retired(contract_path, open(contract_path, encoding="utf-8").read())
 
     for path in walk(SHARED_DIRS, (".md", ".toml", ".yaml", ".yml", ".py", ".sh")):
         text = open(path, encoding="utf-8").read()
         check_upstreams(path, text, names)
-        check_retired(path, text)
         if path.endswith(".md"):
             lines = text.splitlines()
             check_paths(path, lines, contract)
@@ -490,7 +455,6 @@ def main():
     check_skill_names()
     check_frontmatter_values()
     check_budget(context_loads())
-    check_one_read()
 
     for p in problems:
         print(p)

@@ -8,7 +8,7 @@ Usage, from a project checkout:
                                             brief from agents/models.md, per author family
   python3 -I review.py start <claude|codex> [base]
                                             the calls that start that tier's reviewers when
-                                            that family wrote the change, one per model, and
+                                            that family wrote the change, one per reviewer, and
                                             the `## Review` record to fill in; pass the base
                                             given to `tier`
   python3 -I review.py check --pr <n>       check PR <n>'s `## Review` record
@@ -316,23 +316,30 @@ def print_tier(base, rules):
     print("Reviewers: " + ", ".join(label(r) for r in needs))
 
 
+def start_call(author, axis, model_id, effort, brief, name):
+    """The one call that starts a reviewer from a session of the author's family, in T3."""
+    family = FAMILY[name.lower()]
+    model = model_id.partition("/")[2]
+    part = f", the {axis.capitalize()} sub-agent" if axis in ("standards", "spec") else ""
+    prompt = json.dumps(f"Before anything else, read `{INSTALLED}/agents/reviewer.md` and follow it. "
+                        f"Your brief is `{INSTALLED}/{brief}`{part}. <the change, its diff command, the spec>")
+    title = json.dumps(f"Review round 1: {axis} ({name})")
+    if family == author == "claude":
+        return f'Agent({{ description: {title}, model: "{model}", effort: "{effort}", prompt: {prompt} }})'
+    if family == author == "codex":
+        return f'Codex agent {{ title: {title}, model: "{model}", model_reasoning_effort: "{effort}", message: {prompt} }}'
+    provider, key = ("codex", "reasoningEffort") if family == "codex" else ("claudeAgent", "effort")
+    return (f'delegate_task({{ title: {title}, task: {prompt}, mode: "async", target: {{ providerInstanceId: '
+            f'"{provider}", model: "{model}", options: {{ {key}: "{effort}" }} }} }})')
+
+
 def print_start(author, base, rules):
-    """The program that starts the round's reviewers, one create call per model, and the record they fill."""
+    """The calls that start the round's reviewers, one per reviewer, and the record they fill."""
     tier, _, needs, n, models = plan(base, rules)
     names = {model_id: name.capitalize() for name, model_id in models["ids"].items()}
-    calls = {}
+    print("Start every reviewer in one message, each prompt filled in:")
     for axis, model_id, effort, brief in reviewers(needs, author, models):
-        part = f", the {axis.capitalize()} sub-agent" if axis in ("standards", "spec") else ""
-        prompt = (f"Before anything else, read `{INSTALLED}/agents/reviewer.md` and follow it. "
-                  f"Your brief is `{INSTALLED}/{brief}`{part}. <the change, its diff command, the spec>")
-        calls.setdefault((model_id, effort), []).append(
-            f"{{ title: {json.dumps(f'Review round 1: {axis} ({names[model_id]})')}, prompt: {json.dumps(prompt)} }}")
-    print("Run this in one program, one call per model, with each prompt filled in:")
-    print("await Promise.all([")
-    for (model_id, effort), tasks in calls.items():
-        print(f"  tools.subagent.create({{ tasks: [{', '.join(tasks)}], start: {{ machine: \"shared\", "
-              f"model: {{ model_id: {json.dumps(model_id)}, reasoning_mode: {json.dumps(effort)} }} }} }}),")
-    print("]);")
+        print("  " + start_call(author, axis, model_id, effort, brief, names[model_id]))
     print()
     print("The PR body's record (the pr skill § Review), with the reviewed commit and each outcome:")
     print("## Review")

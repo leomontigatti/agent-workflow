@@ -85,9 +85,9 @@ End with a one-line summary: total findings per axis, and the worst issue _withi
 
 ## Spawning a reviewer
 
-Each review role is a subagent on the model and effort
+Each review role starts on the model and effort
 `~/.agents/workflow/agents/models.md` gives it; that table is the only place a model
-is named, and its "Reaching each model" says how a subagent is started. Under `implement`
+is named, and its "Reaching each model" says how a role is started. Under `implement`
 step 5, `review.py tier` prints them for each reviewer, and `review.py start <claude|codex>` the
 calls that start them.
 
@@ -95,9 +95,9 @@ calls that start them.
   The task opens with "Before anything else, read `~/.agents/workflow/agents/reviewer.md` and
   follow it." and carries the brief. Start them from the main session: one hop, and each report
   lands with the session that judges it.
-- **Reviewers share this machine's checkout and write nothing in it**, so they can read a change
+- **Reviewers share this worktree and write nothing in it**, so they can read a change
   before it is committed. Give each the diff command, never a checkout to make.
-- **A later round is a new subagent** carrying the prior findings and your answers to them, never
+- **A later round is a new reviewer** carrying the prior findings and your answers to them, never
   a message to the earlier one: a reviewer that remembers its first read defends it.
 - **A reply saying it has no file or shell tools** is a failed start, not a review. Start it once
   more on the same model with `agents/reviewer.md` pasted inline in place of the line that points

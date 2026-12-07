@@ -21,9 +21,8 @@ only the checks whose subject the fix changed (for an eval, the prompt or the co
 ## 4. Verify what a user sees
 
 When the change alters anything a user sees or drives, prove it by `docs/agents/verification.md`:
-launch, drive the flows its § Feature map names for the area (with the browser CLI § Drive names,
-on any machine, a paired device included; when it names none, with the machine's browser as
-[PREVIEW.md](PREVIEW.md) says, which on a paired device means by the user's hands), and capture the
+launch, drive the flows its § Feature map names for the area (with the browser CLI § Drive names;
+when it names none, with T3's preview as [PREVIEW.md](PREVIEW.md) says), and capture the
 **after** on the same screen, data and account as the reference: the before, or the approved
 variant, captured from a `git worktree add --detach` of `origin/prototype/<n>` beside the clone,
 with its dependencies installed when its lockfile differs, and removed after. Clean up what you launched, then check that each
