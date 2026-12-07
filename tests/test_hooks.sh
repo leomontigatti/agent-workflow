@@ -169,6 +169,17 @@ check blocked $'echo $(( $(printf \'%s\' 1; : \'(\') + 2 ))\ngit push --no-verif
 check allowed $'cat <<END\\ MARK\nEND\ngit commit --no-verify\nEND MARK'
 check blocked $'cat <<"END MARK"\nx\nEND MARK\ngit commit --no-verify'
 
+# T3's PR tools: the same check, on the MCP tool's own arguments.
+# tcheck <blocked|allowed> <tool name> <tool_input JSON> [cwd]
+tcheck() {
+  local want="$1" name="$2" input="$3" cwd="${4:-$tmp/work}" code=0
+  jq -n --arg n "$name" --argjson i "$input" --arg d "$cwd" '{tool_name: $n, tool_input: $i, cwd: $d}' |
+    "$hook" >/dev/null 2>&1 || code=$?
+  local got="crashed"
+  [ "$code" -eq 0 ] && got=allowed
+  [ "$code" -eq 2 ] && got=blocked
+  if [ "$got" = "$want" ]; then echo "ok   $want: $name $input"; else echo "FAIL want $want, got $got (exit $code): $name $input"; fail=1; fi
+}
 # The review-record check, from a repo that follows the workflow and one that does not.
 mkdir -p "$tmp/work/docs/agents"
 printf '# Review\n' >"$tmp/work/docs/agents/review.md"
@@ -205,6 +216,12 @@ printf '#!/usr/bin/env bash\necho "$GH_REPO $*" >>"%s/gh.log"\ncase "$*" in *".n
 : >"$tmp/gh.log"
 GH_REPO=other/project PATH="$tmp/gh:$PATH" check blocked "gh pr ready 42 --repo Owner/Project"
 if grep -v "^Owner/Project " "$tmp/gh.log" | grep -q .; then echo "FAIL a lookup left the --repo PR:"; cat "$tmp/gh.log"; fail=1; else echo "ok   both lookups target the --repo PR"; fi
+# A PR opened in another repo is checked by that repo's CI, not against this checkout.
+check allowed "gh pr create --repo other/project --title 'docs: x' --body-file body.md"
+check allowed "gh pr create -R github.com/other/project --title 'docs: x' --body 'no record'"
+check blocked "gh pr create --repo Owner/Project --title 'docs: x' --body-file body.md"
+tcheck allowed mcp__t3-code__pull_request_create '{"title": "docs: x", "body": "no record", "head": "feat/elsewhere", "repository": "other/project"}'
+tcheck blocked mcp__t3-code__pull_request_create '{"title": "docs: x", "body": "no record", "repository": "owner/project"}'
 git -C "$tmp/work" remote set-url origin "$origin_url"
 check allowed "gh pr view"
 sha="$(git -C "$tmp/work" rev-parse --short HEAD)"
@@ -215,17 +232,6 @@ check allowed "gh pr create --title=--pr --body-file body.md"
 check allowed "gh pr create --title=--base --body-file body.md"
 mkdir -p "$tmp/plain" && git -C "$tmp/plain" init -q
 
-# T3's PR tools: the same check, on the MCP tool's own arguments.
-# tcheck <blocked|allowed> <tool name> <tool_input JSON> [cwd]
-tcheck() {
-  local want="$1" name="$2" input="$3" cwd="${4:-$tmp/work}" code=0
-  jq -n --arg n "$name" --argjson i "$input" --arg d "$cwd" '{tool_name: $n, tool_input: $i, cwd: $d}' |
-    "$hook" >/dev/null 2>&1 || code=$?
-  local got="crashed"
-  [ "$code" -eq 0 ] && got=allowed
-  [ "$code" -eq 2 ] && got=blocked
-  if [ "$got" = "$want" ]; then echo "ok   $want: $name $input"; else echo "FAIL want $want, got $got (exit $code): $name $input"; fail=1; fi
-}
 record="$(cat "$tmp/work/body.md")"
 tcheck allowed mcp__t3-code__pull_request_create "$(jq -cn --arg b "$record" '{title: "docs: x", body: $b}')"
 tcheck blocked mcp__t3-code__pull_request_create '{"title": "docs: x", "body": "no record"}'

@@ -10,7 +10,8 @@
 # HEAD (or against the worktree of its `head` branch), and `pull_request_update` with `ready: true`
 # checks the PR. A missing or stale `## Review` record blocks the call with the
 # check's own message, so the record is fixed before the PR exists rather than after CI fails.
-# A draft opens unchecked: its record is checked when it turns ready. A body given inline is
+# A draft opens unchecked: its record is checked when it turns ready. A PR in another repo than
+# the checkout's (`--repo`, `repository`) is left to that repo's CI. A body given inline is
 # checked too; one `gh` would write itself (`--fill`, an editor) cannot be read, and is blocked.
 
 set -euo pipefail
@@ -48,6 +49,14 @@ def origin_repo():
     return found.group(1).lower() if found else None
 
 
+def another_repo(repo):
+    """Whether repo (owner/name, maybe after github.com/) is not the checkout's origin.
+
+    Another repo's PR is not this checkout's to check: its HEAD and worktrees are elsewhere, and
+    that repo's own CI checks the record."""
+    return bool(repo) and repo.lower().removeprefix("github.com/") != origin_repo()
+
+
 def parse(args):
     """The options (by long name) and the positional arguments, as gh reads them."""
     opts, positional, it = {}, [], iter(args)
@@ -73,8 +82,7 @@ def follows_workflow(where):
 
 def check_ready(target, repo):
     """Check the record of the PR that target (a number, URL or branch; None: the branch's) names."""
-    # Another repo's PR is not this checkout's to check; CI's review-record check covers it.
-    if repo and repo.lower().removeprefix("github.com/") != origin_repo():
+    if another_repo(repo):
         return None
     # gh resolves the target to the PR's number.
     view = ["gh", "pr", "view", *([target] if target else []), "--json", "number", "-q", ".number"]
@@ -118,7 +126,7 @@ def check(args):
         if opts.get("--undo"):
             return None
         return check_ready(positional[0] if positional else None, opts.get("--repo"))
-    if opts.get("--draft") is True:
+    if opts.get("--draft") is True or another_repo(opts.get("--repo")):
         return None
     body_file = opts.get("--body-file")
     body = opts.get("--body")
@@ -153,7 +161,7 @@ def check_tool(tool, args):
             return "update the title or body in one pull_request_update call and set ready in the next, so the record checked is the one the PR will have"
         number = args.get("number")
         return check_ready(str(number) if number else None, args.get("repository"))
-    if args.get("draft") is True:
+    if args.get("draft") is True or another_repo(args.get("repository")):
         return None
     where, head = cwd, args.get("head")
     if head:
