@@ -150,6 +150,9 @@ check blocked $'echo "open\ngit push --no-verify'
 check blocked $'echo "Status: $(jq .s s.json | tr -d \'"\')"\ngit push --no-verify'
 check allowed "printf '%s\\n' \$';' git push --no-verify"
 check allowed "echo ';' git push --no-verify"
+check blocked $'x="$(cat <<\'EOF\'\nnote (\nEOF\n)"\ngit commit --no-verify -m \'a )\''
+check allowed $'git commit -m "$(cat <<\'EOF\'\nfix: a (b, not git push --no-verify\nEOF\n)"'
+check blocked $'echo "$(echo x # (\n)" && git commit -n'
 check blocked $'echo $(( $(printf \'%s\' 1; : \'(\') + 2 ))\ngit push --no-verify'
 check allowed $'cat <<END\\ MARK\nEND\ngit commit --no-verify\nEND MARK'
 check blocked $'cat <<"END MARK"\nx\nEND MARK\ngit commit --no-verify'

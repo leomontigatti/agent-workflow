@@ -54,7 +54,13 @@ def _paren_end(text, i, depth):
     return None
 
 
-def _tokens(text, lenient=False):
+def _substitution_end(text, i):
+    """The index just past the `)` closing a `$(` whose body starts at i, or None: the body is
+    lexed as the shell lexes it, so its quotes, comments and heredocs hold no false `)`."""
+    return _tokens(text, start=i, nested=True)
+
+
+def _tokens(text, lenient=False, start=0, nested=False):
     """Words and operators, or None when a quote is left open. Lenient, an open quote ends at
     the end of its line instead."""
 
@@ -64,7 +70,8 @@ def _tokens(text, lenient=False):
         k = text.find("\n", i)
         return n if k < 0 else k
 
-    out, word, started, heredocs, i, n = [], [], False, [], 0, len(text)
+    out, word, started, heredocs, i, n = [], [], False, [], start, len(text)
+    depth = 0  # open parentheses, in a nested body
     skip = False  # the next word is a here-string's data
 
     def end_word():
@@ -111,7 +118,7 @@ def _tokens(text, lenient=False):
             stop = '"' if not lenient or re.search(r'(?<!\\)"', text[i:]) else '"\n'
             while i < n and text[i] not in stop:
                 if text.startswith("$(", i):
-                    j = _paren_end(text, i + 2, 1)
+                    j = _substitution_end(text, i + 2)
                     if j is not None:
                         word.append(text[i:j])
                         i = j
@@ -176,6 +183,10 @@ def _tokens(text, lenient=False):
             heredocs.append(("".join(delim), strip))
             continue
         op = next((o for o in OPERATORS if text.startswith(o, i)), None)
+        if op and nested and op in ("(", ")"):
+            if op == ")" and depth == 0:
+                return i + 1
+            depth += 1 if op == "(" else -1
         if op:
             end_word()
             skip = False
@@ -193,6 +204,8 @@ def _tokens(text, lenient=False):
             continue
         word.append(c)
         started, i = True, i + 1
+    if nested:
+        return None
     end_word()
     return out
 
