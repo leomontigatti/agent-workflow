@@ -131,9 +131,9 @@ def check(args):
 
 def worktree_of(branch):
     """The checkout that has branch checked out, or None."""
-    listed = subprocess.run(["git", "-C", cwd, "worktree", "list", "--porcelain", "-z"], capture_output=True, text=True)
+    listed = subprocess.run(["git", "-C", cwd, "worktree", "list", "--porcelain", "-z"], capture_output=True)
     path = None
-    for line in listed.stdout.split("\0"):
+    for line in map(os.fsdecode, listed.stdout.split(b"\0")):
         if line.startswith("worktree "):
             path = line[len("worktree "):]
         elif line == f"branch refs/heads/{branch}":
