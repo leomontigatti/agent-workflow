@@ -43,18 +43,26 @@ FALSE = {"0", "f", "F", "false", "FALSE", "False"}  # what gh reads as false in 
 
 
 def origin_repo():
-    """The checkout's origin as owner/name, or None."""
+    """The checkout's origin as (host, owner/name), or None."""
     url = subprocess.run(["git", "-C", cwd, "remote", "get-url", "origin"], capture_output=True, text=True).stdout
-    found = re.search(r"[:/]([^/:]+/[^/]+?)(?:\.git)?/?$", url.strip())
-    return found.group(1).lower() if found else None
+    found = re.search(r"^(?:[\w+.-]+://)?(?:[^@/]+@)?([^/:]+)(?::\d+)?[:/]([^/:]+/[^/]+?)(?:\.git)?/?$", url.strip())
+    return (found.group(1).lower(), found.group(2).lower()) if found else None
 
 
 def another_repo(repo):
-    """Whether repo (owner/name, maybe after github.com/) is not the checkout's origin.
+    """Whether repo, gh's [HOST/]OWNER/NAME, is not the checkout's origin.
 
     Another repo's PR is not this checkout's to check: its HEAD and worktrees are elsewhere, and
     that repo's own CI checks the record."""
-    return bool(repo) and repo.lower().removeprefix("github.com/") != origin_repo()
+    if not repo:
+        return False
+    origin = origin_repo()
+    if origin is None:
+        return True
+    # gh's [HOST/]OWNER/REPO, on github.com when it names no host.
+    parts = repo.lower().split("/")
+    host = parts.pop(0) if len(parts) > 2 else "github.com"
+    return (host, "/".join(parts)) != origin
 
 
 def parse(args):
@@ -64,6 +72,10 @@ def parse(args):
         if a == "--":
             positional += list(it)
             break
+        # A short option with its value attached, as gh reads `-Rowner/name` and `-R=owner/name`.
+        if not a.startswith("--") and len(a) > 2 and a[:2] in VALUED:
+            opts[VALUED[a[:2]]] = a[2:].removeprefix("=")
+            continue
         name, eq, value = a.partition("=") if a.startswith("--") else (a, "", "")
         name = VALUED.get(name, FLAGS.get(name, name))
         if name in VALUED.values() or name == "--recover":
