@@ -12,11 +12,11 @@ Usage, from a project checkout:
                                             the `## Review` record to fill in; pass the base
                                             given to `tier`
   python3 -I review.py check --pr <n>       check PR <n>'s `## Review` record
-  python3 -I review.py check --body <file> [--base <ref>]
+  python3 -I review.py check --body <file> [--base <ref>] [--title <title>]
                                             the same for a body not pushed yet, against HEAD and
                                             its merge-base with the remote default branch
-  python3 -I review.py check                the same, from PR_BODY, BASE_SHA, HEAD_SHA and
-                                            PR_AUTHOR in the environment (CI)
+  python3 -I review.py check                the same, from PR_BODY, BASE_SHA, HEAD_SHA,
+                                            PR_AUTHOR and PR_TITLE in the environment (CI)
 
 The tier comes from the changed paths and the project's `docs/agents/review.md`, whose
 `review-paths` block lists them:
@@ -42,6 +42,12 @@ The record is the `pr` skill's `## Review` section: `Tier: <tier>, reviewed <sha
 `- <axis> (<model>): <outcome>` line per reviewer. The agent writes it, so it proves nothing on its
 own; what the check buys is that a skipped review, a lowered tier, or a commit pushed after the
 review shows on the PR instead of passing quietly.
+
+A `fix:` PR also keeps its **regression test**: it changes a test file (a path under `test/`,
+`tests/`, `__tests__/`, `spec/` or `e2e/`, or named `*.test.*`, `*.spec.*`, `*_test.*` or
+`test_*`), or its body says why it has none on a line of its own, `No regression test: <reason>`.
+A fix to copy, styling or CI, which no test should assert, takes the line. The check reads the
+title only when it has one: `--body` without `--title` skips it.
 """
 
 import json
@@ -62,13 +68,17 @@ HEAVY = {"sol", "opus"}  # the models that may run the correctness axis
 MODELS = {"sol", "opus", "terra", "luna", "sonnet"}
 LINE = "- <axis> (<model>): <outcome>"
 FAMILY = {"sol": "codex", "terra": "codex", "luna": "codex", "opus": "claude", "sonnet": "claude"}
-FLAGS = {"tier": set(), "start": set(), "check": {"--pr", "--body", "--base"}}
+FLAGS = {"tier": set(), "start": set(), "check": {"--pr", "--body", "--base", "--title"}}
 MODELS_MD = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "..", "agents", "models.md")
 INSTALLED = "~/.agents/workflow"
 BRIEFS = {"readback": "skills/code-review/READBACK.md", "correctness": "skills/code-review/CORRECTNESS.md",
           "standards": "skills/code-review/SKILL.md", "spec": "skills/code-review/SKILL.md"}
 AUTHORS = {"claude": "Claude", "codex": "Codex"}
-USAGE = "usage: review.py tier [base] | start <claude|codex> [base] | check [--pr <n> | --body <file> [--base <ref>]]"
+USAGE = ("usage: review.py tier [base] | start <claude|codex> [base] | "
+         "check [--pr <n> | --body <file> [--base <ref>] [--title <title>]]")
+FIX_TITLE = re.compile(r"^fix(\([^)]*\))?!?:")
+TEST_PATH = re.compile(r"(^|/)(tests?|__tests__|spec|e2e)/|[._-](test|spec)s?\.[^/]+$|(^|/)test_[^/]+$")
+NO_TEST = re.compile(r"^No regression test:[ \t]*\S", re.M)
 
 
 def git(*args):
@@ -234,6 +244,16 @@ def check_record(record, changed, later, rules):
     return violations, warnings
 
 
+def check_regression_test(title, body, changed):
+    """The violation of a `fix:` PR that changes no test file and says nothing of why, or None."""
+    if not title or not FIX_TITLE.match(title) or any(TEST_PATH.search(p) for p in changed):
+        return None
+    if NO_TEST.search(body.replace("\r\n", "\n")):
+        return None
+    return ("a `fix:` PR keeps a regression test that goes red on the bug and green on the fix: add it, "
+            "or write why it has none on its own line, `No regression test: <reason>`")
+
+
 def commits_after(reviewed, base, head):
     try:
         git("merge-base", "--is-ancestor", reviewed, head)
@@ -329,20 +349,21 @@ def print_start(author, base, rules):
 def run_check(args, rules):
     if "--pr" in args:
         n = args[args.index("--pr") + 1]
-        pr = json.loads(subprocess.run(["gh", "pr", "view", n, "--json", "body,baseRefName,headRefOid,author"],
+        pr = json.loads(subprocess.run(["gh", "pr", "view", n, "--json", "body,baseRefName,headRefOid,author,title"],
                                        check=True, capture_output=True, text=True).stdout)
         # The head too: a push or `gh pr update-branch` may not have reached this checkout yet.
         git("fetch", "-q", "origin", pr["baseRefName"], f"pull/{n}/head")
-        body, head, author = pr["body"], pr["headRefOid"], pr["author"]["login"]
+        body, head, author, title = pr["body"], pr["headRefOid"], pr["author"]["login"], pr.get("title")
         base = git("merge-base", f"origin/{pr['baseRefName']}", head)
     elif "--body" in args:
         # Before a push: the head is the checkout's, and only a Dependabot author skips the check.
         body = open(args[args.index("--body") + 1], encoding="utf-8").read()
         head, author = git("rev-parse", "HEAD"), ""
+        title = args[args.index("--title") + 1] if "--title" in args else None
         base = args[args.index("--base") + 1] if "--base" in args else git("merge-base", default_base(), head)
     else:
         body, base, head = os.environ.get("PR_BODY"), os.environ.get("BASE_SHA"), os.environ.get("HEAD_SHA")
-        author = os.environ.get("PR_AUTHOR", "")
+        author, title = os.environ.get("PR_AUTHOR", ""), os.environ.get("PR_TITLE")
         if None in (body, base, head):
             sys.exit("set PR_BODY, BASE_SHA and HEAD_SHA, or pass --pr <n> or --body <file>")
     if author in ("dependabot[bot]", "app/dependabot"):
@@ -352,6 +373,9 @@ def run_check(args, rules):
     changed = lines(git("diff", "--name-only", f"{base}...{head}"))
     later = commits_after(record["reviewed"], base, head) if record else []
     violations, warnings = check_record(record, changed, later, rules)
+    regression = check_regression_test(title, body, changed)
+    if regression:
+        violations.append(regression)
     gha = os.environ.get("GITHUB_ACTIONS") == "true"
     for w in warnings:
         print(("::warning::" if gha else "warning: ") + w)

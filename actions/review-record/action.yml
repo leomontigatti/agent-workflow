@@ -1,7 +1,8 @@
 name: review-record
 description: >-
   Fails a pull request whose body does not record the review its tier needs (the `pr` skill's
-  `## Review`), or that gained a code commit after the reviewed one. The tier comes from the
+  `## Review`), that gained a code commit after the reviewed one, or whose `fix:` title comes with
+  no test change and no `No regression test:` line. The tier comes from the
   changed paths and the project's docs/agents/review.md.
 runs:
   using: composite
@@ -17,9 +18,11 @@ runs:
         HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         PR_AUTHOR: ${{ github.event.pull_request.user.login }}
       run: |
-        PR_BODY=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq '.body // ""') || {
+        PR=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER") || {
           echo "::error::could not read PR #$PR_NUMBER: a private repository needs pull-requests: read in the job permissions"
           exit 1
         }
-        export PR_BODY
+        PR_BODY=$(jq -r '.body // ""' <<<"$PR")
+        PR_TITLE=$(jq -r '.title' <<<"$PR")
+        export PR_BODY PR_TITLE
         python3 -I "$GITHUB_ACTION_PATH/../../skills/implement/scripts/review.py" check
