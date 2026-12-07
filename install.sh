@@ -101,6 +101,8 @@ hooks_json() {
                                             {type: "command", command: ($dir + "/block-push-default-branch.sh")},
                                             {type: "command", command: ($dir + "/block-no-verify.sh")},
                                             {type: "command", command: ($dir + "/check-review-record.sh")}]},
+                 {matcher: "mcp__t3-code__pull_request_(create|update)",
+                  hooks: [{type: "command", command: ($dir + "/check-review-record.sh")}]},
                  {matcher: "WebFetch", hooks: [{type: "command", command: ($dir + "/block-x-fetch.sh")}]}]
   }'
 }

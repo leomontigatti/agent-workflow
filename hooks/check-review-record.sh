@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 #
-# PreToolUse hook (matcher: Bash), wired at user level by install.sh for Claude Code and Codex;
-# both harnesses send the command as `tool_input.command` and the session's directory as `cwd`.
+# PreToolUse hook (matchers: Bash, and T3 Code's PR tools), wired at user level by install.sh for
+# Claude Code and Codex; both harnesses send the command as `tool_input.command`, the MCP tool's
+# name as `tool_name` and its arguments as `tool_input`, and the session's directory as `cwd`.
 #
 # Runs the review-record check before a PR opens or turns ready, in a repo that follows the
 # workflow (it has `docs/agents/review.md`): `gh pr create` checks its body file against HEAD,
-# `gh pr ready` checks the PR. A missing or stale `## Review` record blocks the call with the
+# `gh pr ready` checks the PR. T3's `pull_request_create` checks its `body` and `title` against
+# HEAD (or against the worktree of its `head` branch), and `pull_request_update` with `ready: true`
+# checks the PR. A missing or stale `## Review` record blocks the call with the
 # check's own message, so the record is fixed before the PR exists rather than after CI fails.
 # A draft opens unchecked: its record is checked when it turns ready. A body given inline is
 # checked too; one `gh` would write itself (`--fill`, an editor) cannot be read, and is blocked.
@@ -63,52 +66,109 @@ def parse(args):
     return opts, positional
 
 
+def follows_workflow(where):
+    top = subprocess.run(["git", "-C", where, "rev-parse", "--show-toplevel"], capture_output=True, text=True)
+    return not top.returncode and os.path.exists(os.path.join(top.stdout.strip(), "docs", "agents", "review.md"))
+
+
+def check_ready(target, repo):
+    """Check the record of the PR that target (a number, URL or branch; None: the branch's) names."""
+    # Another repo's PR is not this checkout's to check; CI's review-record check covers it.
+    if repo and repo.lower().removeprefix("github.com/") != origin_repo():
+        return None
+    # gh resolves the target to the PR's number.
+    view = ["gh", "pr", "view", *([target] if target else []), "--json", "number", "-q", ".number"]
+    # The repo the call targets, for both lookups: its own, else GH_REPO, else the checkout's.
+    env = {**os.environ, "GH_REPO": repo} if repo else None
+    try:
+        resolved = subprocess.run(view, cwd=cwd, capture_output=True, text=True, env=env)
+    except FileNotFoundError:
+        return None
+    number = resolved.stdout.strip()
+    if resolved.returncode or not number:
+        return None
+    return run_check([sys.executable, "-I", review, "check", "--pr", number], cwd, env)
+
+
+def check_body(body, body_file, title, base, where):
+    """Check a PR body about to open, given as text or as a file, against where's HEAD."""
+    if body_file is None or body_file == "-":
+        fd, body_file = tempfile.mkstemp(suffix=".md")
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(body)
+    run = [sys.executable, "-I", review, "check", "--body", os.path.join(cwd, body_file)]
+    if title:
+        run += ["--title", title]
+    if base:
+        run += ["--base", f"origin/{base}"]
+    return run_check(run, where, None)
+
+
+def run_check(run, where, env):
+    result = subprocess.run(run, cwd=where, capture_output=True, text=True, env=env)
+    return None if result.returncode == 0 else (result.stderr or result.stdout).strip()
+
+
 def check(args):
-    top = subprocess.run(["git", "-C", cwd, "rev-parse", "--show-toplevel"], capture_output=True, text=True)
-    if top.returncode or not os.path.exists(os.path.join(top.stdout.strip(), "docs", "agents", "review.md")):
+    if not follows_workflow(cwd):
         return None
     sub = args[0]
     opts, positional = parse(args[1:])
-    env = None
     if sub == "ready":
-        # Another repo's PR is not this checkout's to check; CI's review-record check covers it.
-        repo = opts.get("--repo")
-        if opts.get("--undo") or (repo and repo.lower().removeprefix("github.com/") != origin_repo()):
+        if opts.get("--undo"):
             return None
-        # A number, URL or branch: gh resolves it to the PR's number.
-        view = ["gh", "pr", "view", *positional[:1], "--json", "number", "-q", ".number"]
-        # The repo gh pr ready targets, for both lookups: --repo, else GH_REPO, else the checkout's.
-        env = {**os.environ, "GH_REPO": repo} if repo else None
-        try:
-            resolved = subprocess.run(view, cwd=cwd, capture_output=True, text=True, env=env)
-        except FileNotFoundError:
-            return None
-        number = resolved.stdout.strip()
-        if resolved.returncode or not number:
-            return None
-        run = [sys.executable, "-I", review, "check", "--pr", number]
-    else:
-        if opts.get("--draft") is True:
-            return None
-        body_file = opts.get("--body-file")
-        body = opts.get("--body")
-        if body_file is None and body is None:
-            return "write the PR body to a file and pass it with --body-file, so its `## Review` record can be checked"
-        if body_file is None or body_file == "-":
-            if body is None:
-                return "pass the PR body as a file with --body-file, so its `## Review` record can be checked"
-            fd, body_file = tempfile.mkstemp(suffix=".md")
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                f.write(body)
-        run = [sys.executable, "-I", review, "check", "--body", os.path.join(cwd, body_file)]
-        title, base = opts.get("--title"), opts.get("--base")
-        if title:
-            run += ["--title", title]
-        if base:
-            run += ["--base", f"origin/{base}"]
-    result = subprocess.run(run, cwd=cwd, capture_output=True, text=True, env=env)
-    return None if result.returncode == 0 else (result.stderr or result.stdout).strip()
+        return check_ready(positional[0] if positional else None, opts.get("--repo"))
+    if opts.get("--draft") is True:
+        return None
+    body_file = opts.get("--body-file")
+    body = opts.get("--body")
+    if body_file is None and body is None:
+        return "write the PR body to a file and pass it with --body-file, so its `## Review` record can be checked"
+    if (body_file is None or body_file == "-") and body is None:
+        return "pass the PR body as a file with --body-file, so its `## Review` record can be checked"
+    return check_body(body, body_file, opts.get("--title"), opts.get("--base"), cwd)
 
+
+def worktree_of(branch):
+    """The checkout that has branch checked out, or None."""
+    listed = subprocess.run(["git", "-C", cwd, "worktree", "list", "--porcelain", "-z"], capture_output=True)
+    path = None
+    for line in map(os.fsdecode, listed.stdout.split(b"\0")):
+        if line.startswith("worktree "):
+            path = line[len("worktree "):]
+        elif line == f"branch refs/heads/{branch}":
+            return path
+    return None
+
+
+def check_tool(tool, args):
+    """T3's pull_request_create, and pull_request_update when it sets ready."""
+    if not follows_workflow(cwd):
+        return None
+    if tool == "update":
+        if args.get("ready") is not True:
+            return None
+        # T3 applies a new title or body before ready, so the check would read the old ones.
+        if args.get("body") is not None or args.get("title") is not None:
+            return "update the title or body in one pull_request_update call and set ready in the next, so the record checked is the one the PR will have"
+        number = args.get("number")
+        return check_ready(str(number) if number else None, args.get("repository"))
+    if args.get("draft") is True:
+        return None
+    where, head = cwd, args.get("head")
+    if head:
+        where = worktree_of(head)
+        if where is None:
+            return f"check out `{head}` in a worktree first, so its `## Review` record can be checked against it"
+    return check_body(args.get("body") or "", None, args.get("title"), args.get("base"), where)
+
+
+tool = re.fullmatch(r"mcp__t3-code__pull_request_(create|update)", data.get("tool_name") or "")
+if tool:
+    problem = check_tool(tool.group(1), data.get("tool_input") or {})
+    if problem:
+        print(f"Fix the review record before the PR opens or turns ready:\n{problem}", file=sys.stderr)
+        sys.exit(2)
 
 for words in commands(command):
     if len(words) >= 3 and words[0] == "gh" and words[1] == "pr" and words[2] in ("create", "ready"):

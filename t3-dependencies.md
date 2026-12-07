@@ -27,13 +27,31 @@ T3 source paths below are in pingdotgg/t3code.
   Import from t3.json). Since 0.1.4-nightly.20261027.3796 the runner skips the script
   (`skipped-for-link`) for a thread a linked environment started under a link below full access
   (`ProjectSetupScriptRunner.ts`); linked environments are a Labs beta, off by default
-  (`linkedEnvironmentsEnabled`); the user's coordinator machine delegates to its workers over them since 2026-11-18 (`remote-preview-annotations`). Since pingdotgg/t3code#31857
+  (`linkedEnvironmentsEnabled`); since the move back to one laptop (#212) the user's T3 has no linked environment. Since pingdotgg/t3code#31857
   (0.1.8-nightly.20261106.4262) a script may set `stopOnSettle`, which stops its terminal and child
   processes when the thread settles; it defaults to false and no project's `t3.json` sets it. Since pingdotgg/t3code#37924 (0.1.11-nightly.20261117.4825) the terminal shell is a setting, and project scripts are run with `T3CODE_TERMINAL_SHELL` cleared, so they keep the default shell; the result of an `async: true` script is now recorded when it exits, not after the agent starts (`ThreadLaunchService.ts`).
-- **Used by:** `skills/implement/THREADS.md`; `agents/implementer.md` step 1 (T3 set up the
-  implementer's checkout before it started)
+  Since pingdotgg/t3code#42386 (0.1.12-nightly.20261125.5222; widened by #49254,
+  0.1.14-nightly.20261205.5765) T3 runs setup for a worktree an agent asks for only when the asking
+  thread is in Full access and default mode: `projectCommandsForAgent` in
+  `apps/server/src/workspace/TaskFolders.ts` ("Below Full access the agent's own commands wait for
+  a person, so the project's do not run for it either") returns `permitted` only for
+  `runtimeMode === "full-access"` with `interactionMode === "default"`, and
+  `ThreadLaunchService.ts` skips setup otherwise, an unreadable asking thread counting as below;
+  the skip shows only as a "skipped" stage. Threads the user starts and scheduled runs are not
+  gated. The user's agent threads run in Full access (2026-12-07), which `THREADS.md` and
+  `agents/models.md` state, and `agents/implementer.md` checks that setup ran.
+  Since pingdotgg/t3code#30773 (0.1.12-nightly.20261124.5178; retries in #45897, #47679, #47681,
+  #47685, #47694) T3 also runs setup when it rebuilds a worktree its storage cleanup removed:
+  `ProviderTurnStartService.ts` calls `worktreeRestore.markSetupPending(...)`, then runs setup
+  once, and `restoreMissingWorktree.ts` keeps an on-disk marker "cleared only once setup
+  succeeds, so a failed, stopped or restarted setup runs again on the next turn". A thread an
+  agent started below Full access meets the same gate on that rebuild.
+- **Used by:** `skills/implement/THREADS.md` (the intro); `agents/implementer.md` step 1 (checks
+  that setup ran, else `blocked`); `agents/models.md` (Reaching each model)
 - **Breaks if:** T3 stops applying `defaultThreadEnvMode` or running create-time scripts, starts
-  the agent before an `async: false` script exits, or stops passing `T3CODE_PROJECT_ROOT`.
+  the agent before an `async: false` script exits, or stops passing `T3CODE_PROJECT_ROOT`; the
+  setup gate for agent-asked worktrees asks for more than Full access and default mode; or the
+  user's agent threads leave Full access, so their worktree children start without setup.
 
 ### auto-pull-default
 
@@ -48,10 +66,8 @@ T3 source paths below are in pingdotgg/t3code.
 - **Relies on:** T3 tracks the branch and PR of the worktree it created for a thread, and leaves
   any worktree outside its managed folder alone: it neither sets one up nor removes it ("outside
   the managed worktree folder" in `apps/server/src/storageCleanup.ts`).
-- **Used by:** `skills/implement/THREADS.md` ("Work where you started");
-  `skills/housekeeping/SKILL.md` (the worktrees the sweep owns)
-- **Breaks if:** T3's cleanup starts removing worktrees outside its managed folder, which would
-  race the removal `housekeeping` does itself.
+- **Used by:** `skills/implement/THREADS.md` ("Work where you started")
+- **Breaks if:** T3's cleanup starts removing worktrees outside its managed folder.
 
 ### storage-cleanup-removes-thread-worktrees
 
@@ -87,8 +103,12 @@ T3 source paths below are in pingdotgg/t3code.
   subagent's own worktree (a `delegate_task` child's `isolation: worktree` checkout), aged from
   the nearest settled ancestor through subagent lineage, every ancestor on the way idle and
   rechecked before removal (`worktreeSettlementChain`); a pinned or explicitly active thread stops
-  the chain. Before, such a worktree was kept forever. `implement-spec` § 4 still removes each
-  implementer's worktree itself, so this catches only what it misses. Since
+  the chain. Before, such a worktree was kept forever. Since pingdotgg/t3code#41694
+  (0.1.12-nightly.20261123.5165) a finished subagent's worktree also goes once a parent's merged
+  PR head contains its commits ("Squash and rebase merges leave a subagent's commits off the
+  default branch, so its work counts as shipped when a parent's merged pull request head contains
+  it", `shippedThroughParent` in `storageCleanup.ts`); the branch is kept, so `implement-spec`
+  § 3 step 4's own removal is optional. Since
   pingdotgg/t3code#32933 (0.1.8-nightly.20261109.4392) a sweep checks age before any Git read and
   measures a worktree's size outside its checkout lease, then rechecks path, activity, branch,
   commit, changes and settings inside the lease before removing; with `worktreeOnMerge` on, as
@@ -121,14 +141,12 @@ T3 source paths below are in pingdotgg/t3code.
   worktree; every thread deletion requests a sweep, whatever the rules. Since #38174
   (0.1.11-nightly.20261117.4851) the merge check's fetch of a PR's tracking branch waits up to 5
   minutes, not 30 s, and passes `--no-auto-gc`, so a slow fetch no longer keeps a merged worktree.
-- **Used by:** `skills/housekeeping/SKILL.md` (its table, and step 1 reads the settings);
-  `skills/implement/THREADS.md` ("Leaving a worktree behind is fine")
+- **Used by:** `skills/implement/THREADS.md` ("Leaving a worktree behind is fine");
+  `skills/implement-spec/SKILL.md` § 3 step 4 (the optional removal)
   Since 2026-10-16 the user also runs `worktreeAfterDays: 5`, `worktreeSettledAfterDays: 5`,
   `worktreeUnchanged: true` and `browserArtifactsAfterDays: 5`. The first removes a paused
-  thread's worktree (the third did too until #35941, above), and T3 recreates it from the kept branch on resume, tracked files only
-  (`rebuilt-worktree-no-setup`), so `housekeeping`
-  judges branches and resources by the live thread (`t3_thread_list`, then `t3_thread_read` for its
-  branch), not by the worktree. Since pingdotgg/t3code#20449 (0.1.1-nightly.20261017.3272) T3
+  thread's worktree (the third did too until #35941, above), and T3 recreates it from the kept
+  branch on resume, with setup since #30773 (`worktree-per-thread`). Since pingdotgg/t3code#20449 (0.1.1-nightly.20261017.3272) T3
   recreates a missing worktree only at `<managed folder>/<repo>/<folder>`, compared by real path
   (`makeIsManagedWorktreePath` in `apps/server/src/worktreesDirectory.ts`); a thread bound to a
   folder outside it fails its turn instead, and `t3_worktree_handoff` no longer takes `path`.
@@ -148,8 +166,7 @@ T3 source paths below are in pingdotgg/t3code.
   (`thread_not_sendable`) instead of reporting started. `t3_thread_list` pages 10 threads by default
   since #29268 (`own-thread-readable`), so the live-thread list takes every `nextCursor`.
 - **Breaks if:** the settings are reset or the merge and delete rules turned off; T3 stops
-  recreating a removed worktree from its branch on resume, or deletes the branch; T3 moves its managed folder, so `housekeeping` would take T3's worktrees for its
-  own; T3 again keeps every worktree a subagent shares, so each reviewed thread's worktree stays;
+  recreating a removed worktree from its branch on resume, or deletes the branch; T3 again keeps every worktree a subagent shares, so each reviewed thread's worktree stays;
   or the Last run report moves or stops giving a reason.
 
 ### thread-launch-workspace
@@ -201,8 +218,9 @@ T3 source paths below are in pingdotgg/t3code.
   branch; since #31662 (same build) parallel worktree launches each get their branch renamed off
   `t3/<id>`, where all but one kept it; since #36760 (20261114.4695) cancelling worktree setup
   removes its unclaimed worktree and branch. Since pingdotgg/t3code#31279 (0.1.11-nightly.20261117.4814) a `worktree` launch whose explicit `branch` already exists locally (exact name, `t3/…` included) is refused up front with "Pass a branch name that does not exist yet, or omit branch", where it used to return a thread that then failed with `branch_already_exists`; so a launch cannot check out an existing branch such as `prototype/<n>`: it takes it as `baseRef` and gets a new branch. Since #37538 (0.1.10-nightly.20261116.4800) branch-name generation gives up after 20 s. In this range a launch's first message is refused (`runtime_mode_escalation_denied`, `interaction_mode_escalation_denied`) when it would run above the launching thread's modes (`OrchestratorMcpService.ts`); every thread here runs in Full access. Since #38261 (0.1.11-nightly.20261117.4851) a launch with no `workspaceStrategy` from outside any thread follows the project's `defaultThreadEnvMode` (a worktree from the checkout's current branch); a launch from inside a thread, as every one here is, is unchanged.
+  The setup it runs is gated on the launching thread's modes since #42386 (`worktree-per-thread`).
 - **Used by:** `skills/implement/THREADS.md` ("Work where you started", "A launched thread
-  reports to its own inbox")
+  reports to its own inbox"); `skills/fan-out/SKILL.md` § 3
 - **Breaks if:** the tool or its `workspaceStrategy` shape changes, or a launched thread stops
   getting a worktree of its own.
 
@@ -249,9 +267,14 @@ T3 source paths below are in pingdotgg/t3code.
   (0.1.10-nightly.20261112.4564) `gh pr new` is auto-linked like `gh pr create`; since #34218
   (0.1.10-nightly.20261111.4544) automatic association no longer gives a new thread a PR that
   merged or closed before it was created, unless that PR is checked out; since #33095
-  (0.1.10-nightly.20261112.4564) settling a thread refreshes its PR status once.
+  (0.1.10-nightly.20261112.4564) settling a thread refreshes its PR status once. Since
+  pingdotgg/t3code#26751 (0.1.11-nightly.20261119.4928) `pull_request_create` links the PR it opens
+  (`t3-pr-tools`), and T3's injected `<pull_request_linking>` block says "pull_request_create links
+  for you"; since 2026-12-07 `THREADS.md` links any PR opened another way, `gh pr create`
+  included. Since #48739 the thread settles on merge only when "Auto-settle merged threads"
+  (`sidebarAutoSettleOnMerge`, default on) is on; the laptop's setting is unread.
 - **Used by:** `skills/implement/THREADS.md` ("One thread, one branch, one PR");
-  `skills/implement/SKILL.md` § 7; `skills/implement-spec/SKILL.md` § 3 step 3
+  `skills/implement/FINISH.md` § 7; `skills/implement-spec/SKILL.md` § 3 step 3
 - **Breaks if:** the tool is renamed or removed, stops taking a URL, or stops showing status or
   settling the thread on merge.
 
@@ -288,9 +311,9 @@ T3 source paths below are in pingdotgg/t3code.
   many are open; `list_thread_pull_requests` pages 50 at a time (`cursor`, `nextCursor`) and takes
   `states`. A `pullRequestCount` above the preview's length no longer means the rest merged or
   closed; since 2026-11-14 `THREADS.md` reads its thread from the start (`afterPosition: -1`) and
-  takes every linked PR from `list_thread_pull_requests`, and `housekeeping` pages the list. `t3_thread_search` returns `currentThreadId` too (`apps/server/src/mcp/toolkits/thread/handlers.ts`). Since pingdotgg/t3code#37915 (0.1.11-nightly.20261117.4825) `t3_thread_read` loads only the recent runs (`runLimit`) and the active ones, with `runCount` counted apart; the timeline of messages is read as before.
+  takes every linked PR from `list_thread_pull_requests`. `t3_thread_search` returns `currentThreadId` too (`apps/server/src/mcp/toolkits/thread/handlers.ts`). Since pingdotgg/t3code#37915 (0.1.11-nightly.20261117.4825) `t3_thread_read` loads only the recent runs (`runLimit`) and the active ones, with `runCount` counted apart; the timeline of messages is read as before.
 - **Used by:** `skills/implement/THREADS.md` ("A lost context is recovered from T3", "One thread,
-  one branch, one PR"); `skills/housekeeping/SKILL.md` step 2 (pages `t3_thread_list`)
+  one branch, one PR")
 - **Breaks if:** `currentThreadId` is dropped from the list result, a thread's timeline stops
   holding messages from before a compaction, `t3_thread_read` stops returning the open
   `pullRequests`, or `list_thread_pull_requests` stops listing merged and closed links.
@@ -363,8 +386,19 @@ T3 source paths below are in pingdotgg/t3code.
   a PR wakes the watch (no project here uses a merge queue); since #35109
   (0.1.10-nightly.20261112.4603) one sweep that changes several watched PRs wakes their thread
   once; since #33389 (0.1.10-nightly.20261113.4616) a watch is refused when the host's
-  dependencies are unavailable, instead of starting one that never reads. Since pingdotgg/t3code#37741 (0.1.10-nightly.20261116.4800) a new watch reads its PR at once instead of at the next 2-minute sweep, so its silent baseline no longer swallows a CI pass that lands in the first minutes (seen upstream on 9 PRs in a row whose CI took about 40 s); a check that finishes before the `watch_pull_request` call is still baseline.
-- **Used by:** `skills/babysit-pr/SKILL.md` § 2 and § 5; `skills/implement/SKILL.md` § 7;
+  dependencies are unavailable, instead of starting one that never reads. Since pingdotgg/t3code#37741 (0.1.10-nightly.20261116.4800) a new watch reads its PR at once instead of at the next 2-minute sweep, so its silent baseline no longer swallows a CI pass that lands in the first minutes (seen upstream on 9 PRs in a row whose CI took about 40 s); a check that finishes before the `watch_pull_request` call is still baseline. Since
+  pingdotgg/t3code#40866 the call's result carries `checksState`, and for a head whose checks
+  already pass, `next`: "Checks already pass on this head, so no wake will come for them. Act on
+  that now" (`pullRequests/tools.ts`); `babysit-pr` § 2 acts on it in the same turn since
+  2026-12-07. Since #39596 a watch wakes once every check has finished ("Every check has
+  finished…: N passed, M still failing", `pullRequestWatch.ts`). Since #38926 the call takes
+  `until`: `"checks"` (the default) holds the thread in Working until checks finish, `"merged"`
+  until the PR merges or closes or is unwatched, "when you act on it yourself"; `babysit-pr`
+  passes `"merged"` when the merge is the agent's. Since #39739 and #39899 the merge or close
+  wake comes "unless you did it via CLI": a `gh pr merge` wakes nobody, and `babysit-pr` reads
+  the round after its merge anyway. The "this machine" settings readings above were the old T3
+  box's; the laptop's `settings.json` is unread.
+- **Used by:** `skills/babysit-pr/SKILL.md` § 2 and § 5; `skills/implement/FINISH.md` § 7;
   `skills/implement/THREADS.md` ("A launched thread reports to its own inbox");
   `skills/fan-out/SKILL.md` § 4
 - **Breaks if:** a wake event is dropped, or a wake no longer ends the turn, so the session has to
@@ -529,15 +563,17 @@ T3 source paths below are in pingdotgg/t3code.
   pingdotgg/t3code#27221 (0.1.6-nightly.20261030.3904) a queue held by a provider failure, a
   restart or a Stop releases messages from agents, the server and scheduled tasks once the
   thread's newest run completes; a user's held messages still wait for that user. By that rule a
-  child's completion held on the parent gets through (read from the PR, not tried here).
+  child's completion held on the parent gets through (read from the PR, not tried here). Since
+  #42386 the setup runs only when the parent is in Full access and default mode
+  (`worktree-per-thread`).
 - **Used by:** `skills/implement-spec/SKILL.md` § 2, § 3, § Route change (`task_cancel`, under
   `delegate-task-reviews`) and § 4 step 3; `agents/implementer.md`;
   `agents/models.md` (Reaching each model); `skills/implement/THREADS.md` ("Work where you
-  started"); `skills/implement/SKILL.md` § 4 (the approved variant, captured by a child that
+  started"); `skills/implement/CHECK.md` § 4 (the approved variant, captured by a child that
   checks out its `prototype/<n>` branch detached); `skills/lifetime-audit/SKILL.md` step 5 (each
   prover writes its test in a checkout of the audited commit)
-- **Breaks if:** the checkout stops starting at the parent's local commit or skips setup, an
-  async child's completion stops waking the parent, or storage cleanup starts removing a child's
+- **Breaks if:** the checkout stops starting at the parent's local commit or skips setup for a
+  parent in Full access and default mode, an async child's completion stops waking the parent, or storage cleanup starts removing a child's
   checkout before the orchestrator merged its branch.
 
 ### background-command-wait
@@ -547,6 +583,8 @@ T3 source paths below are in pingdotgg/t3code.
   instructions name it the way to wait for a background command (0.1.8-nightly.20261109.4399).
   Since pingdotgg/t3code#34343 (0.1.10-nightly.20261112.4564) the tool is marked read-only, so
   Claude's Plan mode runs it without asking. Since pingdotgg/t3code#31840 (0.1.11-nightly.20261117.4814) a failed Claude turn on a live process keeps its background tasks, so `t3_background_wait` still finds them and their completion still wakes the thread.
+  Since pingdotgg/t3code#47243 and #29773 it takes `taskIds`, an array of 1 to 20, and a call
+  fails when none of them exist; `HEAVY.md` passes `taskIds: [<id>]` since 2026-12-07.
 - **Used by:** `skills/implement/HEAVY.md` § 3 (`gh run watch` on the § Heavy CI run)
 - **Breaks if:** `t3_background_wait` goes away or stops returning when the command exits, so the
   session has to poll the run.
@@ -618,11 +656,15 @@ T3 source paths below are in pingdotgg/t3code.
   before keeps its stored `{baseRef: "main"}`, which is this repo's default branch;
   `apps/server/src/scheduledTasks/ScheduledTaskService.ts`), and run a prompt
   that points at a skill here (since pingdotgg/t3code#25423, 0.1.3-nightly.20261027.3748,
-  `schedule_task` with a `scheduledTaskId` also updates a task; `update_scheduled_task` is gone): "Weekly upstream review" on Mondays at 09:00
-  (`skills/upstream-review/SKILL.md`), and "T3 update review" daily at 09:00
-  (`skills/t3-update-review/SKILL.md`). Each opens its bookkeeping PR from that thread. "Weekly
+  `schedule_task` with a `scheduledTaskId` also updates a task; `update_scheduled_task` is gone): "T3 update review" on Mondays at 10:00
+  (`skills/t3-update-review/SKILL.md`), and "Weekly upstream review" on Mondays at 10:30
+  (`skills/upstream-review/SKILL.md`). Each opens its bookkeeping PR from that thread. "Weekly
   test audit" (`skills/test-audit/SKILL.md`) is the same kind of task made on each project that
-  wants it, Mondays at 10:00, and opens its PR on that project. A task whose prompt calls the
+  wants it, Mondays at 11:00, and opens its PR on that project. A `fixed_time` slot missed by more than
+  10 minutes (the laptop asleep, or T3 not running) is skipped, never caught up: `MISSED_FIXED_TIME_GRACE_MS = 10 *
+  MINUTE_MS` in `apps/server/src/scheduledTasks/Schedule.ts`, recorded as "Missed a scheduled run because the server
+  was not running at that time." (pingdotgg/t3code#48502 and #49417 only stop a missed slot from skipping a later
+  on-time one.) The user runs a missed review by hand with `run_scheduled_task_now` or Settings → Scheduled tasks. A task whose prompt calls the
   Skill tool needs a model-invoked skill: the tool refuses one with `disable-model-invocation`,
   and the task still shows `succeeded`. A prompt that opens the `SKILL.md` by path, as the two
   tasks on this repo do, works either way. Since
@@ -651,21 +693,20 @@ T3 source paths below are in pingdotgg/t3code.
   (`nextScheduledRunAt` in `apps/server/src/scheduledTasks/Schedule.ts`), `enabled: false` keeps
   the row, and a thread's bound tasks are deleted only with the thread
   (`deleteForThread`, reached only from `apps/server/src/orchestration-v2/ThreadDeletion.ts`), so
-  `babysit-pr` deletes its re-read and `housekeeping` sweeps leftovers
-  (`pr-watch-unreported-checks`). Since #34801 (0.1.10-nightly.20261112.4580) a `schedule_task`
+  `babysit-pr` deletes its re-read, and nothing sweeps a
+  leftover (`pr-watch-unreported-checks`). Since #34801 (0.1.10-nightly.20261112.4580) a `schedule_task`
   update applies `freshSession`, which it used to drop. Since #34950
   (0.1.10-nightly.20261112.4603) the schema says what the server has done since #15219: an omitted
   `bindToCurrentThread` binds only when the caller schedules into its own thread's project, so
   `babysit-pr`'s re-read binds and a task made from another project's thread starts new threads. A run's outcome now reaches `lastRunStatus`
-  (`scheduled-run-status`, `scheduled-missed-runs`). Since pingdotgg/t3code#37991
+  (`scheduled-run-status`). Since pingdotgg/t3code#37991
   (0.1.11-nightly.20261117.4838) a `once` task whose run ends `completed` is deleted, its thread
   kept (`recordRunOutcome` in `ScheduledTaskService.ts`), and since #38463
   (0.1.11-nightly.20261118.4877) only when that run started at or after its `runAt`, so a task
   paused and run by hand early stays. A `once` task whose run failed, was stopped or was never
   run stays listed, and so do a settled or archived thread's bound tasks.
 - **Used by:** `skills/upstream-review/SKILL.md` § Cadence; `skills/t3-update-review/SKILL.md`
-  § Cadence; `skills/test-audit/SKILL.md` § Cadence; `skills/housekeeping/SKILL.md` (it removes
-  only spent or orphaned `once` tasks, never these recurring ones)
+  § Cadence; `skills/test-audit/SKILL.md` § Cadence
 - **Would improve if:** T3 deletes a `once` task after it runs, or deletes a thread's bound tasks
   when the thread is settled or archived. The first half is met for a run that completes
   (pingdotgg/t3code#37991, above); what that changes is under `pr-watch-unreported-checks`.
@@ -711,10 +752,89 @@ T3 source paths below are in pingdotgg/t3code.
   of annotated changes, then the pick), and a page served on `instabox-sarasa` showed and clicked
   in a delegated child's pane opened from this machine (`runtime: "server"`, headless, reporting
   `visible: false`). Only the live view is relied on: captures stay with the browser CLI
-  (`preview-tools-verification`).
-- **Used by:** `skills/prototype/UI.md` § 6 (the hand-over)
+  (`preview-tools-verification`). Since pingdotgg/t3code#49230 `preview_open` and
+  `preview_status` return `notVisibleReason` when no client has the tab on screen ("If the user
+  should see it, tell them to open it there; opening it again will not show it",
+  `NOT_VISIBLE_REASON` in `apps/server/src/preview/ServerBrowser.ts`); both skills tell the user
+  to open it in the thread's browser panel and never reopen it.
+- **Used by:** `skills/prototype/UI.md` § 6 (the hand-over); `skills/implement/PREVIEW.md` step 1
 - **Breaks if:** the preview pane stops showing an agent's tab to the user, or annotations stop
   reaching the agent; then the hand-over gives the URL, as it does outside T3.
+
+### t3-pr-tools
+
+- **Relies on:** T3's PR toolkit (pingdotgg/t3code#26751, 0.1.11-nightly.20261119.4928;
+  `apps/server/src/mcp/toolkits/pullRequests/tools.ts`), hidden from a thread with no forge:
+  `pull_request_create` (`title`, `body`, `base`, `draft`, `head`, `labels`) pushes the thread's
+  branch, or `head` from another worktree, opens the PR and links it, or returns the open one
+  (`created: false`; #45533, #39903, #46233); `pull_request_update` (`number`, `repository`,
+  `title`, `body`, `ready`, `state`, labels, reviewers) edits it or sets ready; `pull_request_read`
+  with `include: ["threads", "comments", "checks"]` returns the unresolved `reviewThreads` with
+  their ids, `comments` with `kind: "review"` and `reviewState` for review bodies, and
+  `checkRuns[].required`, hidden comments left out (`gitHubPullRequestJson.ts`), but no
+  `mergeStateStatus` or `reviewDecision`; `pull_request_respond` (`reviewThreadId`, `body`,
+  `resolved`) replies and resolves in one call, or comments on the PR without a thread id;
+  `pull_request_merge` (`expectedHeadSha`, `method`) "Refuses if the head moved from
+  expectedHeadSha". T3's injected `<pull_request_linking>` block says "For PRs and their checks,
+  prefer pull_request_* tools, ci_logs and ci_rerun over forge CLIs" (#26752, #49008). Below Full
+  access, `pull_request_create` asks a person before running the repository's push hooks
+  (`projectCommandsForAgent` in `handlers.ts`); every agent thread here runs in Full access.
+  Claude Code and Codex name the tools `mcp__<server>__<tool>`; T3's server name is not read here.
+- **Used by:** `skills/implement/FINISH.md` § 7; `skills/pr/SKILL.md`;
+  `skills/implement-spec/SKILL.md` § 3 step 3 and § 4 step 6; `skills/babysit-pr/SKILL.md` §§ 2,
+  4 and 4c and `triage.md`; `hooks/check-review-record.sh` and `install.sh` (the PreToolUse
+  matcher `mcp__.*__pull_request_(create|update)`, reading `title`, `body`, `base`, `draft`,
+  `head`, `ready`, `number` and `repository` from `tool_input`)
+- **Breaks if:** a tool is renamed or loses one of those fields, `pull_request_create` stops
+  linking, `pull_request_merge` stops refusing a moved head, or the server's tool names stop
+  ending in `pull_request_create` and `pull_request_update`, so the hook no longer runs.
+  `pull_request_merge`'s `stack: true` is not used: whether it sees a `gh stack` stack as
+  `native` is unverified, so stacks merge with `gh stack merge`.
+
+### t3-ci-tools
+
+- **Relies on:** `ci_logs` "Read the tail of a PR's failing check logs, or one named check's"
+  (`check`, `tailLines` 1 to 2000, default 200), and `ci_rerun` "Re-run a PR's failing checks, or
+  one named check" (pingdotgg/t3code#26752, 0.1.11-nightly.20261119.4928;
+  `pullRequests/tools.ts`). `ci_rerun` re-runs failed jobs and "keeps the thread working until a
+  read sees them run" (`handlers.ts`); whether a wake follows the rerun is untested, so
+  `babysit-pr` keeps its rule for a rerun that leaves only optional checks.
+- **Used by:** `skills/babysit-pr/SKILL.md` §§ 2 and 3; `skills/implement/HEAVY.md` § 4 (on an
+  open PR)
+- **Breaks if:** either tool is renamed, `ci_logs` stops returning failing checks' logs, or
+  `ci_rerun` stops re-running only the failed jobs.
+
+### link-issue
+
+- **Relies on:** `link_issue` "Link an issue to a thread so T3 Code shows it beside the thread.
+  Link every issue you work on or file", by its `url` or `key`
+  (`apps/server/src/mcp/toolkits/issues/tools.ts`, pingdotgg/t3code#19270). Since #49703 a link
+  is no longer stored under the wrong project.
+- **Used by:** `skills/implement/THREADS.md` ("One thread, one branch, one PR")
+- **Breaks if:** the tool is renamed or stops taking an issue URL.
+
+### machine-pressure
+
+- **Relies on:** `t3_environment_read` returns `machine.pressure` with `memory`, `cpu`, `io` and
+  `disk`: "`none` is fine even when busy; `elevated` slows agents; `severe` stalls or fails them"
+  (`apps/server/src/mcp/toolkits/environment/tools.ts`, a sibling of pingdotgg/t3code#45175).
+- **Used by:** `skills/implement-spec/SKILL.md` § 2 (holds the frontier while memory is
+  `severe`)
+- **Breaks if:** the field moves or its levels change; unmeasured whether `severe` is reached
+  before children stall.
+
+### thread-output-schema
+
+- **Relies on:** `t3_thread_launch` and `t3_thread_send` take an `outputSchema` (a JSON Schema;
+  the launch needs a `message`), the child returns its result with `t3_submit_output` (`json`,
+  checked against the schema, a rejection saying what did not fit), and `t3_thread_wait` with
+  `untilOutput: true` returns it as `output`, each call holding at most 45 s
+  (pingdotgg/t3code#38874; `packages/contracts/src/orchestratorMcp.ts`,
+  `apps/server/src/mcp/toolkits/project/tools.ts`, `thread/tools.ts`). `delegate_task` has no
+  `outputSchema`.
+- **Used by:** `skills/fan-out/SKILL.md` §§ 2 and 3
+- **Breaks if:** `outputSchema` or `untilOutput` is dropped, or `t3_submit_output` is renamed;
+  then fan-out reads the child's reply with `t3_thread_read`.
 
 ## Watching
 
@@ -757,29 +877,6 @@ T3 source paths below are in pingdotgg/t3code.
 - **Watch:** PR pingdotgg/t3code#23131 (open: scheduled runs record how their turn ended); a
   completed run without its result has no issue of its own
 
-### remote-preview-annotations
-
-- **Workaround:** a prototype, or any page the user reviews by picking elements, drawing regions
-  and commenting in the preview pane, runs in a thread on the user's own machine (their global
-  instructions, § Offloading to workers), though their other threads run on the coordinator. A
-  tab an agent opens in a thread on another environment is a streamed picture of that host's
-  headless browser: the user sees and drives it, but it has no element picker, region selection
-  or annotations. Measured on 0.1.11-nightly.20261118.4903, 2026-11-18, desktop app to the
-  coordinator over Tailscale: the agent's `preview_open` tab showed and took clicks and typing
-  (reporting `visible: false`), its toolbar had no annotation tools, and a tab the user opened
-  on the host's tailnet name ran locally with the tools but was refused, the dev server
-  listening on loopback only. The host needed `t3 browser setup` as root first, twice (fonts and
-  the sandbox profile, then Chrome's libraries).
-- **Used by:** `skills/prototype/UI.md` § 6 (the hand-over), through `preview-tab-review`
-- **Would improve if:** a `localhost` tab of a thread on another environment renders in the
-  desktop's own webview with the element picker and annotations, so the prototype's thread can
-  run on the coordinator. Then test the next hop too: a dev server on a worker the coordinator
-  delegates to, which the desktop app is not connected to.
-- **Watch:** pingdotgg/t3code#37947 (server: `/api/preview/tunnel` to an environment's loopback
-  ports) and #37948 (desktop: other environments' localhost tabs render locally; its body says the
-  picker, screenshots and annotations work there), both merged 2026-11-19T01:50Z and absent from
-  20261118.4903 (no `preview/tunnel` in either machine's build)
-
 ### t3json-manual-import
 
 - **Workaround:** each project's `t3.json` is imported once per T3 install (project settings →
@@ -808,9 +905,10 @@ T3 source paths below are in pingdotgg/t3code.
 
 ### storage-cleanup-stack-layers
 
-- **Workaround:** `housekeeping` sweeps a worktree whose PR merged into another PR's branch, since
-  T3 counts only merges into the default branch (`storageCleanupPullRequestMerged`).
-- **Used by:** `skills/housekeeping/SKILL.md` (the stack-layer row)
+- **Workaround:** none: a worktree whose PR merged into
+  another PR's branch stays until the user removes it, since T3 counts only merges into the
+  default branch (`storageCleanupPullRequestMerged`).
+- **Used by:** nothing; kept to see when T3 closes the gap
 - **Would improve if:** T3's merged-worktree cleanup accepts a PR merged into a stack parent.
 - **Watch:** pingdotgg/t3code discussions/24108 (open; posted 2026-10-23 after #14758 closed
   `not_planned` with feature requests sent to Ideas); `storageCleanupPullRequestMerged` in
@@ -818,8 +916,8 @@ T3 source paths below are in pingdotgg/t3code.
 
 ### storage-cleanup-orphan-folders
 
-- **Workaround:** `housekeeping` removes a folder in T3's managed folder that no thread uses, once
-  it holds no uncommitted work and its branch's PR is merged or closed. T3 lists such folders, with
+- **Workaround:** none: a folder in T3's managed folder
+  that no thread uses stays until the user removes it. T3 lists such folders, with
   their sizes, under Settings → Maintenance → Last run (pingdotgg/t3code#19749), but never removes
   them, and the report has no MCP tool. `t3_worktree_list` cannot find them either: it lists
   git's branch refs and the checkout each one is in, with no thread and no detached worktree
@@ -828,53 +926,23 @@ T3 source paths below are in pingdotgg/t3code.
   (0.1.8-nightly.20261108.4353) the report also finds a project worktree nested deeper in a plain
   folder (`<repo>/replay/<n>`), from each project's `git worktree list`, and lists it as "No thread
   uses this worktree" instead of listing its holding folder; still not removed.
-- **Used by:** `skills/housekeeping/SKILL.md` (the orphan-folder row, and step 1's orphan rule)
+- **Used by:** nothing; kept to see when T3 closes the gap
 - **Would improve if:** T3's cleanup removes an orphan folder by the same rules as a thread's
   worktree, or offers it to the user to remove.
 - **Watch:** `apps/server/src/storageCleanup.ts`; no upstream issue found yet
 
 ### worktree-remove-hook
 
-- **Workaround:** a project's per-worktree resources (a database) are swept by `housekeeping`
-  through `docs/agents/housekeeping.md`, because T3 runs no script when it removes a worktree:
-  `t3.json` has `runOnWorktreeCreate` and `runOnSettle`, and nothing on removal.
-- **Used by:** `skills/housekeeping/SKILL.md` (the resources row); `contract.md` (the
-  `housekeeping.md` row)
+- **Workaround:** none: a project's per-worktree
+  resources (a database) outlive the worktree, because T3 runs no script when it removes one:
+  `t3.json` has `runOnWorktreeCreate` and `runOnSettle`, and nothing on removal for a
+  single-repository project.
+- **Used by:** nothing; kept to see when T3 closes the gap
 - **Would improve if:** `t3.json` gains a script T3 runs in or for a worktree it is about to
-  remove; then each project moves its teardown there and the resources row moves to T3.
-- **Watch:** `packages/contracts/src/t3ProjectFile.ts`; no upstream issue found yet
-
-### rebuilt-worktree-no-setup
-
-- **Workaround:** nothing may assume setup ran. T3 runs `runOnWorktreeCreate` only for a new
-  worktree. Storage cleanup removes a worktree with its ignored files (on PR merge, or by
-  `worktreeAfterDays`, `worktreeUnchanged` or `worktreeSettledAfterDays`), and on the thread's next
-  turn `ProviderTurnStartService.recreateMissingWorktree` runs only `pruneWorktrees` and
-  `createWorktree`. The rebuilt worktree has the tracked files and nothing setup or first use
-  made: no linked env file, no project-local env override, usually no dependencies. So a project's
-  scripts fail clearly when a file setup would have made is missing, rather than fall back, and
-  new work on a merged thread goes in a new thread. Measured 2026-10-29 on 0.1.6-nightly (en-escena
-  thread 464976f7-a2df-41b5-9a98-0ce1e7d1ff58): `~/.t3/userdata/logs/server.trace.ndjson` holds the
-  warning "provider turn start recreating missing worktree" at 21:52:50 -03, then the
-  `recreateMissingWorktree` and `GitVcsDriver.createWorktree` spans, with no setup span and no
-  setup terminal log under `logs/terminals/`. `ProviderTurnStartService.ts` on T3's `main` has no
-  reference to a setup script (keyword search of that file only; the same at
-  0.1.7-nightly.20261102.4066, after pingdotgg/t3code#26758 changed which ref the recovery restores,
-  at 0.1.8-nightly.20261109.4399, and at 0.1.9-nightly.20261111.4515, whose diff to the file
-  leaves `recreateMissingWorktree` alone). Since 0.1.10-nightly.20261113.4616 the recovery lives in
-  `makeRestoreMissingWorktree` (`apps/server/src/workspace/restoreMissingWorktree.ts`), shared by
-  turn start and, since pingdotgg/t3code#24156, terminal launch; it still runs only
-  `pruneWorktrees` and `createWorktree`, and its file says why: "Worktree setup uses terminals,
-  so recovery must stay outside TerminalManager" (checked at 0.1.10-nightly.20261114.4682).
-- **Used by:** `skills/implement/THREADS.md` (the intro); `skills/housekeeping/SKILL.md` (a live
-  thread's resources are kept for its resume)
-- **Would improve if:** T3 runs `runOnWorktreeCreate` when it recreates a worktree.
-- **Watch:** `makeRestoreMissingWorktree` in
-  `apps/server/src/workspace/restoreMissingWorktree.ts` (was `recreateMissingWorktree` in
-  `ProviderTurnStartService.ts`). No upstream issue filed: none
-  covered this on 2026-10-30 (nearest: #26745 and PR #26758, the same recovery code, merged; #24390, a
-  folder without `.git` is not rebuilt), and every confirmed case was a merged thread reopened,
-  which is exceptional. File one if a live thread with unfinished work resumes bare.
+  remove, in a single-repository project; then each project moves its teardown there.
+- **Watch:** `packages/contracts/src/t3ProjectFile.ts`; pingdotgg/t3code#35925 added
+  `worktreeLayout.remove`, but only for "a project tracking several repositories", and it
+  replaces T3's own removal there, so it does not meet the condition
 
 ### pr-watch-unreported-checks
 
@@ -905,8 +973,8 @@ T3 source paths below are in pingdotgg/t3code.
   (`apps/server/src/scheduledTasks/ScheduledTaskService.ts`) runs only when its thread is deleted
   (`apps/server/src/orchestration-v2/ThreadDeletion.ts`, through the `scheduled-tasks.cleanup`
   effect and `ResourceCleanupService.cleanupScheduledTasks`), never when it is settled or
-  archived. So `babysit-pr` § 5 deletes it with `delete_scheduled_task`, and `housekeeping` sweeps
-  any left behind (over 14 days to 2026-11-12, 4 of 59 babysat sessions only disabled
+  archived. So `babysit-pr` § 5 deletes it with `delete_scheduled_task`; nothing sweeps one left
+  behind (over 14 days to 2026-11-12, 4 of 59 babysat sessions only disabled
   it, 4 more left it, and one thread made 7 by scheduling on every wait). Until
   pingdotgg/t3code#29450 (0.1.7-nightly.20261103.4106) a watch stopped for good after eight failed
   host reads, so a network outage ended it silently; it now keeps reading through `failed` host
@@ -914,12 +982,12 @@ T3 source paths below are in pingdotgg/t3code.
   re-read stays for the never-reporting check. pingdotgg/t3code#37741 (0.1.10-nightly.20261116.4800) is a likely cause of the missed wakes above (every check passed, no wake): a pass before the watch's first sweep was taken as its baseline. A watch now reads at once; the backstop stays for the never-reporting check. Outside T3 the background
   `gh pr checks --watch` loop stays. Chosen by the user on 2026-11-01.
 - **Used by:** `skills/babysit-pr/SKILL.md` § 2 (the T3 and outside-T3 waits and the state table)
-  and § 5 (deleting the backstop); `skills/housekeeping/SKILL.md` (the scheduled-task sweep)
+  and § 5 (deleting the backstop)
 - **Would improve if:** `watch_pull_request` wakes the thread when a required check has not
   reported, and once every check has finished rather than only on a failure or on all required
   checks passing; then those two cases need no handling of their own. It would also improve if
   T3 deletes a `once` task after it runs, or deletes a thread's bound tasks when the thread is
-  settled or archived; then neither the § 5 delete nor the housekeeping sweep is needed.
+  settled or archived; then the § 5 delete is not needed.
   Deletion after a completed run is met (above); a backstop whose run failed or was stopped, one
   disabled before it ran, and one still due on a settled or archived thread are still left.
 - **Partly met in:** 0.1.3-nightly.20261023.3566. T3 now wakes once the other checks finish after
@@ -929,6 +997,13 @@ T3 source paths below are in pingdotgg/t3code.
   check woke the thread. Since pingdotgg/t3code#34624 (0.1.10-nightly.20261112.4564) a workflow run
   still queued with no jobs counts as pending, so a skipped advisory check no longer wakes "checks
   passed" before CI starts; a required check GitHub has not created yet is PR #28200's (open).
+  Partly met again in pingdotgg/t3code#39596: a watch wakes once every check has finished
+  ("Every check has finished…: N passed, M still failing", `checks-finished` in
+  `pullRequestWatch.ts`), so the rest finishing after a red check now wakes the thread, and
+  `babysit-pr` § 2 no longer gives that as its reason to triage at once (2026-12-07). Since
+  #40866 a watch whose checks already pass says so in its result (`pr-watch-is-native`), which
+  closes the baseline gap the backstop covered. A required check that never reports while
+  another runs still wakes nothing, so the backstop stays.
 - **Watch:** pingdotgg/t3code#28200 (open: PR watches wait for required checks that have not
   started yet); discussions/18047 (open); discussions/23245 (open; #16924, converted
   2026-10-22); #17831 (closed without merging on 2026-10-14)
@@ -986,7 +1061,7 @@ T3 source paths below are in pingdotgg/t3code.
   reads or moves a file between environments (0.1.7-nightly.20261103.4138):
   `t3_attachment_prepare_upload` uploads to the caller's own server, and
   `t3_thread_send_attachments` sends to a thread there.
-- **Used by:** `skills/implement/SKILL.md` § 7; `skills/retro/SKILL.md` § Steps (step 2 scopes
+- **Used by:** `skills/implement/FINISH.md` § 7; `skills/retro/SKILL.md` § Steps (step 2 scopes
   each machine `t3_environment_links` lists as reachable, and reads its transcripts there with
   `instabox exec`, since no T3 tool reads them across environments)
 - **Would improve if:** T3 renders a remote child's file in the parent's thread, or a tool fetches a
@@ -1068,7 +1143,7 @@ T3 source paths below are in pingdotgg/t3code.
   memory limits (pingdotgg/t3code#27239, #27176): "under agent memory pressure the preview
   browser is throttled too". Whether that bears on the snapshot timeouts is untested; a preview
   run's notes on memory pressure would settle it.
-- **Used by:** `skills/implement/PREVIEW.md`; `skills/implement/SKILL.md` § 4; `contract.md`
+- **Used by:** `skills/implement/PREVIEW.md`; `skills/implement/CHECK.md` § 4; `contract.md`
   (the `verification.md` row)
 - **Would improve if:** both hold, in the installed T3: a snapshot renders `backdrop-filter`
   correctly at a desktop viewport (pingdotgg/t3code#20899), and it saves at the viewport's size
@@ -1161,7 +1236,40 @@ T3 source paths below are in pingdotgg/t3code.
   sharp at the size requested, and `preview_resize` reports the page's width in either tab. This
   now matters only to `PREVIEW.md`'s fallback for a project whose § Drive names no browser CLI
   (pcp today).
+- **Since 0.1.12** (pingdotgg/t3code#40081): a fixed-size `preview_resize` the desktop never draws
+  fails with "The desktop did not draw the page at the new size. Show or restore the T3 Code
+  window and try again." (`ServerBrowser.ts`), where it used to report a false success; `fill`
+  never fails this way, and `PREVIEW.md` step 2 asks the user or falls back to `fill` since
+  2026-12-07. #39269 resizes a hidden desktop tab at once instead of at the next snapshot, and
+  #45961 sizes a desktop-hosted tab for the client watching it: the `open: false` width fault may
+  be gone, unverified until a drive confirms it.
+
+### labs-workflows
+
+- **Workaround:** the weekly reviews run as scheduled tasks, and a run's thread is its record
+  (`scheduled-run-status`); implement-spec's ticket loop runs in a thread, since its routing and
+  merges need judgment.
+- **Used by:** `skills/t3-update-review/SKILL.md`, `skills/upstream-review/SKILL.md` and
+  `skills/test-audit/SKILL.md` § Cadence (nothing adopts workflows yet)
+- **Would improve if:** a Labs workflow's `daily` schedule catches up a missed slot. A workflow
+  (`t3_workflow`, pingdotgg/t3code#38882; hidden from threads, reached through `t3 workflow …`)
+  runs checkpointed steps, and an `agent` step with `returns: {reportPath, prUrl}` would turn a
+  run that ends without its report into a paused run under Needs you. Today `daily` skips a slot
+  missed by more than 10 minutes, as `fixed_time` does, which on a sleeping laptop is no better
+  than a scheduled task; Labs is off by default, and a workflow's `.ts` file lives in
+  `~/.t3/workflows`, outside the repo.
+- **Watch:** `apps/server/src/mcp/toolkits/workflow/tools.ts` and the workflow schedule's missed-slot
+  rule
 
 ## Ready
 
-None.
+### issue-tools
+
+- **Condition met:** T3's issue toolkit (pingdotgg/t3code#19270;
+  `apps/server/src/mcp/toolkits/issues/tools.ts`): `read_issue` (body, state, labels, recent
+  comments and linked pull requests, with `closesIssue`), `set_issue_state`, `comment_on_issue`,
+  `create_issue`, `list_issues`. No sub-issues, blockers or body edits, so implement-spec's graph
+  reads and checkbox ticks stay on `gh`.
+- **Would adopt in:** `babysit-pr` § 5's issue closes and implement-spec § 3 step 2's comments,
+  through each project's `docs/agents/issue-tracker.md`, which names the tracker's own commands.
+  The gain is small: one call each, and every project's tracker doc would change.

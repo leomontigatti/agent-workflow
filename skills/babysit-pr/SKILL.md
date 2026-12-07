@@ -41,13 +41,16 @@ Done when `git status` is clean and `HEAD` is the PR head.
 Read the round (below) once before the first wait, and triage anything already open. Then wait,
 and end your turn. No subagent, and no `sleep` in the foreground:
 
-- **In T3 Code** (the `watch_pull_request` tool is available): call it on the PR. T3 wakes the
-  thread when a check fails, when the required checks pass, when someone else comments or
-  reviews (an edit to an earlier comment counts as a new one), and when the branch starts to
-  conflict. Only comments posted after the call wake you, which is why the round is read first.
-  The watch lasts across rounds and pushes until the PR merges or closes or you unwatch it; if a
-  wake says it ended, call it again. A delegated child cannot watch, so the babysit stays in the
-  session that owns the PR.
+- **In T3 Code** (the `watch_pull_request` tool is available): call it on the PR, with
+  `until: "merged"` when the merge is the agent's (the thread stays working until then). T3 wakes the thread when a check fails, when the
+  required checks pass, when every check has finished, when someone else comments or reviews
+  (an edit to an earlier comment counts as a new one), and when the branch starts to conflict.
+  Only comments posted after the call wake you, which is why the round is read first. When its
+  result's `next` says the checks already pass on this head, no wake will come for them: read the
+  round now and act on its row in this turn. The watch lasts
+  across rounds and pushes until the PR merges or closes or you unwatch it; if a wake says it
+  ended, call it again. A delegated child cannot watch, so the babysit stays in the session that
+  owns the PR.
 - **Outside T3**: run `gh pr checks <n> --watch` with Bash, `run_in_background: true` and a
   timeout of 7200000 ms. The command re-invokes you when every check has finished. It watches
   checks only: comments, reviews and conflicts surface when you read the round.
@@ -89,17 +92,17 @@ running-check row, not a new problem.
 **A check still running, in T3**: the watch does the waiting, and it stays silent in some cases,
 so take those on this wake, in this order:
 
-- a red check, an unresolved thread or an unanswered review-body finding: go to step 3 now, since
-  no wake follows when the remaining checks finish;
+- a red check, an unresolved thread or an unanswered review-body finding: go to step 3 now;
 - a head with no checks where CI runs, on the watch's wake that it still has none after 15
   minutes (no check wake comes for a run GitHub never created): close and reopen the PR once (`gh pr close <n> && gh pr reopen <n>`), which starts the run; a head still
   without checks on the next such wake is step 5 as BLOCKED;
 - a required check still running when `gh run view <run-id> --json status` reads `completed`:
-  `gh run rerun <run-id>` once, and end your turn; a refused rerun is step 5 as BLOCKED;
+  rerun it once (`ci_rerun` with its `check` name), and end your turn; a refused rerun is step 5
+  as BLOCKED;
 - other checks finished and a required one unreported: step 5 as BLOCKED, naming it;
 - `mergeStateStatus` `UNKNOWN` with nothing running: read the round once more, and if it still
   says `UNKNOWN`, step 5 as BLOCKED;
-- after a `gh run rerun`, with the required checks passed and only optional ones left to finish:
+- after a rerun, with the required checks passed and only optional ones left to finish:
   step 5 as BLOCKED, naming them.
 
 Otherwise end your turn: the next wake reads the round again. A message from the user is a wake
@@ -132,15 +135,18 @@ each claim against the code on the branch before choosing. Done when every item 
 Verifying a claim can take more than reading the code: when it is about what a tool or an API
 returns, run the call and read the real output before deciding.
 
-A red check is triaged from its log: `gh run view <run-id> --log-failed`, or
-`gh run view --job <job-id> --log-failed` for one job, both ids read from the check's link
-(`…/runs/<run-id>/job/<job-id>`). When GitHub does not name the job's steps, that prints the
-whole job, ending in container cleanup: the failure sits just before the last `##[error]` line.
+A red check is triaged from its log. In T3, `ci_logs` returns the tail of every failing check's
+log (200 lines; pass a larger `tailLines` when the tail misses the error). Outside T3,
+`gh run view <run-id> --log-failed`, or `gh run view --job <job-id> --log-failed` for one job,
+both ids read from the check's link (`…/runs/<run-id>/job/<job-id>`). When GitHub does not name
+the job's steps, the log is the whole job, ending in container cleanup: the failure sits just
+before the last `##[error]` line.
 
 - Caused by the diff: **fix**. A red review-record check is fixed in the PR body, by the record
   its log asks for, after running any review round it names.
-- A flake (a timeout, a runner or network error): `gh run rerun <run-id> --failed`, once per head
-  commit, once `gh run view <run-id> --json status` reads `completed`. While the run is still in
+- A flake (a timeout, a runner or network error): rerun the failed jobs (`ci_rerun` in T3,
+  `gh run rerun <run-id> --failed` outside), once per head commit, once `gh run view <run-id>
+  --json status` reads `completed`. While the run is still in
   progress GitHub refuses the rerun and no wake comes, so read the status again on the
   backstop's wake (step 2), at most twice; a run still in progress after that, or a refused
   rerun, is step 5 as BLOCKED. The same failure twice is not a flake.
@@ -161,8 +167,10 @@ whole job, ending in container cleanup: the failure sits just before the last `#
 4. Leave **ask** items unanswered on GitHub, and threads opened by a person untouched: those go
    to the user in step 5.
 
-Write every reply to a file and pass it with `-F body=@<file>` or `--body-file`, so review text
-never reaches the shell. Open it with the agent note, and read it for anything private before
+In T3, `pull_request_respond` posts each answer: with the thread's `reviewThreadId`, `body` and
+`resolved: true` it replies and resolves in one call, and without `reviewThreadId` it posts the
+top-level comment. Outside T3, write every reply to a file and pass it with `-F body=@<file>` or
+`--body-file`, so review text never reaches the shell. Open it with the agent note, and read it for anything private before
 posting it (both in the `pr` skill § Rules). The mutations are in [triage.md](triage.md#answering-the-round).
 
 Then go back to step 2, unless:
@@ -206,8 +214,9 @@ gh pr diff <n> --name-only |
 ```
 
 prints the files both changed. Any file printed: bring the branch up to date as step 4b does for
-`BEHIND`, and go back to step 2. Nothing printed: `gh pr merge <n> --squash --match-head-commit
-<headRefOid>`, the head the round read, so a later push is never merged unread. Read the round again either way: `MERGED` is step 5
+`BEHIND`, and go back to step 2. Nothing printed: merge at the head the round read, so a later push is never merged unread:
+in T3, `pull_request_merge` with `expectedHeadSha: <headRefOid>` and `method: "squash"`; outside T3, `gh pr merge <n> --squash --match-head-commit
+<headRefOid>`. Read the round again either way: `MERGED` is step 5
 as MERGED, and a refusal lands on its row (a new head or a late check waits again, `BEHIND` is
 step 4b). A refusal that reads "none of these" a second time is step 5 as BLOCKED, quoting
 GitHub's reason. When the merge is not the agent's, step 5 as READY.

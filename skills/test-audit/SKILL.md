@@ -93,7 +93,7 @@ edits a protected test beyond renaming it, and lists a low-signal one as an ask.
 
 ## Cadence
 
-Weekly: a T3 scheduled task per project, "Weekly test audit", on Mondays at 10:00, in a fresh
-thread on that project. A missed week leaves the watermark where it was, so the next run covers
+Weekly: a T3 scheduled task per project, "Weekly test audit", on Mondays at 11:00, in a fresh
+thread on that project. T3 skips a slot missed by more than 10 minutes; the user runs it by hand (`run_scheduled_task_now`). A missed week leaves the watermark where it was, so the next run covers
 both. A run's thread is its record: a thread with no report is a failed run, whatever the task's
 `lastRunStatus` says.

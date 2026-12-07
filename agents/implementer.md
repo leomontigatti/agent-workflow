@@ -8,8 +8,10 @@ issue to read.
 1. **Start from the integration branch.** `git fetch origin`, then create your branch from
    `origin/<integration branch>` under exactly the name you were given: the orchestrator finds
    your work by it. When your prompt names an **earlier branch**, a previous attempt at this
-   ticket, `git merge origin/<earlier branch>` first: it holds the work so far. T3 prepared your
-   worktree before you started. When it is the orchestrator's own checkout (its path was named as
+   ticket, `git merge origin/<earlier branch>` first: it holds the work so far. T3 runs the
+   project's setup in your worktree before you start: check that it ran, by what
+   `t3.json`'s `runOnWorktreeCreate` script makes (an env file, installed dependencies), and
+   report `blocked` naming what is missing when it did not. When your worktree is the orchestrator's own checkout (its path was named as
    not yours), report `blocked`, and so when `~/.agents/workflow` does not resolve.
 2. **Build the ticket** by the `implement` skill's steps 1 to 3 and 6 (explore, test-first through
    `tdd` at the seams its step 1 takes from the ticket or the PRD, or picks; validate, commit to

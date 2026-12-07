@@ -38,10 +38,14 @@ Write `/tmp/fan-out-<slug>/notes.md`, outside every repo:
   out exactly once.
 
 When a part changes something you cannot read from here (a secret, a dashboard, a setting
-outside the repo), the notes are a guess. Start one project alone in step 3, whatever its size,
-with one more line in its message: "Report what you found there in your thread before you
-change it, and wait." Read its report with `t3_thread_read`, add it to the notes, then start the
-rest.
+outside the repo), the notes are a guess. First probe one project: a `t3_thread_launch` like
+step 3's, with `clientRequestId` `fan-out-<slug>-<project>-probe`, a message that says "Read
+only: change nothing. Report what you find for § <project> of the notes with
+`t3_submit_output`.", and an `outputSchema` of `{type: "object", required: ["findings",
+"blocked"], properties: {findings: {type: "string"}, blocked: {type: "boolean"}}}`. Read it
+with `t3_thread_wait` and `untilOutput: true`, called again while it times out (each call holds
+at most 45 s); take `output` whenever it is there, a timed-out result included. Add the
+findings to the notes, then launch every project, the probed one too, in step 3.
 
 The notes are the single source of truth for what is shared, so the children stay in step. A
 question a child raises about shared wording is answered in the notes, then pointed at.
@@ -55,18 +59,23 @@ top-level thread: `t3_thread_launch` with
 - `workspaceStrategy`: `{type: "worktree", baseRef: "origin/<default>", startFromOrigin: true}`;
 - `clientRequestId`: `fan-out-<slug>-<project>`, so a retry returns the same thread;
 - `title`: the change and the project;
+- `outputSchema`: `{type: "object", required: ["pr", "validation"], properties: {pr: {type:
+  "string"}, validation: {type: "string"}}}`, the PR's URL (empty when blocked) and the
+  validation's outcome or the blocker;
 - `message`: pointers only:
 
 ```
 Notes: /tmp/fan-out-<slug>/notes.md (read it first; its shared names are exact)
 Your part: § <project>
 Run the `implement` skill, then commit, push, open your PR and babysit it.
+Once the PR is open or you are blocked, return {pr, validation} with `t3_submit_output`.
 <only when your part merges with the shared PR:> Leave the merge to the user.
 ```
 
 **Count the test runs first.** Every child runs its project's suite on this laptop: start at
 most two that run a full suite or a dev server at once, each next one after one of them has
-reported its validation finished or that it is blocked.
+returned its output (`t3_thread_wait` with `untilOutput: true`): its validation finished, or it
+is blocked.
 
 Invoking this skill and agreeing to the step 1 list is the user's whole go-ahead for these
 threads: launch every **in** project without asking again. Each child opens and babysits its

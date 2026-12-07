@@ -18,7 +18,6 @@ sits in) and its **Breaks if** / **Would improve if** clauses cut to one line.
 """
 
 import argparse
-import base64
 import difflib
 import json
 import os
@@ -91,17 +90,31 @@ def releases():
     return sorted(json.loads(out), key=lambda r: r["publishedAt"])
 
 
+CLONE = os.path.join(STATE_DIR, "t3code.git")
+
+
+def git(*args):
+    return subprocess.run(["git", "-C", CLONE, *args], check=True, capture_output=True, text=True).stdout
+
+
+def fetch():
+    """A local blobless clone of T3, so the watched diff costs no API calls (a month of builds
+    is hundreds of files, past the API's rate limit)."""
+    if not os.path.isdir(CLONE):
+        os.makedirs(STATE_DIR, exist_ok=True)
+        subprocess.run(["git", "clone", "-q", "--bare", "--filter=blob:none",
+                        f"https://github.com/{REPO}.git", CLONE], check=True)
+    git("fetch", "-q", "--tags", "origin", "+refs/heads/main:refs/heads/main")
+
+
 def tree(sha):
-    out = gh("api", f"repos/{REPO}/git/trees/{sha}?recursive=1", "-q", ".tree[] | select(.type==\"blob\") | .path")
-    return set(out.split())
+    return set(git("ls-tree", "-r", "--name-only", sha).split("\n")) - {""}
 
 
 def content(path, sha):
-    try:
-        out = gh("api", f"repos/{REPO}/contents/{path}?ref={sha}", "-q", ".content")
-    except subprocess.CalledProcessError:
-        return None
-    return base64.b64decode(out).decode("utf-8", "replace")
+    """The file at sha. Called only for a path in that commit's tree, so a failed read (a blob
+    the blobless clone cannot fetch) stops the run rather than drop the file from the diff."""
+    return git("show", f"{sha}:{path}")
 
 
 def clip(text):
@@ -196,9 +209,14 @@ def main():
     for name in os.listdir(a.out):
         os.remove(os.path.join(a.out, name))
 
-    items, seen = [], set()
+    items, seen, gone = [], set(), []
     for r in span:
-        body = gh("release", "view", r["tagName"], "-R", REPO, "--json", "body", "-q", ".body")
+        try:
+            body = gh("release", "view", r["tagName"], "-R", REPO, "--json", "body", "-q", ".body")
+        except subprocess.CalledProcessError:
+            # A listed release can be deleted before it is read; its PRs reach a later one.
+            gone.append(r["tagName"])
+            continue
         for line in body.splitlines():
             m = PR_LINE.match(line.strip())
             if m and m.group(3) not in seen:
@@ -208,6 +226,7 @@ def main():
     out.add("release-items", "md", [("", item + "\n") for item in items])
 
     old_sha, new_sha = sha_of(since), sha_of(installed)
+    fetch()
     old_tree, new_tree = tree(old_sha), tree(new_sha)
     paths = set(WATCHED_PATHS)
     for d in WATCHED_DIRS:
@@ -230,6 +249,8 @@ def main():
 
     print(f"RANGE: {since} ({old_sha}) -> {installed} ({new_sha}), {len(span)} {ch} releases")
     print(f"RELEASE ITEMS: {len(items)}")
+    if gone:
+        print(f"SKIPPED: {len(gone)} releases no longer readable: {', '.join(gone)}")
     print(f"WATCHED SOURCE: {len(changed)} changed")
     print(f"PARTS: {len(out.rows)}, listed in {index}")
     for c in changed:

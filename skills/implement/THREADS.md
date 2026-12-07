@@ -3,9 +3,11 @@
 The rules every shared skill assumes about where a session works. Local sessions run inside T3
 Code, and every thread gets its own git worktree and branch: `t3.json` sets
 `defaultThreadEnvMode` to `worktree`, and its `runOnWorktreeCreate` script prepares a new worktree
-before the agent starts. A worktree T3 rebuilt on resume, after its storage cleanup removed it,
-gets no setup: it holds the tracked files and nothing setup or first use made. New work on a
-merged thread goes in a new thread, which gets a set-up worktree. The main checkout stays on the
+before the agent starts, and again when it rebuilds a worktree its storage cleanup removed. New
+work on a merged thread goes in a new thread. Agent threads run in Full access and default mode,
+which is also what lets T3 run setup for the worktree children a thread starts
+(`delegate_task` with `isolation: "worktree"`, `t3_thread_launch`): a thread below it would get
+children without setup. The main checkout stays on the
 default branch and is nobody's working directory: T3's Automatically pull keeps it current only
 while it is clean and on that branch.
 
@@ -29,10 +31,10 @@ while it is clean and on that branch.
   thread starts, so read it with `git branch --show-current`, never from the worktree's folder
   name. A session that renames it or creates one uses `feat/`, `fix/`, `docs/`, `chore/`,
   `refactor/`, `research/` or `prototype/`.
-- **One thread, one branch, one PR.** T3 links a PR that `gh pr create` opens to the thread that
-  ran it, shows its status and settles the thread when it merges. A PR opened another way (`gh
-  api`, a loop creating several) is linked with the `link_pull_request` tool, as is one missing
-  from `list_thread_pull_requests`. To keep working on an existing PR, start the thread on
+- **One thread, one branch, one PR.** `pull_request_create` links the PR it opens to the thread,
+  and T3 shows its status. A PR opened another way (`gh pr create`, `gh api`, a loop creating
+  several) is linked with the `link_pull_request` tool, as is one missing from
+  `list_thread_pull_requests`. To keep working on an existing PR, start the thread on
   that branch (or link the PR) instead of checking it out in another worktree. Link each issue the
   thread works on or files with the `link_issue` tool, by its URL, so T3 shows it beside the
   thread.
