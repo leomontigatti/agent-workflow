@@ -54,6 +54,37 @@ def _paren_end(text, i, depth):
     return None
 
 
+def _brace_end(text, i):
+    """The index just past the `}` closing a `${` whose body starts at i, or None."""
+    depth, n = 1, len(text)
+    while i < n:
+        c = text[i]
+        if c == "\\":
+            i += 2
+        elif c == "'":
+            j = text.find("'", i + 1)
+            if j < 0:
+                return None
+            i = j + 1
+        elif c == '"':
+            i += 1
+            while i < n and text[i] != '"':
+                i += 2 if text[i] == "\\" else 1
+            if i >= n:
+                return None
+            i += 1
+        elif text.startswith("$(", i):
+            i = _substitution_end(text, i + 2)
+            if i is None:
+                return None
+        else:
+            depth += {"{": 1, "}": -1}.get(c, 0)
+            i += 1
+            if depth == 0:
+                return i
+    return None
+
+
 def _substitution_end(text, i):
     """The index just past the `)` closing a `$(` whose body starts at i, or None: the body is
     lexed as the shell lexes it, so its quotes, comments and heredocs hold no false `)`."""
@@ -152,11 +183,11 @@ def _tokens(text, lenient=False, start=0, nested=False):
             skip = True
             continue
         if text.startswith("${", i):
-            j = text.find("}", i + 2)
-            if j < 0:
+            j = _brace_end(text, i + 2)
+            if j is None:
                 return None
-            word.append(text[i:j + 1])
-            started, i = True, j + 1
+            word.append(text[i:j])
+            started, i = True, j
             continue
         if text.startswith("$((", i) or (not started and text.startswith("((", i)):
             start = i + (3 if c == "$" else 2)
