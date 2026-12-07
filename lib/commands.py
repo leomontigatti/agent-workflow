@@ -20,34 +20,51 @@ class _Op(str):
     """An operator, told apart from a quoted word with the same text (`';'`)."""
 
 
+def _quoted_end(text, i):
+    """The index just past the quote, substitution or expansion opening at i, None when it is
+    left open, or i itself when none opens there."""
+    n = len(text)
+    if text.startswith("$'", i):
+        i += 2
+        while i < n and text[i] != "'":
+            i += 2 if text[i] == "\\" else 1
+        return i + 1 if i < n else None
+    if text[i] == "'":
+        j = text.find("'", i + 1)
+        return j + 1 if j >= 0 else None
+    if text[i] == '"':
+        i += 1
+        while i < n and text[i] != '"':
+            if text.startswith(("$(", "${"), i):
+                i = _quoted_end(text, i)
+                if i is None:
+                    return None
+                continue
+            i += 2 if text[i] == "\\" else 1
+        return i + 1 if i < n else None
+    if text.startswith("$((", i):
+        return _paren_end(text, i + 3, 2)
+    if text.startswith("$(", i):
+        return _substitution_end(text, i + 2)
+    if text.startswith("${", i):
+        return _brace_end(text, i + 2)
+    return i
+
+
 def _paren_end(text, i, depth):
     """The index just past the parenthesis closing `depth` open ones before i, or None."""
     n = len(text)
     while i < n:
-        c = text[i]
-        if c == "'":
-            j = text.find("'", i + 1)
-            if j < 0:
-                return None
-            i = j + 1
-            continue
-        if c == '"':
-            i += 1
-            while i < n and text[i] != '"':
-                if text.startswith("$(", i):
-                    i = _paren_end(text, i + 2, 1)
-                    if i is None:
-                        return None
-                    continue
-                i += 2 if text[i] == "\\" else 1
-            if i >= n:
-                return None
-            i += 1
-            continue
-        if c == "\\":
+        if text[i] == "\\":
             i += 2
             continue
-        depth += {"(": 1, ")": -1}.get(c, 0)
+        j = _quoted_end(text, i) if text[i] in "'\"$" else i
+        if j is None:
+            return None
+        if j != i:
+            i = j
+            continue
+        depth += {"(": 1, ")": -1}.get(text[i], 0)
         i += 1
         if depth == 0:
             return i
@@ -55,33 +72,19 @@ def _paren_end(text, i, depth):
 
 
 def _brace_end(text, i):
-    """The index just past the `}` closing a `${` whose body starts at i, or None."""
-    depth, n = 1, len(text)
+    """The index just past the `}` closing a `${` whose body starts at i, or None. Only a nested
+    `${` opens another level; a bare `{` is data (`${json%%{*}`)."""
+    n = len(text)
     while i < n:
-        c = text[i]
-        if c == "\\":
+        if text[i] == "\\":
             i += 2
-        elif c == "'":
-            j = text.find("'", i + 1)
-            if j < 0:
-                return None
-            i = j + 1
-        elif c == '"':
-            i += 1
-            while i < n and text[i] != '"':
-                i += 2 if text[i] == "\\" else 1
-            if i >= n:
-                return None
-            i += 1
-        elif text.startswith("$(", i):
-            i = _substitution_end(text, i + 2)
-            if i is None:
-                return None
-        else:
-            depth += {"{": 1, "}": -1}.get(c, 0)
-            i += 1
-            if depth == 0:
-                return i
+            continue
+        if text[i] == "}":
+            return i + 1
+        j = _quoted_end(text, i) if text[i] in "'\"$" else i
+        if j is None:
+            return None
+        i = j if j != i else i + 1
     return None
 
 
@@ -148,8 +151,8 @@ def _tokens(text, lenient=False, start=0, nested=False):
             i += 1
             stop = '"' if not lenient or re.search(r'(?<!\\)"', text[i:]) else '"\n'
             while i < n and text[i] not in stop:
-                if text.startswith("$(", i):
-                    j = _substitution_end(text, i + 2)
+                if text.startswith(("$(", "${"), i):
+                    j = _quoted_end(text, i)
                     if j is not None:
                         word.append(text[i:j])
                         i = j
@@ -184,19 +187,17 @@ def _tokens(text, lenient=False, start=0, nested=False):
             continue
         if text.startswith("${", i):
             j = _brace_end(text, i + 2)
-            if j is None:
-                return None
-            word.append(text[i:j])
-            started, i = True, j
-            continue
+            if j is not None:
+                word.append(text[i:j])
+                started, i = True, j
+                continue
         if text.startswith("$((", i) or (not started and text.startswith("((", i)):
             start = i + (3 if c == "$" else 2)
             j = _paren_end(text, start, 2)
-            if j is None:
-                return None
-            word.append(text[i:j])
-            started, i = True, j
-            continue
+            if j is not None:
+                word.append(text[i:j])
+                started, i = True, j
+                continue
         if text.startswith("<<", i):
             end_word()
             i += 2

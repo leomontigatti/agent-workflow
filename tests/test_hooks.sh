@@ -159,6 +159,12 @@ check blocked 'git commit -m "$(echo "fix(api):" ${TITLE:-fix #123})" -n'
 check blocked "git commit -m \${TITLE:-'fix: handle } in JSON'} -n"
 # shellcheck disable=SC2016
 check allowed "printf '%s' \${X:-'a; git push --no-verify'}"
+# shellcheck disable=SC2016
+check blocked 'prefix=${json%%{*}; git commit -n -m update'
+# shellcheck disable=SC2016
+check blocked "git commit -m \${TITLE:-\$'It\\'s ready'} -n"
+# shellcheck disable=SC2016
+check blocked 'git commit -m ${TITLE:-"$(printf "%s" "Handle { in JSON")"} -n'
 check blocked $'echo $(( $(printf \'%s\' 1; : \'(\') + 2 ))\ngit push --no-verify'
 check allowed $'cat <<END\\ MARK\nEND\ngit commit --no-verify\nEND MARK'
 check blocked $'cat <<"END MARK"\nx\nEND MARK\ngit commit --no-verify'
