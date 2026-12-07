@@ -169,6 +169,17 @@ check blocked $'echo $(( $(printf \'%s\' 1; : \'(\') + 2 ))\ngit push --no-verif
 check allowed $'cat <<END\\ MARK\nEND\ngit commit --no-verify\nEND MARK'
 check blocked $'cat <<"END MARK"\nx\nEND MARK\ngit commit --no-verify'
 
+# T3's PR tools: the same check, on the MCP tool's own arguments.
+# tcheck <blocked|allowed> <tool name> <tool_input JSON> [cwd]
+tcheck() {
+  local want="$1" name="$2" input="$3" cwd="${4:-$tmp/work}" code=0
+  jq -n --arg n "$name" --argjson i "$input" --arg d "$cwd" '{tool_name: $n, tool_input: $i, cwd: $d}' |
+    "$hook" >/dev/null 2>&1 || code=$?
+  local got="crashed"
+  [ "$code" -eq 0 ] && got=allowed
+  [ "$code" -eq 2 ] && got=blocked
+  if [ "$got" = "$want" ]; then echo "ok   $want: $name $input"; else echo "FAIL want $want, got $got (exit $code): $name $input"; fail=1; fi
+}
 # The review-record check, from a repo that follows the workflow and one that does not.
 mkdir -p "$tmp/work/docs/agents"
 printf '# Review\n' >"$tmp/work/docs/agents/review.md"
@@ -195,6 +206,9 @@ chmod +x "$tmp/gh/gh"
 PATH="$tmp/gh:$PATH" check blocked "gh pr ready --undo=f"
 PATH="$tmp/gh:$PATH" check allowed "gh pr ready --undo"
 : >"$tmp/gh.log"
+GH_REPO='' PATH="$tmp/gh:$PATH" check blocked "gh pr ready release/README"
+if grep -q "pr view release/README " "$tmp/gh.log"; then echo "ok   a ready looks up the branch it names"; else echo "FAIL a ready dropped its branch:"; cat "$tmp/gh.log"; fail=1; fi
+: >"$tmp/gh.log"
 PATH="$tmp/gh:$PATH" check allowed "gh pr ready 42 --repo other/project"
 if [ -s "$tmp/gh.log" ]; then echo "FAIL a ready in another repo looked a PR up"; fail=1; else echo "ok   a ready in another repo is left to CI"; fi
 origin_url="$(git -C "$tmp/work" remote get-url origin)"
@@ -205,6 +219,40 @@ printf '#!/usr/bin/env bash\necho "$GH_REPO $*" >>"%s/gh.log"\ncase "$*" in *".n
 : >"$tmp/gh.log"
 GH_REPO=other/project PATH="$tmp/gh:$PATH" check blocked "gh pr ready 42 --repo Owner/Project"
 if grep -v "^Owner/Project " "$tmp/gh.log" | grep -q .; then echo "FAIL a lookup left the --repo PR:"; cat "$tmp/gh.log"; fail=1; else echo "ok   both lookups target the --repo PR"; fi
+# gh takes a PR URL's repo over --repo.
+GH_REPO='' PATH="$tmp/gh:$PATH" check blocked "gh pr ready -Rother/project https://github.com/owner/project/pull/42"
+GH_REPO='' PATH="$tmp/gh:$PATH" check blocked "gh pr ready --repo other/project https://github.com/owner/project/pull/42"
+: >"$tmp/gh.log"
+GH_REPO='' PATH="$tmp/gh:$PATH" check blocked "gh pr ready https://ghe.example.com:443/owner/project/pull/42"
+if [ "$(grep -c "^ghe.example.com/owner/project " "$tmp/gh.log")" -eq 2 ] && [ "$(wc -l <"$tmp/gh.log")" -eq 2 ]; then echo "ok   both of a PR URL's lookups stay on its host"; else echo "FAIL a PR URL's lookups:"; cat "$tmp/gh.log"; fail=1; fi
+: >"$tmp/gh.log"
+GH_REPO='' PATH="$tmp/gh:$PATH" check allowed "gh pr ready https://github.com/other/project/pull/42"
+if [ -s "$tmp/gh.log" ]; then echo "FAIL a ready of another repo's PR URL looked it up"; fail=1; else echo "ok   a ready of another repo's PR URL is left to CI"; fi
+: >"$tmp/gh.log"
+GH_REPO=other/project PATH="$tmp/gh:$PATH" check blocked "gh pr ready 42 -dRowner/project"
+if grep -v '^ ' "$tmp/gh.log" | grep -q .; then echo "FAIL an unreadable repo was not looked up in the checkout's:"; cat "$tmp/gh.log"; fail=1; else echo "ok   an unreadable repo is looked up in the checkout's"; fi
+# A PR opened in another repo is checked by that repo's CI, not against this checkout.
+check allowed "gh pr create --repo other/project --title 'docs: x' --body-file body.md"
+check allowed "gh pr create -R github.com/other/project --title 'docs: x' --body 'no record'"
+check blocked "gh pr create --repo Owner/Project --title 'docs: x' --body-file body.md"
+check allowed "gh pr create -Rother/project --title 'docs: x' --body-file body.md"
+check allowed "gh pr create -R=other/project --title 'docs: x' --body-file body.md"
+check blocked "gh pr create -Rowner/project --title 'docs: x' --body-file body.md"
+check blocked "gh pr create --repo github.com/owner/project --title 'docs: x' --body-file body.md"
+check blocked "gh pr create --repo https://github.com/owner/project --title 'docs: x' --body-file body.md"
+check blocked "gh pr create --repo ghe.example.com/owner/project --title 'docs: x' --body-file body.md"
+check blocked "gh pr create --repo 'https://github.com/owner/project#readme' --title 'docs: x' --body-file body.md"
+check blocked "gh pr create --repo 'https://github.com/owner/project?tab=readme' --title 'docs: x' --body-file body.md"
+check blocked "gh pr create --repo https://github.com/owner/projec%74 --title 'docs: x' --body-file body.md"
+check blocked "gh pr create --repo other/project -fRowner/project --title 'docs: x' --body-file body.md"
+# shellcheck disable=SC2016
+check blocked 'gh pr create --repo "$target_repo" --title "docs: x" --body-file body.md'
+git -C "$tmp/work" remote set-url origin ssh://git@ssh.github.com:443/owner/project.git
+check blocked "gh pr create --repo github.com/owner/project --title 'docs: x' --body-file body.md"
+git -C "$tmp/work" remote set-url origin https://github.com/owner/project.git
+git -C "$tmp/work" remote remove origin
+check blocked "gh pr create --repo other/project --title 'docs: x' --body-file body.md"
+git -C "$tmp/work" remote add origin https://github.com/owner/project.git
 git -C "$tmp/work" remote set-url origin "$origin_url"
 check allowed "gh pr view"
 sha="$(git -C "$tmp/work" rev-parse --short HEAD)"
@@ -215,17 +263,6 @@ check allowed "gh pr create --title=--pr --body-file body.md"
 check allowed "gh pr create --title=--base --body-file body.md"
 mkdir -p "$tmp/plain" && git -C "$tmp/plain" init -q
 
-# T3's PR tools: the same check, on the MCP tool's own arguments.
-# tcheck <blocked|allowed> <tool name> <tool_input JSON> [cwd]
-tcheck() {
-  local want="$1" name="$2" input="$3" cwd="${4:-$tmp/work}" code=0
-  jq -n --arg n "$name" --argjson i "$input" --arg d "$cwd" '{tool_name: $n, tool_input: $i, cwd: $d}' |
-    "$hook" >/dev/null 2>&1 || code=$?
-  local got="crashed"
-  [ "$code" -eq 0 ] && got=allowed
-  [ "$code" -eq 2 ] && got=blocked
-  if [ "$got" = "$want" ]; then echo "ok   $want: $name $input"; else echo "FAIL want $want, got $got (exit $code): $name $input"; fail=1; fi
-}
 record="$(cat "$tmp/work/body.md")"
 tcheck allowed mcp__t3-code__pull_request_create "$(jq -cn --arg b "$record" '{title: "docs: x", body: $b}')"
 tcheck blocked mcp__t3-code__pull_request_create '{"title": "docs: x", "body": "no record"}'

@@ -10,7 +10,8 @@
 # HEAD (or against the worktree of its `head` branch), and `pull_request_update` with `ready: true`
 # checks the PR. A missing or stale `## Review` record blocks the call with the
 # check's own message, so the record is fixed before the PR exists rather than after CI fails.
-# A draft opens unchecked: its record is checked when it turns ready. A body given inline is
+# A draft opens unchecked: its record is checked when it turns ready. A PR in another repo than
+# the checkout's (`gh`'s `--repo`) is left to that repo's CI. A body given inline is
 # checked too; one `gh` would write itself (`--fill`, an editor) cannot be read, and is blocked.
 
 set -euo pipefail
@@ -24,6 +25,7 @@ here="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.."
 
 python3 -I - "$input" "$here" <<'PY'
 import json, os, re, subprocess, sys, tempfile
+from urllib.parse import unquote
 sys.path.insert(0, os.path.join(sys.argv[2], "lib"))
 from commands import commands
 
@@ -44,8 +46,29 @@ FALSE = {"0", "f", "F", "false", "FALSE", "False"}  # what gh reads as false in 
 def origin_repo():
     """The checkout's origin as owner/name, or None."""
     url = subprocess.run(["git", "-C", cwd, "remote", "get-url", "origin"], capture_output=True, text=True).stdout
-    found = re.search(r"[:/]([^/:]+/[^/]+?)(?:\.git)?/?$", url.strip())
-    return found.group(1).lower() if found else None
+    return owner_name(url)
+
+
+def owner_name(repo):
+    """The owner/name a remote URL or gh's [HOST/]OWNER/REPO ends in, lowercased, or None."""
+    path = unquote(re.split(r"[?#]", repo.strip())[0]).lower()
+    found = re.search(r"([^/:]+/[^/]+?)(?:\.git)?/?$", path)
+    return found.group(1) if found else None
+
+
+def another_repo(repo):
+    """Whether repo, as gh's --repo takes it, names another repo than the checkout's origin.
+
+    Another repo's PR is not this checkout's to check: its HEAD and worktrees are elsewhere, and
+    that repo's own CI checks the record. Only owner/name is compared: a host has many spellings
+    (an SSH alias, ssh.github.com, gh's default host), and a same-named repo on another host is
+    checked here, which blocks rather than lets an unreviewed PR by. So does a repo the hook
+    cannot read, such as one the shell expands from a variable, and any repo when the checkout's
+    origin cannot be read."""
+    if not repo or "$" in repo or "`" in repo:
+        return False
+    name, origin = owner_name(repo), origin_repo()
+    return None not in (name, origin) and name != origin
 
 
 def parse(args):
@@ -55,6 +78,15 @@ def parse(args):
         if a == "--":
             positional += list(it)
             break
+        # A short option with its value attached, as gh reads `-Rowner/name` and `-R=owner/name`.
+        if not a.startswith("--") and len(a) > 2 and a[:2] in VALUED:
+            opts[VALUED[a[:2]]] = a[2:].removeprefix("=")
+            continue
+        # Grouped short flags (`-fRowner/name`) are not unpicked: one that may set the repo makes it
+        # unreadable, so the PR is checked.
+        if a.startswith("-") and not a.startswith("--") and len(a) > 2 and "R" in a:
+            opts["--repo"] = "$"
+            continue
         name, eq, value = a.partition("=") if a.startswith("--") else (a, "", "")
         name = VALUED.get(name, FLAGS.get(name, name))
         if name in VALUED.values() or name == "--recover":
@@ -73,13 +105,21 @@ def follows_workflow(where):
 
 def check_ready(target, repo):
     """Check the record of the PR that target (a number, URL or branch; None: the branch's) names."""
-    # Another repo's PR is not this checkout's to check; CI's review-record check covers it.
-    if repo and repo.lower().removeprefix("github.com/") != origin_repo():
+    # gh takes a PR URL's repo over --repo.
+    url = re.match(r"https?://([^/:]+)(?::\d+)?/([^/]+/[^/]+)/pull/\d+", target or "")
+    if url:
+        repo = "/".join(url.groups())  # HOST/OWNER/REPO, so the lookups stay on the URL's host
+    if another_repo(repo):
         return None
     # gh resolves the target to the PR's number.
     view = ["gh", "pr", "view", *([target] if target else []), "--json", "number", "-q", ".number"]
-    # The repo the call targets, for both lookups: its own, else GH_REPO, else the checkout's.
-    env = {**os.environ, "GH_REPO": repo} if repo else None
+    # The repo the call targets, for both lookups: its own, else GH_REPO, else the checkout's. One
+    # the hook cannot read is in doubt, so the PR is looked up in the checkout's repo.
+    env = None
+    if repo and ("$" in repo or "`" in repo):
+        env = {k: v for k, v in os.environ.items() if k != "GH_REPO"}
+    elif repo:
+        env = {**os.environ, "GH_REPO": repo}
     try:
         resolved = subprocess.run(view, cwd=cwd, capture_output=True, text=True, env=env)
     except FileNotFoundError:
@@ -118,7 +158,7 @@ def check(args):
         if opts.get("--undo"):
             return None
         return check_ready(positional[0] if positional else None, opts.get("--repo"))
-    if opts.get("--draft") is True:
+    if opts.get("--draft") is True or another_repo(opts.get("--repo")):
         return None
     body_file = opts.get("--body-file")
     body = opts.get("--body")
