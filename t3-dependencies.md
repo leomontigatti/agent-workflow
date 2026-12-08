@@ -757,7 +757,7 @@ T3 source paths below are in pingdotgg/t3code.
   thread's preview pane, where the user drives it live, and the user's preview annotations on an
   element reach the agent as `t3-context://v1/preview-annotation/…` links in their message.
   Measured on 0.1.10-nightly.20261114.4682: rubens #256's prototype pilot on 2026-11-15 (one round
-  of annotated changes, then the pick), and a page served on `instabox-sarasa` showed and clicked
+  of annotated changes, then the pick), and a page served on a linked machine showed and clicked
   in a delegated child's pane opened from this machine (`runtime: "server"`, headless, reporting
   `visible: false`). Only the live view is relied on: captures stay with the browser CLI
   (`preview-tools-verification`). Since pingdotgg/t3code#49230 `preview_open` and
@@ -1065,9 +1065,7 @@ T3 source paths below are in pingdotgg/t3code.
   reads or moves a file between environments (0.1.7-nightly.20261103.4138):
   `t3_attachment_prepare_upload` uploads to the caller's own server, and
   `t3_thread_send_attachments` sends to a thread there.
-- **Used by:** `skills/implement/FINISH.md` § 7; `skills/retro/SKILL.md` § Steps (step 2 scopes
-  each machine `t3_environment_links` lists as reachable, and reads its transcripts there with
-  `instabox exec`, since no T3 tool reads them across environments)
+- **Used by:** `skills/implement/FINISH.md` § 7
 - **Would improve if:** T3 renders a remote child's file in the parent's thread, or a tool fetches a
   file from a linked environment; then the copy step goes away.
 - **Watch:** no upstream issue yet; check each update's MCP tool list for a cross-environment file
@@ -1266,6 +1264,38 @@ T3 source paths below are in pingdotgg/t3code.
   `~/.t3/workflows`, outside the repo.
 - **Watch:** `apps/server/src/mcp/toolkits/workflow/tools.ts` and the workflow schedule's missed-slot
   rule
+
+### ephemeral-environments
+
+- **Workaround:** threads and their agents run on the laptop. The user wants Capy's model inside T3:
+  threads start on an always-on T3 server, and each long task gets a disposable cloud VM. Tried
+  from 2026-11-18 to 2026-11-25 by hand (a coordinator VM, cloud VMs linked and delegated to,
+  a script to create and wake them) and taken down; on 2026-12-08 the user chose to wait for T3
+  rather than build it again. What T3 lacks for it:
+  - A child delegated to a linked machine keeps its transcript there only, so a deleted VM takes
+    it along, and `retro`, which reads `~/.claude/projects` and `~/.codex/sessions` on its own
+    machine, never sees it.
+  - Nothing wakes a stopped VM, and linking a new one and refreshing its sign-ins after a resume
+    is script work.
+  - `delegate_task` over a link refuses `isolation: "worktree"`, so a VM holds one task per repo.
+  - Untested: whether element picking and annotations work on a dev server on another machine,
+    which 0.1.11 tunnels to the desktop app (`docs/user/remote-access.md` § Browser on a remote
+    environment). Prototypes stay on the laptop until that is tried.
+- **Used by:** nothing yet
+- **Would improve if:** T3 creates, stops, resumes and deletes machines through a provider, keeps
+  the transcript of a thread on such a machine on the server that links it, wakes the machine when
+  a thread there continues, and handles the link and sign-ins itself: points 1 to 5 of
+  pingdotgg/t3code#47266. Point 2 alone fixes `retro`.
+- **Watch:** pingdotgg/t3code#47266 (open; filed 2026-12-02 by a maintainer, whose own workflows run
+  each on a Boat VM through a 540-line script). Sandbox-provider PRs #27950, #28238, #33116 and
+  #27122 were closed for lacking maintainer approval (discussion #27949). Outside T3, read
+  2026-12-08: `OmarAlex24/t3-boat-sentinel` (MIT, one maintainer) shows one T3 environment
+  that gives each chat its own Boat VM, keeps an asleep chat readable and renders its previews on
+  the desktop, but it proxies T3's RPC, so a nightly can break it, and needs a Cloudflare Tunnel;
+  exe.dev's t3exe (MIT) is an MCP server that creates a VM, links it, delegates and deletes it
+  after 15 idle minutes. Boat (docs.boat.dev/limits): billed per second, a $20 monthly minimum
+  covering about 555 hours of 4 vCPU / 8 GB, no compute charge while stopped but no pause
+  (memory survives a stop for 10 minutes), disks kept 14 days, 200 starts a day on that plan.
 
 ## Ready
 
