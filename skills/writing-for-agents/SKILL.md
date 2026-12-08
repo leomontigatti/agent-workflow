@@ -42,6 +42,8 @@ Push too little down and the top bloats; push too much and you hide material the
 
 **Sprawl** is the failure mode here: a document simply too long, even when every line is live and unique. Attention thins across the excess, and every extra line is one more to keep relevant. The cure is the ladder: disclose reference behind pointers, and split by branch or sequence so each path carries only what it needs.
 
+**Tables** hold short cells only: a word, a name, a number, a short phrase. A row whose cell runs to a sentence becomes a list item (`- **name**: text`). Formatters pad every row of a Markdown table to its widest cell, so one long cell multiplies the table's bytes and can push the rest of the file past a single read; a list grows only by the line it adds.
+
 ## Steps and completion criteria
 
 Every step ends on a **completion criterion**, the condition that tells the agent the work is done. Two properties make it a lever:
