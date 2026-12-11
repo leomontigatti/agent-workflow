@@ -40,7 +40,7 @@ A numbered list of user stories. Each user story should be in the format of:
 1. As a mobile bank customer, I want to see balance on my accounts, so that I can make better informed decisions about my spending
 </user-story-example>
 
-Done when every actor, flow and edge case the conversation named has its story.
+Done when every actor, flow and edge case the conversation named or the codebase read showed has its story.
 
 ## Implementation Decisions
 
