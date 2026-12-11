@@ -448,3 +448,14 @@ The checker at github.com/leostera/spock (MIT, v0.13.0, npm and crates.io `spock
 | Id | Idea | Verdict | Where or why |
 | -- | ---- | ------- | ------------ |
 | `spock:trace-conformance` | Check recorded runs of a protocol's code against its model, and fail when the runs take a step the model lacks or never reach one it has. | later | It closes the gap `everystate:formal-verification` names: the checker checks the model, not the code. In the first trial the outbox model passed while leomontigatti/rubens#283 was open, because it had no requeue step. The checker itself buys nothing over everystate: our models are small and finish quickly, TLA+ is a standard that Java TLC also runs, and a `.spock` spec is one maintainer's 0.x format. Its site and README also disagree on how many models it matches TLC on (176, 179, 180). Reopen on a protocol fix whose model passed while the code broke in a step the model lacks. The trial: port rubens's `OutboxAttendedAgain.tla`, record one outbox workers test, and see whether the trace catches a missing requeue step and how much instrumentation the code needs. |
+
+## Removing harness structure, from Anthropic (2026-12-11)
+
+The post "Unhobbling agent harnesses" on claude.dev (2026-12-08), read on the user's request, and the `/doctor prompt-audit` command it ships, run on this repo and on mirana. Not a watched source, so these rows carry `anthropic:`. Its numbers come from a toy benchmark with the patterns planted by its authors, none on our work. Verdicts marked proposed stand until this PR merges.
+
+| Id | Idea | Verdict | Where or why |
+| -- | ---- | ------- | ------------ |
+| `anthropic:drop-boosters` | Cut capitals, "refuse to give up" and "if in doubt, call the tool": effort is the effort setting's job. | adopted (proposed) | `diagnosing-bugs`, `to-spec`, `to-tickets`, `wayfinder`; the rule for authors is `skills/writing-for-agents/SKILL.md` § Pruning. |
+| `anthropic:delegation-by-need` | Say when a sub-agent is worth it; never send every lookup to one. | adopted (proposed) | `skills/grilling/SKILL.md`: a few reads stay inline, a wide search is delegated. |
+| `anthropic:single-completion-review` | One check of the finished work, not a reviewer per step. | declined (proposed) | Already the shape: `implement` step 5 reviews once, on the other family, and reviewer-recall measured it. The readback tier's yield is unmeasured: count its findings that became a fix in the `## Review` records before changing it. |
+| `anthropic:no-output-caps` | A fixed word cap on a report can cut findings on a large diff. | later (proposed) | The briefs' "Under 400 words" also go to Codex, and reviewer-recall measures them as written. When a reviewer-recall run compares "one line per finding, no preamble" against the cap. |
