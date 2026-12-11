@@ -77,9 +77,9 @@ to the project; the issues it files are its output.
    `{"judged": [{"file": …, "blob": …, "commit": …, "bug": …, "shape": …}]}`, one entry per
    judged file, `blob` from `git rev-parse <commit>:<file>`, merged with the entries already
    there. Copy each prover's diff out of its checkout before T3 removes it. Reply with the report
-   below: each proven ask in the plain words step 2 asks for (what breaks and for whom, how
+   below: each proven ask in the plain words `implement` step 2 asks for (what breaks and for whom, how
    likely, what the fix costs) with your pick, and each drop as its line. An issue is filed only
-   for an ask the user rules for, as step 2 says, carrying the prover's test and its failing
+   for an ask the user rules for, as `implement` step 2 says, carrying the prover's test and its failing
    output, or saying in its first line that it was confirmed by reading.
 
 ## Calibration
