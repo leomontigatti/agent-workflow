@@ -141,6 +141,15 @@ class UnusedTools(unittest.TestCase):
         self.assertEqual(names, ["new_tool", "actual_tool"])
         self.assertEqual(unresolved, ['a/tools.ts: Tool.make(base + "x")'])
 
+    def test_an_imported_name_is_read_from_its_module_only(self):
+        files = {"a/shared.ts": 'export const OLD = "actual_tool";'}
+        src = 'import { OLD as NAME } from "./shared";\nconst OLD = "local_tool";\nTool.make(NAME, {});'
+        self.assertEqual(changes.tool_names_in(src, "a/tools.ts", files.get), (["actual_tool"], []))
+
+    def test_a_comment_ends_at_its_own_close(self):
+        src = 'const make = Tool.make /* ref */;\nTool.make("first_tool", {});\nTool.make /* call */ ("second_tool", {});'
+        self.assertEqual(changes.tool_names_in(src, "a/tools.ts", {}.get), (["first_tool", "second_tool"], []))
+
     def test_a_namespaced_constant_is_read_from_its_module_only(self):
         files = {"a/shared.ts": 'export const NAME = "right";'}
         src = 'import * as X from "./shared";\nconst NAME = "wrong";\nTool.make(X.NAME, {});'
@@ -148,7 +157,7 @@ class UnusedTools(unittest.TestCase):
 
     def test_lists_the_tools_no_text_names_as_a_whole_word(self):
         texts = ["`read_issue` and mcp__t3-code__t3_thread_list",
-                 "pull_request_read_more other_t3_thread_search other_mcp__t3__html_render mcp__t3-code__get__html_render"]
+                 "pull_request_read_more other_t3_thread_search other_mcp__t3__html_render mcp__t3-code__get__html_render", "mcp__t3___read_issue"]
         self.assertEqual(changes.unused_tools(["read_issue", "t3_thread_list", "pull_request_read", "t3_thread_search",
                                                "html_render"], texts),
                          ["html_render", "pull_request_read", "t3_thread_search"])
