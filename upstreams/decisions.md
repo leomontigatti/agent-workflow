@@ -466,8 +466,8 @@ Verdicts marked proposed stand until this review's PR merges. Already decided, s
 
 | Id | Idea | Verdict | Where or why |
 | -- | ---- | ------- | ------------ |
-| `mattpocock-skills:tdd-mock-drift` | A boundary mock may not return, raise or write what the real dependency never would; its behaviour comes from a recorded response, docs or types, or a contract test. | adopted (proposed) | To do: `skills/tdd/mocking.md`, a section after "Don't mock". |
-| `mattpocock-skills:grilling-done-every-fact` | Grilling is done only when every fact a branch needed was looked up. | adopted (proposed) | To do: `skills/grilling/SKILL.md`, the done line. |
+| `mattpocock-skills:tdd-mock-drift` | A boundary mock may not return, raise or write what the real dependency never would; its behaviour comes from a recorded response, docs or types, or a contract test. | adopted (proposed) | `skills/tdd/mocking.md` § A mock says only what the real thing says (#233). |
+| `mattpocock-skills:grilling-done-every-fact` | Grilling is done only when every fact a branch needed was looked up. | adopted (proposed) | `skills/grilling/SKILL.md`, the done line; a fact out of reach goes to the user as an assumption (#234). |
 | `cvm:retired-names-lint` | A lint rule fails identifiers, strings and comments that name a retired domain term; migration tests exempt; the rule in the lint canary. | later (proposed) | When a retro finds a retired `GLOSSARY.md` term back in code; that project lands the rule by the fix ladder. |
 | `mattpocock-skills:wayfinder-decisions-heading` | Add a resolution's pointer under the map's `## Decisions so far` heading. | declined (proposed) | `skills/wayfinder/SKILL.md`'s map template already has that heading. |
 | `tstack:full-stop-wip-on-pushback` | On user pushback, turn the PR to draft with a `WIP:` title before investigating. | declined (proposed) | Rides on `tstack:full-stop` and `tstack:auto-merge-guard`, both declined. |
