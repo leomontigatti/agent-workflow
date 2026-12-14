@@ -17,6 +17,10 @@ version as reviewed.
 dependency file given, with its file and line, its status (the `## ` section it
 sits in) and its **Breaks if** / **Would improve if** clauses cut to one line.
 
+Collecting also writes `tools.txt`: every MCP tool T3's toolkits make at the
+installed commit. --digest then writes `unused-tools.md` beside it: each of those
+tools that no dependency file given and no shared skill, brief or hook names.
+
 --gate is the weekly scheduled task's gate script: it exits 10 (SKIP) only when
 `t3 --version` names the build STATE records as reviewed; any other answer, or
 any doubt, exits 0. The task's command, `python3 -I <this script> --gate;
@@ -79,6 +83,10 @@ WATCHED_PATHS = [
     "docs/user/permission-modes.md",
 ]
 
+TOOLKIT = re.compile(r"apps/server/src/mcp/toolkits/[^/]+/tools\.ts$")
+TOOL_MAKE = re.compile(r'Tool\.make\s*(?:/\*(?:(?!\*/)[\s\S])*\*/\s*)*\(\s*([^,]*?)\s*,')
+IMPORT = re.compile(r'import\s+(?:\{([^}]*)\}|\*\s+as\s+(\w+))\s+from\s+"([^"]+)"')
+ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", ".."))
 PR_LINE = re.compile(r"^\* (.+?) by @\S+ in (https://github\.com/\S+/pull/(\d+))\s*$")
 NAME_SHA = re.compile(r"\(([0-9a-f]{7,40})\)\s*$")
 CLAUSES = ("Breaks if", "Would improve if")
@@ -124,6 +132,78 @@ def content(path, sha):
     """The file at sha. Called only for a path in that commit's tree, so a failed read (a blob
     the blobless clone cannot fetch) stops the run rather than drop the file from the diff."""
     return git("show", f"{sha}:{path}")
+
+
+def module_path(spec, importer):
+    """Where an import's module lives in T3's tree: `@t3tools/<pkg>/<sub>` or a relative path."""
+    if spec.startswith("@t3tools/") and spec.count("/") >= 2:
+        _, pkg, sub = spec.split("/", 2)
+        return f"packages/{pkg}/src/{sub}" + ("" if sub.endswith(".ts") else ".ts")
+    if spec.startswith("."):
+        path = os.path.normpath(os.path.join(os.path.dirname(importer), spec))
+        return path if path.endswith(".ts") else path + ".ts"
+    return None
+
+
+def tool_names_in(source, path, read):
+    """The tool names a toolkit's `Tool.make` calls give, a constant followed one import deep
+    (`read(path)` gives a file's text or None); and each call it could not follow, so a tool
+    named that way is reported rather than lost."""
+    names, unresolved = [], []
+    for expr in TOOL_MAKE.findall(source):
+        expr = " ".join(expr.split())
+        literal = re.fullmatch(r'"([a-z0-9_]+)"', expr)
+        if literal:
+            names.append(literal.group(1))
+            continue
+        m = None
+        ident = re.fullmatch(r"([A-Za-z_]\w*)(?:\.([A-Za-z_]\w*))?", expr)
+        if ident:
+            head, member = ident.groups()
+            # An imported name lives only in its module (`X.NAME` in X's, `NAME` in the one it is
+            # imported from); a bare name no import gives is declared here.
+            where = []
+            last = member or head
+            for members, alias, spec in IMPORT.findall(source):
+                named = dict((a or o, o) for o, a in re.findall(r"(\w+)(?:\s+as\s+(\w+))?", members or ""))
+                if (alias == head) if member else head in named:
+                    target = module_path(spec, path)
+                    where.append((target and read(target)) or "")
+                    if not member:
+                        last = named[head]  # `import { OLD as NAME }`: the module declares OLD
+            if not where and not member:
+                where = [source]
+            elif not member:
+                # Trust the import only when the file names it nowhere but its imports and its
+                # Tool.make calls; any other use may be a local binding that shadows it.
+                rest = TOOL_MAKE.sub("", IMPORT.sub("", source))
+                if re.search(rf"(?<![\w$.]){re.escape(head)}(?![\w$])", rest):
+                    where = []
+            m = next((m for w in where for m in [re.search(rf"\b{re.escape(last)}\b\s*[:=]\s*\"([a-z0-9_]+)\"", w)] if m), None)
+        if m:
+            names.append(m.group(1))
+        else:
+            unresolved.append(f"{path}: Tool.make({expr})")
+    return names, unresolved
+
+
+def unused_tools(names, texts):
+    """The names no text holds as a whole token: bare, or as `mcp__<server>__<name>`."""
+    text = "\n".join(texts)
+    return sorted(n for n in set(names)
+                  if not re.search(rf"(?:^|[^A-Za-z0-9_])(?:mcp___?[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*_?__)?{re.escape(n)}(?![A-Za-z0-9_])", text, re.M))
+
+
+def shared_texts():
+    """The shared skills, briefs and hooks, read from this checkout."""
+    out = []
+    for d in ("skills", "agents", "hooks"):
+        for base, _, files in os.walk(os.path.join(ROOT, d)):
+            for f in files:
+                if f.endswith((".md", ".sh", ".py", ".json")):
+                    with open(os.path.join(base, f), encoding="utf-8", errors="replace") as fh:
+                        out.append(fh.read())
+    return out
 
 
 def clip(text):
@@ -193,6 +273,17 @@ def main():
         with open(path, "w", encoding="utf-8") as f:
             f.write(text)
         print(f"ENTRIES: {text.count(chr(10))} in {path}, {len(text)} chars")
+        tools = os.path.join(a.out, "tools.txt")
+        if os.path.exists(tools):
+            texts = shared_texts() + [open(p, encoding="utf-8").read() for p in a.digest]
+            lines = open(tools, encoding="utf-8").read().splitlines()
+            unused = unused_tools([n for n in lines if n and not n.startswith("UNRESOLVED ")], texts)
+            unresolved = [n for n in lines if n.startswith("UNRESOLVED ")]
+            path = os.path.join(a.out, "unused-tools.md")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("".join(f"- `{n}`\n" for n in unused)
+                        + "".join(f"- {u}: find its name in T3's source and judge it too\n" for u in unresolved))
+            print(f"UNUSED TOOLS: {len(unused)}" + (f", {len(unresolved)} UNRESOLVED" if unresolved else "") + f" in {path}")
         return
     if not a.installed:
         ap.error("the installed version is required")
@@ -272,6 +363,18 @@ def main():
                                                       f"a/{p}@{old_sha}", f"b/{p}@{new_sha}"))))
     out.add("watched", "diff", diffs)
     index = out.write_index()
+    def read(path):
+        return content(path, new_sha) if path in new_tree else None
+
+    tools, unresolved = set(), []
+    for p in sorted(new_tree):
+        if TOOLKIT.search(p):
+            names, missed = tool_names_in(content(p, new_sha), p, read)
+            tools |= set(names)
+            unresolved += missed
+    tools = sorted(tools)
+    with open(os.path.join(a.out, "tools.txt"), "w", encoding="utf-8") as f:
+        f.write("".join(n + "\n" for n in tools) + "".join(f"UNRESOLVED {u}\n" for u in unresolved))
 
     print(f"RANGE: {since} ({old_sha}) -> {installed} ({new_sha}), {len(span)} {ch} releases")
     print(f"RELEASE ITEMS: {len(items)}")
@@ -279,6 +382,7 @@ def main():
         print(f"SKIPPED: {len(gone)} releases no longer readable: {', '.join(gone)}")
     print(f"WATCHED SOURCE: {len(changed)} changed")
     print(f"PARTS: {len(out.rows)}, listed in {index}")
+    print(f"T3 TOOLS: {len(tools)}" + (f", {len(unresolved)} UNRESOLVED (in tools.txt)" if unresolved else ""))
     for c in changed:
         print("  " + c)
 

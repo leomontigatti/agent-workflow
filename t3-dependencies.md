@@ -928,6 +928,35 @@ T3 source paths below are in pingdotgg/t3code.
   then fan-out reads the child's reply with `t3_thread_read`. `notifyOnCompletion` is dropped or
   stops waking the caller: then the coordinator holds its turn on `t3_thread_wait` again.
 
+### thread-search-in-retro
+
+- **Relies on:** `t3_thread_search` matches active threads by title, branch, PR and project, then
+  message text, and skips subagent threads; T3 calls it "not exhaustive"
+  (`apps/server/src/mcp/toolkits/thread/tools.ts`).
+- **Used by:** `skills/retro/SKILL.md` step 6 (a second occurrence of a root cause)
+- **Breaks if:** the tool is renamed or stops searching message text; then a root cause seen once
+  in the window stays a one-off.
+
+### eval-charts
+
+- **Relies on:** `html_render` takes `path`, a full HTML document, and a `height` of 80 to 2000
+  px, and themes the page through CSS variables (`--chart-1` to `--chart-6`, `--muted`,
+  `--muted-foreground`, `--radius`, `--font-sans`, `--font-mono`)
+  (`apps/server/src/mcp/toolkits/html/tools.ts`). `html_preview`, which measures a page, is
+  blocked on this laptop (`## Tools considered`), so `lib/chart.py` computes the height.
+- **Used by:** `lib/chart.py`; `evals/reviewer-recall/README.md`, `evals/ask-triage/README.md`
+- **Breaks if:** `path` or `height` leave the tool, or the theme variables are renamed (the bars
+  lose their colour).
+
+### fan-out-thread-group
+
+- **Relies on:** `t3_thread_group` (pingdotgg/t3code#51000, 0.1.16) puts a thread in a group
+  `{id, name}` shared across projects; it is listed only while Settings → Labs → Thread groups
+  is on, and `t3_thread_launch` takes no group, so each thread is grouped after its launch.
+- **Used by:** `skills/fan-out/SKILL.md` § 3
+- **Breaks if:** the tool keeps its name but changes its input; fan-out skips the step whenever
+  the tool is not listed, so Labs turning it off breaks nothing.
+
 ## Watching
 
 ### scheduled-run-status
@@ -1390,3 +1419,36 @@ T3 source paths below are in pingdotgg/t3code.
 - **Would adopt in:** `babysit-pr` § 5's issue closes and implement-spec § 3 step 2's comments,
   through each project's `docs/agents/issue-tracker.md`, which names the tracker's own commands.
   The gain is small: one call each, and every project's tracker doc would change.
+
+## Tools considered
+
+T3 tools no skill uses, each judged once by the update review (step 7): the reason it stays
+unused. A tool listed here leaves `unused-tools.md`; reopen one by deleting its line.
+
+- `device_open`, `device_list`, `device_screenshot`, `device_close`: no project ships a device
+  or simulator app.
+- `html_preview`: blocked on this laptop until `t3 browser setup` runs once with sudo; the eval
+  reports print the height `html_render` needs instead.
+- `preview_dialog`, `preview_set_appearance`, `t3_preview_list`: a page that needs them is driven
+  by `implement/PREVIEW.md`'s tools as it goes; no step depends on them.
+- `pull_request_list`: a session knows its PR from its branch and `list_thread_pull_requests`.
+- `pull_request_review`: reviews stay in the thread and the PR body's record, not GitHub reviews.
+- `read_pull_request_guide`, `write_pull_request_guides`: the `pr` skill's template writes bodies.
+- `t3_attachment_discard`: no skill uploads an attachment.
+- `t3_environment_link`, `t3_environment_links`, `t3_environment_unlink`,
+  `t3_environment_preferences_update`, `t3_thread_handoff`, `t3_thread_transfer`,
+  `t3_thread_import`: one laptop, no linked environment (#212).
+- `t3_feedback`: T3's injected instructions say when to send it.
+- `t3_mcp_server_update`, `t3_mcp_servers_read`: MCP servers change on the user's request only.
+- `t3_project_clone`, `t3_project_create`, `t3_project_delete`: the user adds projects.
+- `t3_queue`, `t3_thread_update`, `t3_thread_configure`: a launch sets the title, model and
+  message; nothing reorders or edits a thread after.
+- `t3_theme_read`, `t3_theme_set`: appearance only.
+- `t3_thread_force_stop`: for external MCP clients; refused inside a thread.
+- `t3_thread_interrupt`: `task_cancel` stops a delegate.
+- `t3_thread_organize`: T3 settles a thread when its PR merges; settling another is the user's call.
+- `t3_workflow_stop`: Labs workflows are unused (`labs-workflows`).
+- `t3_worktree_status`: `git` in the worktree gives the same branch and state.
+- `tool_search`: T3's deferred-tool loader for providers that defer MCP tools (pingdotgg/t3code#50365:
+  Kiro, fx, ACP Registry); Claude Code and Codex load deferred tools themselves.
+- `unlink_issue`, `unlink_pull_request`: no skill undoes a link.

@@ -19,7 +19,7 @@ python3 -I evals/reviewer-recall/run.py report ~/.local/state/reviewer-recall/<d
 ```
 
 Run it when a model in `agents/models.md` changes, or to weigh a candidate for a role. Results
-stay outside the repo; the conclusion goes into `agents/models.md`.
+stay outside the repo; the conclusion goes into `agents/models.md`. `report` also writes `report.html` beside the results, a bar chart of each model's numbers; in T3, show it with `html_render` at the height `report` prints.
 
 Reviews run at the correctness role's effort, medium, or at `--effort`. A model may name its own:
 `--models fable:low,opus:medium` compares Fable at low with Opus at medium in one directory, so the

@@ -17,7 +17,7 @@ python3 -I evals/ask-triage/run.py report ~/.local/state/ask-triage/<date>
 ```
 
 Run it when step 2's rule changes, or to weigh a model as the one that rules. Results stay outside
-the repo.
+the repo. `report` also writes `report.html` beside the results, a bar chart of each model's numbers; in T3, show it with `html_render` at the height `report` prints.
 
 ## Reading the numbers
 

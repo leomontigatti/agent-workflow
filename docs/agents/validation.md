@@ -23,6 +23,7 @@ a new `tests/test_*.py` or `tests/test_*.sh` joins it by its name.
 | `skills/upstream-review/scripts/`               | `python3 -I tests/test_upstreams.py`                     |
 | `skills/t3-update-review/scripts/`              | `python3 -I tests/test_t3_changes.py`                    |
 | `lib/parts.py`                                  | `python3 -I tests/test_parts.py` and its importers' tests |
+| `lib/chart.py`                                  | `python3 -I tests/test_chart.py` and `tests/test_reviewer_recall.py` |
 | `evals/reviewer-recall/`                        | `python3 -I tests/test_reviewer_recall.py`               |
 | `skills/retro/scripts/`                         | `python3 -I tests/test_retro_sessions.py`                |
 | `skills/domain-modeling/scripts/`               | `python3 -I tests/test_anchors.py`                       |

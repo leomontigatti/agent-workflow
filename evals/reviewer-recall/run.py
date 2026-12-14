@@ -43,6 +43,7 @@ import tempfile
 import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "lib"))
+import chart  # noqa: E402
 import model_ids  # noqa: E402
 
 HERE = os.path.dirname(os.path.realpath(__file__))
@@ -365,10 +366,12 @@ def report(args):
                   + ("" if None not in by[m] else f" ({by[m].count(None)} missing)")) if by[m] else "" for m in models]
         print(f"| {case} | {cases[case]['severity']} | {cases[case]['found_by']} | " + " | ".join(cells) + " |")
     print()
+    groups = {m: [] for m in models}
     for m in models:
         done = [v for by in runs.values() for v in by[m] if v is not None]
         missing = sum(by[m].count(None) for by in runs.values())
         caught = sum(done)
+        groups[m].append(("caught", caught, len(done)))
         print(f"{m}: {caught}/{len(done)} graded reviews caught their bug ({100 * caught // max(len(done), 1)}%)"
               + (f"; {missing} runs missing, so this is incomplete" if missing else ""))
     # Every case was caught once, by the model in `found_by`: a model's recall on its own family's
@@ -377,12 +380,17 @@ def report(args):
         other = [v for case, by in runs.items() for v in by[m]
                  if v is not None and FAMILY.get(cases[case]["found_by"].lower()) not in (None, FAMILY[m])]
         print(f"{m} on the other family's cases: {sum(other)}/{len(other)}")
+        groups[m].append(("on the other family's cases", sum(other), len(other)))
     for a in models:
         for b in models:
             if a < b:
                 full = [by for by in runs.values() if by[a] and by[b] and None not in by[a] + by[b]]
                 union = sum(any(by[a]) or any(by[b]) for by in full)
                 print(f"{a}+{b}: {union}/{len(full)} fully graded cases caught by at least one run of either")
+    page, rows = os.path.join(out, "report.html"), [(label[m], groups[m]) for m in models]
+    with open(page, "w", encoding="utf-8") as f:
+        f.write(chart.bars(f"Reviewer recall: {setup['cases']}", rows))
+    print(f"chart: {page} (height {chart.height(rows)})")
     print()
     for m in models:
         asked = [r for r in manifest["runs"] if r.split(".")[1] == m and r.split(".")[0] in cases]
