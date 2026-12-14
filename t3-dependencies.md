@@ -26,8 +26,10 @@ T3 source paths below are in pingdotgg/t3code.
   T3 runs the script only once the project imported `t3.json` (project settings → Actions →
   Import from t3.json). Since 0.1.4-nightly.20261027.3796 the runner skips the script
   (`skipped-for-link`) for a thread a linked environment started under a link below full access
-  (`ProjectSetupScriptRunner.ts`); linked environments are a Labs beta, off by default
-  (`linkedEnvironmentsEnabled`); since the move back to one laptop (#212) the user's T3 has no linked environment. Since pingdotgg/t3code#31857
+  (`ProjectSetupScriptRunner.ts`); since pingdotgg/t3code#52140
+  (0.1.16-nightly.20261210.6030) linked environments are always on, out of Labs: the
+  `linkedEnvironmentsEnabled` setting is gone, and only a managed policy
+  (`limits.linkedEnvironments: false`) turns them off; since the move back to one laptop (#212) the user's T3 has no linked environment. Since pingdotgg/t3code#31857
   (0.1.8-nightly.20261106.4262) a script may set `stopOnSettle`, which stops its terminal and child
   processes when the thread settles; it defaults to false and no project's `t3.json` sets it. Since pingdotgg/t3code#37924 (0.1.11-nightly.20261117.4825) the terminal shell is a setting, and project scripts are run with `T3CODE_TERMINAL_SHELL` cleared, so they keep the default shell; the result of an `async: true` script is now recorded when it exits, not after the agent starts (`ThreadLaunchService.ts`).
   Since pingdotgg/t3code#42386 (0.1.12-nightly.20261125.5222; widened by #49254,
@@ -46,6 +48,12 @@ T3 source paths below are in pingdotgg/t3code.
   once, and `restoreMissingWorktree.ts` keeps an on-disk marker "cleared only once setup
   succeeds, so a failed, stopped or restarted setup runs again on the next turn". A thread an
   agent started below Full access meets the same gate on that rebuild.
+  Since pingdotgg/t3code#48259 (0.1.17-nightly.20261212.6133) a pending setup survives a failed
+  `post-checkout` hook and a restart (a recreated worktree marks its setup pending, persisted), so
+  the agent no longer starts without setup; since #53951 (0.1.17-nightly.20261213.6145) a one-line
+  script is sent as one bracketed paste with a leading space, its cwd unchanged; since #54929
+  (0.1.17-nightly.20261213.6171) setup gains a "Check project and base branch" stage and starts
+  without waiting for Git status.
 - **Used by:** `skills/implement/THREADS.md` (the intro); `agents/implementer.md` step 1 (checks
   that setup ran, else `blocked`); `agents/models.md` (Reaching each model)
 - **Breaks if:** T3 stops applying `defaultThreadEnvMode` or running create-time scripts, starts
@@ -143,6 +151,19 @@ T3 source paths below are in pingdotgg/t3code.
   worktree; every thread deletion requests a sweep, whatever the rules. Since #38174
   (0.1.11-nightly.20261117.4851) the merge check's fetch of a PR's tracking branch waits up to 5
   minutes, not 30 s, and passes `--no-auto-gc`, so a slow fetch no longer keeps a merged worktree.
+  In 0.1.16–0.1.17 (reviewed 2026-12-14) cleanup removes more and loses less. It now removes a
+  branch landed by rebase or cherry-pick, every commit patch-equivalent on the default branch,
+  with no PR needed (pingdotgg/t3code#51445, 0.1.16-nightly.20261208.5941); a detached review
+  checkout whose PR merged at that head (#51541, 20261209.5954), which was kept as "Repository
+  or branch changed"; and a squash-merged fork PR checkout, `t3code/pr-<n>/…` (#51671,
+  20261209.5967). It keeps a paused rebase, merge or bisect and a merge autostash (#54284), files
+  inside uninitialized gitlinks (#54312), and a worktree another thread reaches through a
+  symlink (#53454). The pre-removal `git clean -ffdx` is gone (#54304, 0.1.17-nightly.20261213.6145);
+  removal goes through `git worktree remove` (`apps/server/src/vcs/worktreeRemoval.ts`), which
+  unlinks a symlink without following it; a removal that fails partway moves everything back
+  (#53508, 0.1.16-nightly.20261211.6068), and a large worktree no longer fails with "Git output
+  exceeded 1000000 bytes" (#52078, 20261212.6091). The merge rule still needs
+  `baseRef === defaultBranch` (`storage-cleanup-stack-layers`).
 - **Used by:** `skills/implement/THREADS.md` ("Leaving a worktree behind is fine");
   `skills/implement-spec/SKILL.md` § 3 step 4 (the optional removal)
   Since 2026-10-16 the user also runs `worktreeAfterDays: 5`, `worktreeSettledAfterDays: 5`,
@@ -221,6 +242,16 @@ T3 source paths below are in pingdotgg/t3code.
   `t3/<id>`, where all but one kept it; since #36760 (20261114.4695) cancelling worktree setup
   removes its unclaimed worktree and branch. Since pingdotgg/t3code#31279 (0.1.11-nightly.20261117.4814) a `worktree` launch whose explicit `branch` already exists locally (exact name, `t3/…` included) is refused up front with "Pass a branch name that does not exist yet, or omit branch", where it used to return a thread that then failed with `branch_already_exists`; so a launch cannot check out an existing branch such as `prototype/<n>`: it takes it as `baseRef` and gets a new branch. Since #37538 (0.1.10-nightly.20261116.4800) branch-name generation gives up after 20 s. In this range a launch's first message is refused (`runtime_mode_escalation_denied`, `interaction_mode_escalation_denied`) when it would run above the launching thread's modes (`OrchestratorMcpService.ts`); every thread here runs in Full access. Since #38261 (0.1.11-nightly.20261117.4851) a launch with no `workspaceStrategy` from outside any thread follows the project's `defaultThreadEnvMode` (a worktree from the checkout's current branch); a launch from inside a thread, as every one here is, is unchanged.
   The setup it runs is gated on the launching thread's modes since #42386 (`worktree-per-thread`).
+  Since pingdotgg/t3code#53649 (0.1.17-nightly.20261213.6158) `baseRef` is optional in a `worktree`
+  strategy ("omit for project default branch"): omitted, it resolves to `<remote>/<default
+  branch>`, then the project's default strategy, then `HEAD`. Since #54929
+  (0.1.17-nightly.20261213.6171) a launch from the app's composer in New worktree mode with no base
+  is refused ("Select a base branch before sending in New worktree mode."); agents' launches keep
+  `checkWorktreeBase`. Since #53369 (0.1.16-nightly.20261211.6068) a failed worktree launch with no
+  first message refuses later messages instead of running them in the project root. Since #52562
+  a `modelSelection` override must carry `instanceId` with `model`. Since #53290
+  (0.1.16-nightly.20261211.6068) `notifyOnCompletion: true` queues one message to the caller when
+  the launched thread's first run and its delegated work end (`launch-wakes-caller`).
 - **Used by:** `skills/implement/THREADS.md` ("Work where you started", "A launched thread
   reports to its own inbox"); `skills/fan-out/SKILL.md` § 3
 - **Breaks if:** the tool or its `workspaceStrategy` shape changes, or a launched thread stops
@@ -315,6 +346,16 @@ T3 source paths below are in pingdotgg/t3code.
   `states`. A `pullRequestCount` above the preview's length no longer means the rest merged or
   closed; since 2026-11-14 `THREADS.md` reads its thread from the start (`afterPosition: -1`) and
   takes every linked PR from `list_thread_pull_requests`. `t3_thread_search` returns `currentThreadId` too (`apps/server/src/mcp/toolkits/thread/handlers.ts`). Since pingdotgg/t3code#37915 (0.1.11-nightly.20261117.4825) `t3_thread_read` loads only the recent runs (`runLimit`) and the active ones, with `runCount` counted apart; the timeline of messages is read as before.
+  Since pingdotgg/t3code#52143 (0.1.16-nightly.20261212.6091) `t3_thread_read` trims its result:
+  `recentRuns` holds 1 run on a first page and none on a paged or `itemId` read unless `runLimit`
+  is passed (was 10); null `executedModel`, `earlierPosition`, `nextTextOffset` and
+  `lastTitleRegeneration`, and false `pinned`, are omitted rather than given; a thread with no
+  linked PR has no `pullRequests` or counts, and a thread whose PRs are all closed or merged reads
+  only `pullRequestCount` (`threadDetailPullRequests`), no empty `pullRequests`. Since #52350
+  (0.1.16-nightly.20261211.6042) list and read mark a provider-run subagent `readOnly: true`, and
+  a `t3_thread_send` to it fails `thread_not_sendable`; since #52085 (20261210.5992) a send to a
+  thread waiting on a question is refused with the request id to answer through
+  `t3_pending_request`. Threads also gain `waitingForInput` and `pendingQuestionRequestIds`.
 - **Used by:** `skills/implement/THREADS.md` ("A lost context is recovered from T3", "One thread,
   one branch, one PR")
 - **Breaks if:** `currentThreadId` is dropped from the list result, a thread's timeline stops
@@ -403,6 +444,13 @@ T3 source paths below are in pingdotgg/t3code.
   box's; the laptop's `settings.json` is unread.
   Since pingdotgg/t3code#50303 (0.1.15-nightly.20261207.5851) a watch result reaches a running
   native goal in the same turn instead of queueing for a later one; no skill runs as a goal.
+  In 0.1.16–0.1.17 (reviewed 2026-12-14): a PR the agent merged with `pull_request_merge` no longer
+  wakes it; the watch ends quietly, as after `gh pr merge`, while an `auto: true` merge or one by
+  someone else still wakes (pingdotgg/t3code#53373, 0.1.16-nightly.20261211.6068); a queued wake
+  for a head the agent already pushed over is skipped (#55184, 0.1.17-nightly.20261214.6195);
+  keep-awake holds while a watch waits on running checks, so a laptop no longer sleeps through
+  them (#53574, 0.1.16-nightly.20261211.6068); `unwatch_pull_request` returns `snoozedUntil` and
+  a `next` hint when the thread stays snoozed (#52266, 20261210.6004).
 - **Used by:** `skills/babysit-pr/SKILL.md` § 2 and § 5; `skills/implement/FINISH.md` § 7;
   `skills/implement/THREADS.md` ("A launched thread reports to its own inbox");
   `skills/fan-out/SKILL.md` § 4
@@ -534,6 +582,14 @@ T3 source paths below are in pingdotgg/t3code.
   `waiting_for_children` while that child's own subagents or awaited background work run.
   Source: `packages/contracts/src/orchestratorMcp.ts`. Read-only review
   is a prompt rule (`agents/reviewer.md`), not something T3 enforces. Since pingdotgg/t3code#37901 (0.1.11-nightly.20261117.4825) a child's answer given after an awaited Monitor ends reaches the parent as the result, and since #37942 (same build) a later run that ends without text keeps the earlier report as `summary`. Since #37728 (0.1.11-nightly.20261117.4814) a Claude request that gets no answer fails the turn after 10 minutes (`claude_request_unanswered`) instead of hanging the child, and since #37943 (0.1.11-nightly.20261117.4825) a fresh Claude session that times out at startup or MCP registration is retried once. Since #38436 (0.1.11-nightly.20261118.4877) a `target` sent as JSON text is parsed as the object, and since #38112 (0.1.11-nightly.20261117.4838) a child run that waits on a question marks its parent's task card `waiting`.
+  In 0.1.16–0.1.17 (reviewed 2026-12-14): a `delegate_task` to another provider instance with no
+  `model` starts on the user's top starred model, else the top visible one (pingdotgg/t3code#53966,
+  0.1.16-nightly.20261212.6091); an explicit `model`, as every call here passes, is unchanged.
+  `t3_thread_wait` refuses a `timeoutMs` above 45000 or below 1 with `invalid_request` where it
+  clamped (#52143, same build); no skill here passes one. A delegated result Claude queued but
+  never read is delivered again (#51994, 20261210.5992). For a task on a linked environment
+  `latestTerminalSummary` is null, the answer only in `summary` (#54321), and the result carries
+  its `options` (#53983).
 - **Used by:** `agents/models.md` § Reaching each model; `skills/code-review/SKILL.md` § Spawning
   a reviewer; `skills/lifetime-audit/SKILL.md` steps 3 and 5 (one judge per slice, one prover per
   ask); `agents/reviewer.md`;
@@ -713,6 +769,15 @@ T3 source paths below are in pingdotgg/t3code.
   (0.1.11-nightly.20261118.4877) only when that run started at or after its `runAt`, so a task
   paused and run by hand early stays. A `once` task whose run failed, was stopped or was never
   run stays listed, and so do a settled or archived thread's bound tasks.
+  In 0.1.16–0.1.17 (reviewed 2026-12-14): `list_scheduled_tasks` leaves out each task's `prompt`
+  unless one `scheduledTaskId` is given (pingdotgg/t3code#52386, 0.1.16-nightly.20261210.6017);
+  `title` and `boundThreadId` stay. One hung run no longer holds every other task: due runs
+  start each on its own (#52529, same build). A weekly task keeps its weekday across DST
+  (#54891, 0.1.17-nightly.20261213.6158), and a restart no longer skips a run never sent
+  (#54716, #55425). A run that succeeds with no reply, `send_to_user` or `html_render` is
+  settled quietly, with no Done and no alert (#53006, 0.1.17-nightly.20261214.6195). A task bound
+  to a thread that moved to another machine turns itself off (#50959). Tasks gain an optional
+  gate script (`scheduled-task-gate-scripts`).
 - **Used by:** `skills/upstream-review/SKILL.md` § Cadence; `skills/t3-update-review/SKILL.md`
   § Cadence; `skills/test-audit/SKILL.md` § Cadence
 - **Would improve if:** T3 deletes a `once` task after it runs, or deletes a thread's bound tasks
@@ -792,6 +857,15 @@ T3 source paths below are in pingdotgg/t3code.
   access, `pull_request_create` asks a person before running the repository's push hooks
   (`projectCommandsForAgent` in `handlers.ts`); every agent thread here runs in Full access.
   Claude Code and Codex name the tools `mcp__<server>__<tool>`; T3's server name is not read here.
+  In 0.1.16–0.1.17 (reviewed 2026-12-14): the injected line is now "When pull_request_* tools are
+  listed, use them, ci_logs and ci_rerun for PRs and checks, not forge CLIs, unless the user asks"
+  (pingdotgg/t3code#50336, 0.1.16-nightly.20261209.5980). `pull_request_create` with a `base`
+  returns only an open PR into that same base; an open PR into another base is left alone and a
+  new one opened (#53814, 0.1.16-nightly.20261211.6081). `pull_request_merge` intersects the
+  repo's merge methods with the target branch's rules (#54922, 0.1.17-nightly.20261213.6171) and,
+  on a merge-queue branch, enqueues the PR (#53898, 0.1.16-nightly.20261212.6091). The PR and CI
+  tools work in a thread whose project has no recognised remote, through the thread's linked PR
+  (#55398, 0.1.17-nightly.20261214.6195); `pull_request_read` comments carry `editedAt` (#54708).
 - **Used by:** `skills/implement/FINISH.md` § 7; `skills/pr/SKILL.md`;
   `skills/implement-spec/SKILL.md` § 3 step 3 and § 4 step 6; `skills/babysit-pr/SKILL.md` §§ 2,
   4 and 4c and `triage.md`; `hooks/check-review-record.sh` and `install.sh` (the PreToolUse
@@ -1053,7 +1127,9 @@ T3 source paths below are in pingdotgg/t3code.
   `0`, and report the result on pingdotgg/t3code#14905.
 - **Watch:** pingdotgg/t3code#14905 (open), with no open fix: PR #15387 closed unmerged as stale
   (open over three weeks), as did its follow-up #35173 and #27884 (keep sudo working in terminals
-  after a Linux relaunch); checked 2026-11-12
+  after a Linux relaunch); checked 2026-11-12. On 2026-12-14: #46826 ("relaunch on Linux without
+  setting no_new_privs") closed unmerged on 2026-12-01; #35441 ("Linux self-restarts keep sudo
+  working in terminals and agents") is open.
 
 ### remote-child-files
 
@@ -1221,11 +1297,13 @@ T3 source paths below are in pingdotgg/t3code.
 - **Watch:** pingdotgg/t3code#23936 (closed 2026-11-14 with #24130); #24812 (closed 2026-11-12 by
   #24829: snapshots timed out after the CDP relay reconnected); #25862 (merged 2026-11-13: bounds a
   stalled screenshot capture; it replaced #23515); #24130 (merged 2026-11-14: reports the actual
-  snapshot timeout); #35160 (open: a hidden agent browser keeps painting while the agent drives
-  it); #20899 (the blur, fixed; no issue asks to lift the size
+  snapshot timeout); #35160 (closed unmerged 2026-12-07: a hidden agent browser keeps painting
+  while the agent drives it); #20899 (the blur, fixed; no issue asks to lift the size
   cap, and #10141, which tried, closed unmerged); `apps/server/src/preview/ServerBrowserPage.ts`
   (`MAX_SCREENSHOT_WIDTH`, `captureViewport`); `apps/server/src/mcp/toolkits/preview/tools.ts`;
   the trial's notes in the final reports of en-escena's and rubens' PRs
+  Since #50365 (0.1.16-nightly.20261211.6055) a repeated `preview_snapshot` of the same tab returns
+  a diff against the previous one, with `full` to get the whole tree.
 - **Retry result** (0.1.10-nightly.20261114.4682, rubens, 2026-11-14): the drive **Retry when**
   names. Clicks held: 14 of 14 in an `open: false` tab, 13 of 15 in an `open: true` one, both
   losses stale refs; 23 snapshots, none timed out. Captures fell short: an `open: true` tab's are
@@ -1298,6 +1376,32 @@ T3 source paths below are in pingdotgg/t3code.
   (memory survives a stop for 10 minutes), disks kept 14 days, 200 starts a day on that plan.
 
 ## Ready
+
+### launch-wakes-caller
+
+- **Condition met:** `t3_thread_launch` takes `notifyOnCompletion: true` (pingdotgg/t3code#53290,
+  0.1.16-nightly.20261211.6068): T3 queues one message to the caller once the launched thread's
+  first run and the work it delegated end, naming the thread and its outcome, not its reply. It
+  is best effort: nothing is stored, so a restart or a lost link drops it; it gives up after 24
+  hours and wakes no archived caller.
+- **Would adopt in:** `skills/fan-out/SKILL.md` § 3 (`thread-output-schema`): launch every
+  project's thread with it and end the turn, then read each child's `output` with
+  `t3_thread_wait` `untilOutput: true` when its wake arrives, instead of holding the turn on 45 s
+  waits. A restart drops the wakes, so the fan-out still re-reads every child before reporting.
+
+### scheduled-task-gate-scripts
+
+- **Condition met:** a scheduled task takes an optional gate script (pingdotgg/t3code#50365,
+  #53283, #54981; 0.1.16-nightly.20261211.6055): a `/bin/sh` command run before each timed run
+  (not Run now, not a webhook), in the project root for an unbound task, 60 s limit; the run starts
+  only if it exits 0, and any other exit reschedules the slot with no tokens spent
+  (`packages/contracts/src/scheduledTask.ts`: "the run starts only if it exits 0"). It is set in
+  the app's scheduled-task editor; MCP `schedule_task` does not take it in this build. Whether a
+  gated skip shows in `lastRunStatus` is unread.
+- **Would adopt in:** the "T3 update review" task: a gate that exits non-zero when
+  `~/.t3/bin/t3 --version` equals the `version` in `~/.local/state/t3-update-review/state.json`
+  skips a week with no new nightly. The upstream review could gate the same way on its
+  watermarks. Both are app edits only the user makes.
 
 ### issue-tools
 
