@@ -29,4 +29,4 @@ Finding _facts_ is your job, never the user's. When a frontier question needs a 
 
 A question only something to react to can settle (how it should look or feel, or a flat "I don't know") is **ungrillable**. Park that branch, use the `prototype` skill, and come back with the answer.
 
-The session is done when the frontier is empty: every branch of the design tree visited, every fact looked up, nothing left silently assumed. Do not act on it until the user confirms you have reached a shared understanding.
+The session is done when the frontier is empty: every branch of the design tree visited, every fact looked up (one no lookup can reach is put to the user as an assumption), nothing left silently assumed. Do not act on it until the user confirms you have reached a shared understanding.
