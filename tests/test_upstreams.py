@@ -231,7 +231,7 @@ class Gate(unittest.TestCase):
 
     def test_runs_when_a_source_watches_no_list_of_paths(self):
         commit(self.remote, {"a/x.md": "two\n"}, "second")
-        for paths in ("a/x.md", [], [1]):
+        for paths in ("a/x.md", [], [1], [""]):
             upstreams.SOURCES = os.path.join(self.d, "sources.json")
             json.dump({"sources": [{"id": "a", "repo": "o/a", "branch": "main", "paths": paths,
                                     "reviewed": self.base}]}, open(upstreams.SOURCES, "w"))

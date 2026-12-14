@@ -44,7 +44,8 @@ only: change nothing. Report what you find for § <project> of the notes with
 `t3_submit_output`.", and an `outputSchema` of `{type: "object", required: ["findings",
 "blocked"], properties: {findings: {type: "string"}, blocked: {type: "boolean"}}}`, and
 `notifyOnCompletion: true`; then end your turn. On its wake, take `output` from `t3_thread_wait`
-with `untilOutput: true`. Add the findings to the notes, then launch every project, the probed
+with `untilOutput: true`, called again while it times out; take `output` whenever it is there, a
+timed-out result included. Add the findings to the notes, then launch every project, the probed
 one too, in step 3.
 
 The notes are the single source of truth for what is shared, so the children stay in step. A

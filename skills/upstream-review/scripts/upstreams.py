@@ -104,7 +104,7 @@ def gate():
         if not isinstance(sources, list) or not sources:
             return 0
         for s in sources:
-            if not (isinstance(s["paths"], list) and s["paths"] and all(isinstance(g, str) for g in s["paths"])):
+            if not (isinstance(s["paths"], list) and s["paths"] and all(isinstance(g, str) and g for g in s["paths"])):
                 return 0
         for s in sources:
             path = checkout(s["repo"], s["branch"], timeout=left())
