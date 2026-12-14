@@ -84,7 +84,7 @@ WATCHED_PATHS = [
 ]
 
 TOOLKIT = re.compile(r"apps/server/src/mcp/toolkits/[^/]+/tools\.ts$")
-TOOL_MAKE = re.compile(r'Tool\.make\(\s*([^,]*?)\s*,')
+TOOL_MAKE = re.compile(r'Tool\.make\s*(?:/\*[\s\S]*?\*/\s*)*\(\s*([^,]*?)\s*,')
 IMPORT = re.compile(r'import\s+(?:\{([^}]*)\}|\*\s+as\s+(\w+))\s+from\s+"([^"]+)"')
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", ".."))
 PR_LINE = re.compile(r"^\* (.+?) by @\S+ in (https://github\.com/\S+/pull/(\d+))\s*$")
@@ -151,6 +151,7 @@ def tool_names_in(source, path, read):
     named that way is reported rather than lost."""
     names, unresolved = [], []
     for expr in TOOL_MAKE.findall(source):
+        expr = " ".join(expr.split())
         literal = re.fullmatch(r'"([a-z0-9_]+)"', expr)
         if literal:
             names.append(literal.group(1))
@@ -161,11 +162,14 @@ def tool_names_in(source, path, read):
             head, member = ident.groups()
             # A bare name may be declared here or imported by name; `X.NAME` lives only in X's module.
             where = [] if member else [source]
+            last = member or head
             for members, alias, spec in IMPORT.findall(source):
-                if (alias == head) if member else head in re.findall(r"\w+", members or ""):
+                named = dict((a or o, o) for o, a in re.findall(r"(\w+)(?:\s+as\s+(\w+))?", members or ""))
+                if (alias == head) if member else head in named:
                     target = module_path(spec, path)
                     where.append((target and read(target)) or "")
-            last = member or head
+                    if not member:
+                        last = named[head]  # `import { OLD as NAME }`: the module declares OLD
             m = next((m for w in where for m in [re.search(rf"\b{re.escape(last)}\b\s*[:=]\s*\"([a-z0-9_]+)\"", w)] if m), None)
         if m:
             names.append(m.group(1))
@@ -178,7 +182,7 @@ def unused_tools(names, texts):
     """The names no text holds as a whole token: bare, or as `mcp__<server>__<name>`."""
     text = "\n".join(texts)
     return sorted(n for n in set(names)
-                  if not re.search(rf"(?:^|[^A-Za-z0-9_])(?:mcp__[\w-]+?__)?{re.escape(n)}(?![A-Za-z0-9_])", text, re.M))
+                  if not re.search(rf"(?:^|[^A-Za-z0-9_])(?:mcp__(?:[A-Za-z0-9-]|_(?!_))+__)?{re.escape(n)}(?![A-Za-z0-9_])", text, re.M))
 
 
 def shared_texts():
