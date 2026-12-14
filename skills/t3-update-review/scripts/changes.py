@@ -173,6 +173,8 @@ def tool_names_in(source, path, read):
                         last = named[head]  # `import { OLD as NAME }`: the module declares OLD
             if not where and not member:
                 where = [source]
+            elif not member and re.search(rf"\b(?:const|let|var)\s+{re.escape(head)}\b", source):
+                where = []  # imported and declared here too: which one the call sees needs a reader
             m = next((m for w in where for m in [re.search(rf"\b{re.escape(last)}\b\s*[:=]\s*\"([a-z0-9_]+)\"", w)] if m), None)
         if m:
             names.append(m.group(1))
@@ -185,7 +187,7 @@ def unused_tools(names, texts):
     """The names no text holds as a whole token: bare, or as `mcp__<server>__<name>`."""
     text = "\n".join(texts)
     return sorted(n for n in set(names)
-                  if not re.search(rf"(?:^|[^A-Za-z0-9_])(?:mcp__[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*_?__)?{re.escape(n)}(?![A-Za-z0-9_])", text, re.M))
+                  if not re.search(rf"(?:^|[^A-Za-z0-9_])(?:mcp___?[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*_?__)?{re.escape(n)}(?![A-Za-z0-9_])", text, re.M))
 
 
 def shared_texts():

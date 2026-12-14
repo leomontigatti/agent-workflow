@@ -146,6 +146,12 @@ class UnusedTools(unittest.TestCase):
         src = 'import { OLD as NAME } from "./shared";\nconst OLD = "local_tool";\nTool.make(NAME, {});'
         self.assertEqual(changes.tool_names_in(src, "a/tools.ts", files.get), (["actual_tool"], []))
 
+    def test_a_name_both_imported_and_declared_here_is_left_to_the_reviewer(self):
+        files = {"a/shared.ts": 'export const NAME = "imported_tool";'}
+        src = ('import { NAME } from "./shared";\nfunction f() {\n  const NAME = "local_tool";\n'
+               '  return Tool.make(NAME, {});\n}')
+        self.assertEqual(changes.tool_names_in(src, "a/tools.ts", files.get), ([], ["a/tools.ts: Tool.make(NAME)"]))
+
     def test_a_comment_ends_at_its_own_close(self):
         src = 'const make = Tool.make /* ref */;\nTool.make("first_tool", {});\nTool.make /* call */ ("second_tool", {});'
         self.assertEqual(changes.tool_names_in(src, "a/tools.ts", {}.get), (["first_tool", "second_tool"], []))
@@ -157,9 +163,10 @@ class UnusedTools(unittest.TestCase):
 
     def test_lists_the_tools_no_text_names_as_a_whole_word(self):
         texts = ["`read_issue` and mcp__t3-code__t3_thread_list",
-                 "pull_request_read_more other_t3_thread_search other_mcp__t3__html_render mcp__t3-code__get__html_render", "mcp__t3___read_issue"]
+                 "pull_request_read_more other_t3_thread_search other_mcp__t3__html_render mcp__t3-code__get__html_render",
+                 "mcp__t3___list_issues mcp___t3__create_issue"]
         self.assertEqual(changes.unused_tools(["read_issue", "t3_thread_list", "pull_request_read", "t3_thread_search",
-                                               "html_render"], texts),
+                                               "html_render", "list_issues", "create_issue"], texts),
                          ["html_render", "pull_request_read", "t3_thread_search"])
 
 if __name__ == "__main__":
