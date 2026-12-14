@@ -126,12 +126,21 @@ class UnusedTools(unittest.TestCase):
         self.assertEqual(changes.tool_names_in(src, "apps/server/src/mcp/toolkits/m/tools.ts", files.get),
                          (["send_to_user", "tool_search"], []))
 
-    def test_names_a_constant_it_cannot_follow(self):
-        names, unresolved = changes.tool_names_in('const A = Tool.make(NAME, {});', "a/tools.ts", {}.get)
-        self.assertEqual((names, unresolved), ([], ["a/tools.ts: Tool.make(NAME)"]))
+    def test_names_a_call_it_cannot_follow(self):
+        src = 'Tool.make(NAME, {}); Tool.make(NAME + "_v2", {}); Tool.make(`new_tool`, {}); Tool.make(getName(), {})'
+        names, unresolved = changes.tool_names_in(src, "a/tools.ts", {}.get)
+        self.assertEqual(names, [])
+        self.assertEqual(unresolved, [f"a/tools.ts: Tool.make({e})" for e in
+                                      ("NAME", 'NAME + "_v2"', "`new_tool`", "getName()")])
+
+    def test_a_namespaced_constant_is_read_from_its_module_only(self):
+        files = {"a/shared.ts": 'export const NAME = "right";'}
+        src = 'import * as X from "./shared";\nconst NAME = "wrong";\nTool.make(X.NAME, {});'
+        self.assertEqual(changes.tool_names_in(src, "a/tools.ts", files.get), (["right"], []))
 
     def test_lists_the_tools_no_text_names_as_a_whole_word(self):
-        texts = ["`read_issue` and mcp__t3-code__t3_thread_list", "pull_request_read_more other_t3_thread_search"]
+        texts = ["`read_issue` and mcp__t3-code__t3_thread_list",
+                 "pull_request_read_more other_t3_thread_search other_mcp__t3__html_render"]
         self.assertEqual(changes.unused_tools(["read_issue", "t3_thread_list", "pull_request_read", "t3_thread_search",
                                                "html_render"], texts),
                          ["html_render", "pull_request_read", "t3_thread_search"])

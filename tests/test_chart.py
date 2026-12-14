@@ -35,7 +35,7 @@ class Bars(unittest.TestCase):
     def test_the_title_is_escaped_and_bars_take_theme_colours_with_a_fallback(self):
         page = self.page()
         self.assertIn("Recall &lt;medium&gt;", page)
-        self.assertIn("var(--chart-1,", page)
+        self.assertIn("var(--chart-1,#4e79a7)", page)
         self.assertNotIn("background:#", page)
 
 
