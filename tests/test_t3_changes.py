@@ -113,14 +113,28 @@ class Gate(unittest.TestCase):
 
 
 class UnusedTools(unittest.TestCase):
-    def test_reads_every_tool_a_toolkit_makes(self):
+    def test_reads_tool_names_on_one_line_and_across_lines(self):
         src = 'const A = Tool.make("read_issue", {\n});\nconst B = Tool.make(\n  "t3_thread_search", {});\n// Tool.make is the API'
-        self.assertEqual(changes.tool_names_in(src), ["read_issue", "t3_thread_search"])
+        self.assertEqual(changes.tool_names_in(src, "a/tools.ts", {}.get), (["read_issue", "t3_thread_search"], []))
+
+    def test_follows_a_constant_to_the_module_it_is_imported_from(self):
+        files = {"packages/shared/src/toolOutput.ts": 'export const SEND_TO_USER_TOOL_NAME = "send_to_user";',
+                 "apps/server/src/mcp/McpToolExposure.ts": 'export const TOOL_SEARCH = "tool_search";'}
+        src = ('import {\n  X,\n  SEND_TO_USER_TOOL_NAME,\n} from "@t3tools/shared/toolOutput";\n'
+               'import * as McpToolExposure from "../../McpToolExposure.ts";\n'
+               'const A = Tool.make(SEND_TO_USER_TOOL_NAME, {});\nconst B = Tool.make(McpToolExposure.TOOL_SEARCH, {});')
+        self.assertEqual(changes.tool_names_in(src, "apps/server/src/mcp/toolkits/m/tools.ts", files.get),
+                         (["send_to_user", "tool_search"], []))
+
+    def test_names_a_constant_it_cannot_follow(self):
+        names, unresolved = changes.tool_names_in('const A = Tool.make(NAME, {});', "a/tools.ts", {}.get)
+        self.assertEqual((names, unresolved), ([], ["a/tools.ts: Tool.make(NAME)"]))
 
     def test_lists_the_tools_no_text_names_as_a_whole_word(self):
-        texts = ["`read_issue` and mcp__t3__t3_thread_list", "pull_request_read_more"]
-        self.assertEqual(changes.unused_tools(["read_issue", "t3_thread_list", "pull_request_read", "html_render"], texts),
-                         ["html_render", "pull_request_read"])
+        texts = ["`read_issue` and mcp__t3-code__t3_thread_list", "pull_request_read_more other_t3_thread_search"]
+        self.assertEqual(changes.unused_tools(["read_issue", "t3_thread_list", "pull_request_read", "t3_thread_search",
+                                               "html_render"], texts),
+                         ["html_render", "pull_request_read", "t3_thread_search"])
 
 if __name__ == "__main__":
     unittest.main()

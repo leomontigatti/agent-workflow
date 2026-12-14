@@ -1449,4 +1449,6 @@ unused. A tool listed here leaves `unused-tools.md`; reopen one by deleting its 
 - `t3_thread_organize`: T3 settles a thread when its PR merges; settling another is the user's call.
 - `t3_workflow_stop`: Labs workflows are unused (`labs-workflows`).
 - `t3_worktree_status`: `git` in the worktree gives the same branch and state.
+- `tool_search`: T3's deferred-tool loader for providers that defer MCP tools (pingdotgg/t3code#50365:
+  Kiro, fx, ACP Registry); Claude Code and Codex load deferred tools themselves.
 - `unlink_issue`, `unlink_pull_request`: no skill undoes a link.

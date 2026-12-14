@@ -15,7 +15,7 @@ class Bars(unittest.TestCase):
         return chart.bars("Recall <medium>", [("opus (medium)", [("caught", 3, 4)]),
                                               ("sol (medium)", [("caught", 0, 0)])])
 
-    def test_a_full_document_with_each_bar_sized_by_its_share(self):
+    def test_a_full_document_with_a_bar_sized_by_its_share(self):
         page = self.page()
         self.assertTrue(page.startswith("<!doctype html>"))
         self.assertIn("width:75%", page)
@@ -26,13 +26,16 @@ class Bars(unittest.TestCase):
         self.assertGreater(chart.height([("a", [("x", 1, 2), ("y", 1, 2)])]), one)
         self.assertGreater(chart.height([("a", [("x", 1, 2)]), ("b", [("x", 1, 2)])]), one)
 
+    def test_a_share_is_floored_as_the_reports_print_it(self):
+        self.assertIn("2/3 (66%)", chart.bars("t", [("m", [("caught", 2, 3)])]))
+
     def test_a_bar_with_nothing_measured_says_so(self):
         self.assertIn("none measured", self.page())
 
-    def test_labels_are_escaped_and_colours_come_from_the_theme(self):
+    def test_the_title_is_escaped_and_bars_take_theme_colours_with_a_fallback(self):
         page = self.page()
         self.assertIn("Recall &lt;medium&gt;", page)
-        self.assertIn("var(--chart-1)", page)
+        self.assertIn("var(--chart-1,", page)
         self.assertNotIn("background:#", page)
 
 
