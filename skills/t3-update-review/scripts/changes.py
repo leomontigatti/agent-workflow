@@ -17,6 +17,10 @@ version as reviewed.
 dependency file given, with its file and line, its status (the `## ` section it
 sits in) and its **Breaks if** / **Would improve if** clauses cut to one line.
 
+Collecting also writes `tools.txt`: every MCP tool T3's toolkits make at the
+installed commit. --digest then writes `unused-tools.md` beside it: each of those
+tools that no dependency file given and no shared skill, brief or hook names.
+
 --gate is the weekly scheduled task's gate script: it exits 10 (SKIP) only when
 `t3 --version` names the build STATE records as reviewed; any other answer, or
 any doubt, exits 0. The task's command, `python3 -I <this script> --gate;
@@ -79,6 +83,9 @@ WATCHED_PATHS = [
     "docs/user/permission-modes.md",
 ]
 
+TOOLKIT = re.compile(r"apps/server/src/mcp/toolkits/[^/]+/tools\.ts$")
+TOOL_MAKE = re.compile(r'Tool\.make\(\s*"([a-z0-9_]+)"')
+ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", ".."))
 PR_LINE = re.compile(r"^\* (.+?) by @\S+ in (https://github\.com/\S+/pull/(\d+))\s*$")
 NAME_SHA = re.compile(r"\(([0-9a-f]{7,40})\)\s*$")
 CLAUSES = ("Breaks if", "Would improve if")
@@ -124,6 +131,28 @@ def content(path, sha):
     """The file at sha. Called only for a path in that commit's tree, so a failed read (a blob
     the blobless clone cannot fetch) stops the run rather than drop the file from the diff."""
     return git("show", f"{sha}:{path}")
+
+
+def tool_names_in(source):
+    return TOOL_MAKE.findall(source)
+
+
+def unused_tools(names, texts):
+    """The names no text holds as a whole word; `mcp__<server>__<name>` counts as naming it."""
+    text = "\n".join(texts)
+    return sorted(n for n in set(names) if not re.search(rf"(?<![a-z0-9]){re.escape(n)}(?![a-z0-9_])", text))
+
+
+def shared_texts():
+    """The shared skills, briefs and hooks, read from this checkout."""
+    out = []
+    for d in ("skills", "agents", "hooks"):
+        for base, _, files in os.walk(os.path.join(ROOT, d)):
+            for f in files:
+                if f.endswith((".md", ".sh", ".py", ".json")):
+                    with open(os.path.join(base, f), encoding="utf-8", errors="replace") as fh:
+                        out.append(fh.read())
+    return out
 
 
 def clip(text):
@@ -193,6 +222,14 @@ def main():
         with open(path, "w", encoding="utf-8") as f:
             f.write(text)
         print(f"ENTRIES: {text.count(chr(10))} in {path}, {len(text)} chars")
+        tools = os.path.join(a.out, "tools.txt")
+        if os.path.exists(tools):
+            texts = shared_texts() + [open(p, encoding="utf-8").read() for p in a.digest]
+            unused = unused_tools(open(tools, encoding="utf-8").read().split(), texts)
+            path = os.path.join(a.out, "unused-tools.md")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("".join(f"- `{n}`\n" for n in unused))
+            print(f"UNUSED TOOLS: {len(unused)} in {path}")
         return
     if not a.installed:
         ap.error("the installed version is required")
@@ -272,6 +309,9 @@ def main():
                                                       f"a/{p}@{old_sha}", f"b/{p}@{new_sha}"))))
     out.add("watched", "diff", diffs)
     index = out.write_index()
+    tools = sorted({n for p in new_tree if TOOLKIT.search(p) for n in tool_names_in(content(p, new_sha))})
+    with open(os.path.join(a.out, "tools.txt"), "w", encoding="utf-8") as f:
+        f.write("".join(n + "\n" for n in tools))
 
     print(f"RANGE: {since} ({old_sha}) -> {installed} ({new_sha}), {len(span)} {ch} releases")
     print(f"RELEASE ITEMS: {len(items)}")
@@ -279,6 +319,7 @@ def main():
         print(f"SKIPPED: {len(gone)} releases no longer readable: {', '.join(gone)}")
     print(f"WATCHED SOURCE: {len(changed)} changed")
     print(f"PARTS: {len(out.rows)}, listed in {index}")
+    print(f"T3 TOOLS: {len(tools)}")
     for c in changed:
         print("  " + c)
 

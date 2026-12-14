@@ -86,7 +86,9 @@ Invoking this skill and agreeing to the step 1 list is the user's whole go-ahead
 threads: launch every **in** project without asking again. Each child opens and babysits its
 own PR, and merges it itself unless its message holds the merge
 ([THREADS.md](../implement/THREADS.md), "A launched thread reports to its own inbox").
-Record each child's `threadId` and `link` in the notes file.
+Record each child's `threadId` and `link` in the notes file. When `t3_thread_group` is listed
+(Settings → Labs → Thread groups), put this thread and every child in one group, `{id: <a new
+UUID, kept in the notes>, name: "fan-out: <slug>"}`, so the user finds them together.
 
 ## 4. Track and report
 

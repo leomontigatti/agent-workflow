@@ -262,6 +262,10 @@ class Report(unittest.TestCase):
         self.assertIn("fable: time mean 20s, median 20s; cost mean $2.00 per review, total $4.00 (2/2 reviews timed, 2 priced)", text)
         self.assertIn("opus: time mean 150s, median 150s; cost mean $0.50 per review, total $0.50 (2/2 reviews timed, 1 priced)", text)
         self.assertIn("fable+opus: 1/1", text)
+        page = open(os.path.join(out, "report.html"), encoding="utf-8").read()
+        self.assertIn("fable (low)", page)
+        self.assertIn("1/2 (50%)", page)
+        self.assertIn(os.path.join(out, "report.html"), text)
 
 
 if __name__ == "__main__":

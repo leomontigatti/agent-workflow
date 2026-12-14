@@ -111,5 +111,16 @@ class Gate(unittest.TestCase):
         self.cli_prints("t3 v0.1.18-nightly.20261221.6400\nwarning: last seen 0.1.17-nightly.20261214.6195")
         self.assertEqual(changes.gate(self.state, self.cli), 0)
 
+
+class UnusedTools(unittest.TestCase):
+    def test_reads_every_tool_a_toolkit_makes(self):
+        src = 'const A = Tool.make("read_issue", {\n});\nconst B = Tool.make(\n  "t3_thread_search", {});\n// Tool.make is the API'
+        self.assertEqual(changes.tool_names_in(src), ["read_issue", "t3_thread_search"])
+
+    def test_lists_the_tools_no_text_names_as_a_whole_word(self):
+        texts = ["`read_issue` and mcp__t3__t3_thread_list", "pull_request_read_more"]
+        self.assertEqual(changes.unused_tools(["read_issue", "t3_thread_list", "pull_request_read", "html_render"], texts),
+                         ["html_render", "pull_request_read"])
+
 if __name__ == "__main__":
     unittest.main()

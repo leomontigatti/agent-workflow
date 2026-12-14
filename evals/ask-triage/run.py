@@ -126,6 +126,12 @@ def report(args):
         if any(cells):
             print(f"| {cid} | {case['ruling'] or '-'} ({case['how']}) | " + " | ".join(cells) + " |")
     print()
+    page = os.path.join(out, "report.html")
+    rows = [(label[m], [("raised what the user fixed or parked", *score[m]["ask"]),
+                        ("dropped what the user dropped", *score[m]["drop"])]) for m in models]
+    with open(page, "w", encoding="utf-8") as f:
+        f.write(recall.chart.bars("Ask triage: rulings that match the user's", rows))
+    print(f"chart: {page} (height {recall.chart.height(rows)})\n")
     for m in models:
         d, a = score[m]["drop"], score[m]["ask"]
         print(f"{m}: dropped {d[0]}/{d[1]} of what the user dropped; raised {a[0]}/{a[1]} of what the user fixed or parked")
