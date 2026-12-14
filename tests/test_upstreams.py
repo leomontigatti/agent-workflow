@@ -200,5 +200,32 @@ class Collect(unittest.TestCase):
         self.assertEqual(sorted(files), ["heads.json", "index.md"])
 
 
+
+class Gate(unittest.TestCase):
+    """The scheduled task's gate: exit 1 (skip the run) only when no watched path changed anywhere."""
+
+    setUp = Collect.setUp
+
+    def gate(self, paths=("a/**",)):
+        upstreams.SOURCES = os.path.join(self.d, "sources.json")
+        json.dump({"sources": [{"id": "a", "repo": "o/a", "branch": "main", "paths": list(paths),
+                                "reviewed": self.base}]}, open(upstreams.SOURCES, "w"))
+        return upstreams.gate()
+
+    def test_skips_when_every_source_is_at_its_watermark(self):
+        self.assertEqual(self.gate(), 1)
+
+    def test_skips_when_only_unwatched_paths_moved(self):
+        commit(self.remote, {"other/y.md": "two\n"}, "second")
+        self.assertEqual(self.gate(), 1)
+
+    def test_runs_when_a_watched_path_changed(self):
+        commit(self.remote, {"a/x.md": "two\n"}, "second")
+        self.assertEqual(self.gate(), 0)
+
+    def test_runs_when_a_source_cannot_be_fetched(self):
+        upstreams.REMOTE = "file://" + os.path.join(self.d, "nowhere", "{}")
+        self.assertEqual(self.gate(), 0)
+
 if __name__ == "__main__":
     unittest.main()

@@ -3,6 +3,7 @@
 
 Usage: python3 -I changes.py <installed-version> [--since <version>] [--out DIR]
        python3 -I changes.py --digest FILE... [--out DIR]
+       python3 -I changes.py --gate
 
 Reads the last reviewed version from STATE (unless --since is given), lists the
 releases in between (same channel as the installed one), gathers their
@@ -15,6 +16,10 @@ version as reviewed.
 --digest writes `entries.md` under --out: one line per `### ` entry of each
 dependency file given, with its file and line, its status (the `## ` section it
 sits in) and its **Breaks if** / **Would improve if** clauses cut to one line.
+
+--gate is the weekly scheduled task's gate script: it exits 1, so T3 skips the
+run, only when `t3 --version` names the build STATE records as reviewed; any
+other answer, or any doubt, exits 0 and the review runs.
 """
 
 import argparse
@@ -32,6 +37,7 @@ import parts  # noqa: E402
 REPO = "pingdotgg/t3code"
 STATE_DIR = os.path.expanduser("~/.local/state/t3-update-review")
 STATE = os.path.join(STATE_DIR, "state.json")
+T3_CLI = os.path.expanduser("~/.t3/bin/t3")
 
 # T3 source that defines behavior our workflows rely on. Directories are
 # listed so new files in them (e.g. a new MCP toolkit) show up too.
@@ -152,6 +158,17 @@ def digest(paths):
     return "\n".join(out) + "\n"
 
 
+def gate(state=STATE, cli=T3_CLI):
+    """1 when the installed T3 is the reviewed one, else 0: a gate that fails open."""
+    try:
+        installed = subprocess.run([cli, "--version"], capture_output=True, text=True, timeout=20, check=True).stdout.split()[-1].lstrip("v")
+        with open(state, encoding="utf-8") as f:
+            reviewed = json.load(f)["version"].lstrip("v")
+    except Exception:
+        return 0
+    return 1 if installed == reviewed else 0
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("installed", nargs="?")
@@ -159,7 +176,12 @@ def main():
     ap.add_argument("--since")
     ap.add_argument("--out", default=os.path.join(STATE_DIR, "work"))
     ap.add_argument("--mark", action="store_true", help="record the installed version as reviewed and exit")
+    ap.add_argument("--gate", action="store_true", help="exit 1 when the installed T3 was already reviewed, else 0")
     a = ap.parse_args()
+    if a.gate:
+        code = gate()
+        print("T3: already reviewed, skip" if code else "T3: new build or unsure, run")
+        sys.exit(code)
     if a.digest:
         os.makedirs(a.out, exist_ok=True)
         path = os.path.join(a.out, "entries.md")

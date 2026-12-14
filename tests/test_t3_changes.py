@@ -70,5 +70,41 @@ class Digest(unittest.TestCase):
         self.assertIn(f"{path}:9 ", next(l for l in lines if "`worktree-per-thread`" in l))
 
 
+
+class Gate(unittest.TestCase):
+    """The scheduled task's gate: exit 1 (skip the run) only when the installed T3 is the reviewed one."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.state = os.path.join(self.dir, "state.json")
+        self.cli = os.path.join(self.dir, "t3")
+
+    def cli_prints(self, text, code=0):
+        with open(self.cli, "w") as f:
+            f.write(f"#!/bin/sh\necho '{text}'\nexit {code}\n")
+        os.chmod(self.cli, 0o755)
+
+    def reviewed(self, version):
+        with open(self.state, "w") as f:
+            f.write('{"version": "%s"}' % version)
+
+    def test_skips_when_the_installed_build_was_reviewed(self):
+        self.cli_prints("t3 v0.1.17-nightly.20261214.6195")
+        self.reviewed("0.1.17-nightly.20261214.6195")
+        self.assertEqual(changes.gate(self.state, self.cli), 1)
+
+    def test_runs_when_a_newer_build_is_installed(self):
+        self.cli_prints("t3 v0.1.18-nightly.20261221.6400")
+        self.reviewed("0.1.17-nightly.20261214.6195")
+        self.assertEqual(changes.gate(self.state, self.cli), 0)
+
+    def test_runs_when_unsure(self):
+        self.cli_prints("t3 v0.1.17-nightly.20261214.6195")
+        self.assertEqual(changes.gate(self.state, self.cli), 0, "no state file")
+        self.reviewed("0.1.17-nightly.20261214.6195")
+        self.cli_prints("", code=3)
+        self.assertEqual(changes.gate(self.state, self.cli), 0, "the CLI fails")
+        self.assertEqual(changes.gate(self.state, os.path.join(self.dir, "missing")), 0, "no CLI")
+
 if __name__ == "__main__":
     unittest.main()

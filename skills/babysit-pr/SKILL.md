@@ -108,9 +108,9 @@ so take those on this wake, in this order:
 Otherwise end your turn: the next wake reads the round again. A message from the user is a wake
 too: read the round before answering it. Before ending the turn, set the PR's one **backstop**,
 so a wake the watch misses costs twenty minutes: on the first wait, `schedule_task` with
-`schedule: {type: "once", runAt: <now + 20 minutes, ISO 8601>}` and a prompt to read PR #<n>'s
-round again by this skill, and keep the `scheduledTaskId` it returns (`list_scheduled_tasks`
-finds it again by that prompt); on every later wait, move that same task with `schedule_task`,
+`schedule: {type: "once", runAt: <now + 20 minutes, ISO 8601>}`, `title: "Backstop PR #<n>"`
+and a prompt to read PR #<n>'s round again by this skill, and keep the `scheduledTaskId` it
+returns (`list_scheduled_tasks` finds it again by that title); on every later wait, move that same task with `schedule_task`,
 its `scheduledTaskId` and a new `runAt`, or, on `task_not_found` (T3 deletes one whose run
 completed), schedule a new one. Step 5 deletes it.
 

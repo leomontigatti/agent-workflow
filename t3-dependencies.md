@@ -251,7 +251,7 @@ T3 source paths below are in pingdotgg/t3code.
   first message refuses later messages instead of running them in the project root. Since #52562
   a `modelSelection` override must carry `instanceId` with `model`. Since #53290
   (0.1.16-nightly.20261211.6068) `notifyOnCompletion: true` queues one message to the caller when
-  the launched thread's first run and its delegated work end (`launch-wakes-caller`).
+  the launched thread's first run and its delegated work end (`thread-output-schema`).
 - **Used by:** `skills/implement/THREADS.md` ("Work where you started", "A launched thread
   reports to its own inbox"); `skills/fan-out/SKILL.md` § 3
 - **Breaks if:** the tool or its `workspaceStrategy` shape changes, or a launched thread stops
@@ -917,10 +917,16 @@ T3 source paths below are in pingdotgg/t3code.
   `untilOutput: true` returns it as `output`, each call holding at most 45 s
   (pingdotgg/t3code#38874; `packages/contracts/src/orchestratorMcp.ts`,
   `apps/server/src/mcp/toolkits/project/tools.ts`, `thread/tools.ts`). `delegate_task` has no
-  `outputSchema`.
-- **Used by:** `skills/fan-out/SKILL.md` §§ 2 and 3
+  `outputSchema`. Since pingdotgg/t3code#53290 (0.1.16-nightly.20261211.6068) a launch with
+  `notifyOnCompletion: true` queues one message to the caller once the launched thread's first
+  run and the work it delegated end, naming the thread and its outcome, not its reply; so the
+  coordinator ends its turn after launching and reads `output` on each wake. The wake is best
+  effort: nothing is stored, so a restart or a lost link drops it, it gives up after 24 hours,
+  and an archived caller is not woken; fan-out reads every child before its last report.
+- **Used by:** `skills/fan-out/SKILL.md` §§ 2, 3 and 4
 - **Breaks if:** `outputSchema` or `untilOutput` is dropped, or `t3_submit_output` is renamed;
-  then fan-out reads the child's reply with `t3_thread_read`.
+  then fan-out reads the child's reply with `t3_thread_read`. `notifyOnCompletion` is dropped or
+  stops waking the caller: then the coordinator holds its turn on `t3_thread_wait` again.
 
 ## Watching
 
@@ -1037,7 +1043,8 @@ T3 source paths below are in pingdotgg/t3code.
   2026-11-02 and 2026-11-03: every check passed and no wake came), are covered by a one-time
   `schedule_task` (`{type: "once", runAt}`, bound to the thread by default), the **backstop**:
   `babysit-pr` makes one per PR on its first wait and moves it 20 minutes out (`schedule_task`
-  with its `scheduledTaskId`, found again with `list_scheduled_tasks` by its prompt when the
+  with its `scheduledTaskId`, found again with `list_scheduled_tasks` by its title, `Backstop PR #<n>` (the list leaves out
+  prompts since #52386), when the
   session lost the id) before each later turn it ends on the watch; its run re-reads the
   round (rubens #220, 2026-11-09: the watch missed a wake and the backstop's run merged it).
   Since pingdotgg/t3code#37991 and #38463 (0.1.11-nightly.20261117.4838, 20261118.4877) T3
@@ -1109,27 +1116,6 @@ T3 source paths below are in pingdotgg/t3code.
 - **Would improve if:** `watch_pull_request` wakes on unresolved review threads that the branch's
   resolution rules hold open.
 - **Watch:** pingdotgg/t3code discussions/23305 (open; #17703, converted 2026-10-22)
-
-### deb-update-relaunch-no-new-privs
-
-- **Workaround:** on a `.deb` install, an in-app restart (after an update, or after a setting
-  that relaunches: server exposure, Tailscale Serve, local environment, WSL) uses Electron's
-  `app.relaunch()`, which sets `no_new_privs` on the new process. Its next "Restart to install"
-  can't run `pkexec` ("pkexec must be setuid root", exit 127): no password prompt, the backends
-  restart, nothing installs. So before installing an update, quit T3 and open it from the
-  desktop. Check with `grep NoNewPrivs /proc/$(pgrep -o -x t3code)/status` (`1` = will fail).
-  Seen 2026-10-29, 0.1.4-nightly.20261028.3841 → 0.1.5-nightly.20261029.3873. Still so on
-  2026-11-02: the running 0.1.7-nightly.20261102.4066 has the flag at `1`.
-- **Used by:** no skill; the user's update routine on the Linux machine.
-- **Would improve if:** a Linux relaunch no longer sets `no_new_privs`. Adopting means: install
-  the fixed build from a desktop-launched instance, reopen once more (the old code did that
-  restart), then check that the next update installs from the in-app restart with the flag at
-  `0`, and report the result on pingdotgg/t3code#14905.
-- **Watch:** pingdotgg/t3code#14905 (open), with no open fix: PR #15387 closed unmerged as stale
-  (open over three weeks), as did its follow-up #35173 and #27884 (keep sudo working in terminals
-  after a Linux relaunch); checked 2026-11-12. On 2026-12-14: #46826 ("relaunch on Linux without
-  setting no_new_privs") closed unmerged on 2026-12-01; #35441 ("Linux self-restarts keep sudo
-  working in terminals and agents") is open.
 
 ### remote-child-files
 
@@ -1377,31 +1363,21 @@ T3 source paths below are in pingdotgg/t3code.
 
 ## Ready
 
-### launch-wakes-caller
-
-- **Condition met:** `t3_thread_launch` takes `notifyOnCompletion: true` (pingdotgg/t3code#53290,
-  0.1.16-nightly.20261211.6068): T3 queues one message to the caller once the launched thread's
-  first run and the work it delegated end, naming the thread and its outcome, not its reply. It
-  is best effort: nothing is stored, so a restart or a lost link drops it; it gives up after 24
-  hours and wakes no archived caller.
-- **Would adopt in:** `skills/fan-out/SKILL.md` § 3 (`thread-output-schema`): launch every
-  project's thread with it and end the turn, then read each child's `output` with
-  `t3_thread_wait` `untilOutput: true` when its wake arrives, instead of holding the turn on 45 s
-  waits. A restart drops the wakes, so the fan-out still re-reads every child before reporting.
-
 ### scheduled-task-gate-scripts
 
 - **Condition met:** a scheduled task takes an optional gate script (pingdotgg/t3code#50365,
   #53283, #54981; 0.1.16-nightly.20261211.6055): a `/bin/sh` command run before each timed run
   (not Run now, not a webhook), in the project root for an unbound task, 60 s limit; the run starts
-  only if it exits 0, and any other exit reschedules the slot with no tokens spent
-  (`packages/contracts/src/scheduledTask.ts`: "the run starts only if it exits 0"). It is set in
-  the app's scheduled-task editor; MCP `schedule_task` does not take it in this build. Whether a
+  only if it exits 0, and any other exit, a timeout included, skips the slot with no tokens spent
+  (`checkGate` in `apps/server/src/scheduledTasks/ScheduledTaskService.ts`). It is set in the
+  app's scheduled-task editor; MCP `schedule_task` does not take it in this build. Whether a
   gated skip shows in `lastRunStatus` is unread.
-- **Would adopt in:** the "T3 update review" task: a gate that exits non-zero when
-  `~/.t3/bin/t3 --version` equals the `version` in `~/.local/state/t3-update-review/state.json`
-  skips a week with no new nightly. The upstream review could gate the same way on its
-  watermarks. Both are app edits only the user makes.
+- **Would adopt in:** the two weekly tasks, by the user in the app, each gate failing open:
+  "T3 update review" gets `python3 -I ~/.agents/workflow/skills/t3-update-review/scripts/changes.py
+  --gate` (skips when `t3 --version` names the reviewed build), "Weekly upstream review" gets
+  `python3 -I ~/.agents/workflow/skills/upstream-review/scripts/upstreams.py gate` (skips when no
+  source changed a watched path). Both scripts are in the tag after this entry's PR. Once set,
+  the entry moves to `scheduled-reviews`.
 
 ### issue-tools
 
