@@ -13,6 +13,13 @@ Don't mock:
 - Internal collaborators
 - Anything you control
 
+## A mock says only what the real thing says
+
+A boundary mock that returns, raises or writes something the real dependency never would lets
+the test pass against behaviour that doesn't exist. Take each mock's responses from a source
+independent of the code under test: a recorded response, the dependency's docs or types, or a
+contract test.
+
 ## Designing for Mockability
 
 At system boundaries, design interfaces that are easy to mock:

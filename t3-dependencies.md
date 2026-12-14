@@ -776,14 +776,26 @@ T3 source paths below are in pingdotgg/t3code.
   (#54891, 0.1.17-nightly.20261213.6158), and a restart no longer skips a run never sent
   (#54716, #55425). A run that succeeds with no reply, `send_to_user` or `html_render` is
   settled quietly, with no Done and no alert (#53006, 0.1.17-nightly.20261214.6195). A task bound
-  to a thread that moved to another machine turns itself off (#50959). Tasks gain an optional
-  gate script (`scheduled-task-gate-scripts`).
+  to a thread that moved to another machine turns itself off (#50959). A task takes an optional
+  gate script (#50365, #53283, #54981; 0.1.16-nightly.20261211.6055): a `/bin/sh` command run
+  before each timed run (not Run now, not a webhook), in the project root for an unbound task,
+  60 s limit; the run starts only if it exits 0, and any other exit, a timeout included, skips
+  the slot with no tokens spent (`checkGate` in `ScheduledTaskService.ts`). It is set in the
+  app's scheduled-task editor; MCP `schedule_task` does not take it. Both reviews have one, set
+  by the user on 2026-12-14, each failing open: "T3 update review" runs
+  `python3 -I ~/.agents/workflow/skills/t3-update-review/scripts/changes.py --gate; [ $? -ne 10 ]`
+  (skips when `t3 --version` names the reviewed build), "Weekly upstream review" runs
+  `python3 -I ~/.agents/workflow/skills/upstream-review/scripts/upstreams.py gate; [ $? -ne 10 ]`
+  (skips when no source changed a watched path). Each script exits 10 for a skip, and
+  `[ $? -ne 10 ]` turns any other code, a crash's included, into a run. Whether a gated skip
+  shows in `lastRunStatus` is unread.
 - **Used by:** `skills/upstream-review/SKILL.md` § Cadence; `skills/t3-update-review/SKILL.md`
   § Cadence; `skills/test-audit/SKILL.md` § Cadence
 - **Would improve if:** T3 deletes a `once` task after it runs, or deletes a thread's bound tasks
   when the thread is settled or archived. The first half is met for a run that completes
   (pingdotgg/t3code#37991, above); what that changes is under `pr-watch-unreported-checks`.
-- **Breaks if:** scheduled runs stop starting when no thread is open, stop getting a worktree of
+- **Breaks if:** a gate script's skip stops being any non-zero exit, `t3 --version` changes its
+  `t3 vX.Y.Z` output (the T3 gate then always runs), scheduled runs stop starting when no thread is open, stop getting a worktree of
   their own, the MCP default base stops following the project's default branch, or the scheduler
   drops `fixed_time` tasks. A task stored before that build on a project whose default branch
   is not `main` keeps the Base branch set in Settings → Scheduled tasks
@@ -1392,33 +1404,7 @@ T3 source paths below are in pingdotgg/t3code.
 
 ## Ready
 
-### scheduled-task-gate-scripts
-
-- **Condition met:** a scheduled task takes an optional gate script (pingdotgg/t3code#50365,
-  #53283, #54981; 0.1.16-nightly.20261211.6055): a `/bin/sh` command run before each timed run
-  (not Run now, not a webhook), in the project root for an unbound task, 60 s limit; the run starts
-  only if it exits 0, and any other exit, a timeout included, skips the slot with no tokens spent
-  (`checkGate` in `apps/server/src/scheduledTasks/ScheduledTaskService.ts`). It is set in the
-  app's scheduled-task editor; MCP `schedule_task` does not take it in this build. Whether a
-  gated skip shows in `lastRunStatus` is unread.
-- **Would adopt in:** the two weekly tasks, by the user in the app, each gate failing open:
-  "T3 update review" gets `python3 -I ~/.agents/workflow/skills/t3-update-review/scripts/changes.py
-  --gate; [ $? -ne 10 ]` (skips when `t3 --version` names the reviewed build), "Weekly upstream
-  review" gets `python3 -I ~/.agents/workflow/skills/upstream-review/scripts/upstreams.py gate;
-  [ $? -ne 10 ]` (skips when no source changed a watched path). Each script exits 10 for a skip,
-  and the `[ $? -ne 10 ]` turns any other code, a crash's included, into a run. Both scripts are in the tag after this entry's PR. Once set,
-  the entry moves to `scheduled-reviews`.
-
-### issue-tools
-
-- **Condition met:** T3's issue toolkit (pingdotgg/t3code#19270;
-  `apps/server/src/mcp/toolkits/issues/tools.ts`): `read_issue` (body, state, labels, recent
-  comments and linked pull requests, with `closesIssue`), `set_issue_state`, `comment_on_issue`,
-  `create_issue`, `list_issues`. No sub-issues, blockers or body edits, so implement-spec's graph
-  reads and checkbox ticks stay on `gh`.
-- **Would adopt in:** `babysit-pr` § 5's issue closes and implement-spec § 3 step 2's comments,
-  through each project's `docs/agents/issue-tracker.md`, which names the tracker's own commands.
-  The gain is small: one call each, and every project's tracker doc would change.
+None.
 
 ## Tools considered
 
@@ -1451,4 +1437,7 @@ unused. A tool listed here leaves `unused-tools.md`; reopen one by deleting its 
 - `t3_worktree_status`: `git` in the worktree gives the same branch and state.
 - `tool_search`: T3's deferred-tool loader for providers that defer MCP tools (pingdotgg/t3code#50365:
   Kiro, fx, ACP Registry); Claude Code and Codex load deferred tools themselves.
+- `read_issue`, `set_issue_state`, `comment_on_issue`, `create_issue`, `list_issues`: declined
+  2026-12-14; each project's `docs/agents/issue-tracker.md` names its tracker's commands, and
+  `gh` also does the sub-issues, blockers, body edits and close reasons these lack.
 - `unlink_issue`, `unlink_pull_request`: no skill undoes a link.
