@@ -459,3 +459,16 @@ The post "Unhobbling agent harnesses" on claude.dev (2026-12-08), read on the us
 | `anthropic:delegation-by-need` | Say when a sub-agent is worth it; never send every lookup to one. | adopted (proposed) | `skills/grilling/SKILL.md`: a few reads stay inline, a wide search is delegated. |
 | `anthropic:single-completion-review` | One check of the finished work, not a reviewer per step. | declined (proposed) | Already the shape: `implement` step 5 is one review phase on the finished change, with a fix round only over fixes. Reviewer-recall measured its correctness brief's recall. The readback tier's yield is unmeasured: count its findings that became a fix in the `## Review` records before changing it. |
 | `anthropic:no-output-caps` | A fixed word cap on a report can cut findings on a large diff. | later (proposed) | The briefs' "Under 400 words" also go to Codex, and reviewer-recall measures them as written. When a reviewer-recall run compares "one line per finding, no preamble" against the cap. |
+
+## Weekly review (2026-12-14): pstack 0a7e681, mattpocock-skills dc4eb4d, mattpocock-docs dc4eb4d, gentle-ai 16285a7, engram b5356a1, tstack b4260d8, cvm 1ebc75c, agent-browser d0f0613, research-sources 6f4291e
+
+Verdicts marked proposed stand until this review's PR merges. Already decided, so no row: the setup skill's `CONTEXT.md` and symlink handling (`mattpocock-skills:setup-reachable-repo`); Engram's core profile (`engram:persistent-memory`); council's no edits mid-round (`tstack:council-act-on-arrival`); full-send's "needs human review" stamp (`tstack:full-send`); agent-browser 0.45.1 (`agent-browser:adopt-as-browser-cli`: #2146 and #1713 still open); research-sources' TikTok, RedNote and Reddit top (`research-sources:other-channels`).
+
+| Id | Idea | Verdict | Where or why |
+| -- | ---- | ------- | ------------ |
+| `mattpocock-skills:tdd-mock-drift` | A boundary mock may not return, raise or write what the real dependency never would; its behaviour comes from a recorded response, docs or types, or a contract test. | adopted (proposed) | To do: `skills/tdd/mocking.md`, a section after "Don't mock". |
+| `mattpocock-skills:grilling-done-every-fact` | Grilling is done only when every fact a branch needed was looked up. | adopted (proposed) | To do: `skills/grilling/SKILL.md`, the done line. |
+| `cvm:retired-names-lint` | A lint rule fails identifiers, strings and comments that name a retired domain term; migration tests exempt; the rule in the lint canary. | later (proposed) | When a retro finds a retired `GLOSSARY.md` term back in code; that project lands the rule by the fix ladder. |
+| `mattpocock-skills:wayfinder-decisions-heading` | Add a resolution's pointer under the map's `## Decisions so far` heading. | declined (proposed) | `skills/wayfinder/SKILL.md`'s map template already has that heading. |
+| `tstack:full-stop-wip-on-pushback` | On user pushback, turn the PR to draft with a `WIP:` title before investigating. | declined (proposed) | Rides on `tstack:full-stop` and `tstack:auto-merge-guard`, both declined. |
+| `tstack:review-growth-stop` | Stop and check with the user when review fixes grow the PR meaningfully. | declined (proposed) | `skills/babysit-pr/triage.md` and `skills/implement/REVIEW.md` decline out-of-goal fixes as follow-ups; reopen on a retro that finds an in-scope series growing a PR. |
