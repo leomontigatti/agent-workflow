@@ -146,11 +146,12 @@ class UnusedTools(unittest.TestCase):
         src = 'import { OLD as NAME } from "./shared";\nconst OLD = "local_tool";\nTool.make(NAME, {});'
         self.assertEqual(changes.tool_names_in(src, "a/tools.ts", files.get), (["actual_tool"], []))
 
-    def test_a_name_both_imported_and_declared_here_is_left_to_the_reviewer(self):
+    def test_an_imported_name_used_anywhere_else_here_is_left_to_the_reviewer(self):
         files = {"a/shared.ts": 'export const NAME = "imported_tool";'}
-        src = ('import { NAME } from "./shared";\nfunction f() {\n  const NAME = "local_tool";\n'
-               '  return Tool.make(NAME, {});\n}')
-        self.assertEqual(changes.tool_names_in(src, "a/tools.ts", files.get), ([], ["a/tools.ts: Tool.make(NAME)"]))
+        for local in ('const NAME = "local_tool";', 'const /* c */ NAME = "local_tool";',
+                      'const other = 0, NAME = "local_tool";', 'function g(NAME) {}'):
+            src = f'import {{ NAME }} from "./shared";\nfunction f() {{\n  {local}\n  return Tool.make(NAME, {{}});\n}}'
+            self.assertEqual(changes.tool_names_in(src, "a/tools.ts", files.get), ([], ["a/tools.ts: Tool.make(NAME)"]), local)
 
     def test_a_comment_ends_at_its_own_close(self):
         src = 'const make = Tool.make /* ref */;\nTool.make("first_tool", {});\nTool.make /* call */ ("second_tool", {});'

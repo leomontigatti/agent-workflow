@@ -173,8 +173,12 @@ def tool_names_in(source, path, read):
                         last = named[head]  # `import { OLD as NAME }`: the module declares OLD
             if not where and not member:
                 where = [source]
-            elif not member and re.search(rf"\b(?:const|let|var)\s+{re.escape(head)}\b", source):
-                where = []  # imported and declared here too: which one the call sees needs a reader
+            elif not member:
+                # Trust the import only when the file names it nowhere but its imports and its
+                # Tool.make calls; any other use may be a local binding that shadows it.
+                rest = TOOL_MAKE.sub("", IMPORT.sub("", source))
+                if re.search(rf"(?<![\w$.]){re.escape(head)}(?![\w$])", rest):
+                    where = []
             m = next((m for w in where for m in [re.search(rf"\b{re.escape(last)}\b\s*[:=]\s*\"([a-z0-9_]+)\"", w)] if m), None)
         if m:
             names.append(m.group(1))
