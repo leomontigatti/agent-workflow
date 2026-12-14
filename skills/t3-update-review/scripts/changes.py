@@ -161,12 +161,13 @@ def digest(paths):
 def gate(state=STATE, cli=T3_CLI):
     """1 when the installed T3 is the reviewed one, else 0: a gate that fails open."""
     try:
-        installed = subprocess.run([cli, "--version"], capture_output=True, text=True, timeout=20, check=True).stdout.split()[-1].lstrip("v")
+        out = subprocess.run([cli, "--version"], capture_output=True, text=True, timeout=20, check=True).stdout
+        m = re.fullmatch(r"t3 v?(\S+)", out.strip())
         with open(state, encoding="utf-8") as f:
             reviewed = json.load(f)["version"].lstrip("v")
     except Exception:
         return 0
-    return 1 if installed == reviewed else 0
+    return 1 if m and m.group(1) == reviewed else 0
 
 
 def main():

@@ -223,6 +223,19 @@ class Gate(unittest.TestCase):
         commit(self.remote, {"a/x.md": "two\n"}, "second")
         self.assertEqual(self.gate(), 0)
 
+    def test_runs_when_no_source_is_listed(self):
+        upstreams.SOURCES = os.path.join(self.d, "sources.json")
+        for sources in ({"sources": []}, {"sources": {}}, {}):
+            json.dump(sources, open(upstreams.SOURCES, "w"))
+            self.assertEqual(upstreams.gate(), 0, sources)
+
+    def test_runs_when_out_of_time(self):
+        old, upstreams.GATE_SECONDS = upstreams.GATE_SECONDS, 0
+        try:
+            self.assertEqual(self.gate(), 0)
+        finally:
+            upstreams.GATE_SECONDS = old
+
     def test_runs_when_a_source_cannot_be_fetched(self):
         upstreams.REMOTE = "file://" + os.path.join(self.d, "nowhere", "{}")
         self.assertEqual(self.gate(), 0)

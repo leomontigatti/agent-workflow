@@ -35,6 +35,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from datetime import date
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "..", "lib"))
@@ -45,6 +46,7 @@ SOURCES = os.path.join(ROOT, "upstreams", "sources.json")
 STATE_DIR = os.path.expanduser("~/.local/state/upstream-review")
 CLONES = os.path.join(STATE_DIR, "clones")
 REMOTE = "https://github.com/{}"
+GATE_SECONDS = 40  # the gate's whole budget, inside the 60 s T3 gives a gate script
 
 
 def git(repo_dir, *args, errors="replace", timeout=None):
@@ -71,10 +73,11 @@ def checkout(repo, branch, timeout=None):
     return path
 
 
-def watched_changes(path, s, head):
+def watched_changes(path, s, head, timeout=None):
     """Each file in the source's watched paths that changed from its watermark to `head`:
     [status, name] or, for a rename or copy, [status, old, new]."""
-    fields = git(path, "diff", "-M", "-z", "--name-status", s["reviewed"], head, errors="surrogateescape").split("\0")
+    fields = git(path, "diff", "-M", "-z", "--name-status", s["reviewed"], head, errors="surrogateescape",
+                 timeout=timeout).split("\0")
     changed = []
     while len(fields) > 1:
         status = fields.pop(0)
@@ -87,11 +90,22 @@ def watched_changes(path, s, head):
 def gate():
     """1 when no source changed a watched path since its watermark, else 0: a gate that fails open
     within the scheduled task's 60 s limit."""
+    deadline = time.monotonic() + GATE_SECONDS
+
+    def left():
+        seconds = deadline - time.monotonic()
+        if seconds <= 0:
+            raise TimeoutError
+        return seconds
+
     try:
-        for s in json.load(open(SOURCES, encoding="utf-8"))["sources"]:
-            path = checkout(s["repo"], s["branch"], timeout=10)
-            head = git(path, "rev-parse", f"refs/remotes/origin/{s['branch']}").strip()
-            if head != s["reviewed"] and watched_changes(path, s, head):
+        sources = json.load(open(SOURCES, encoding="utf-8"))["sources"]
+        if not isinstance(sources, list) or not sources:
+            return 0
+        for s in sources:
+            path = checkout(s["repo"], s["branch"], timeout=left())
+            head = git(path, "rev-parse", f"refs/remotes/origin/{s['branch']}", timeout=left()).strip()
+            if head != s["reviewed"] and watched_changes(path, s, head, timeout=left()):
                 return 0
     except Exception:
         return 0

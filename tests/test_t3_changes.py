@@ -106,5 +106,10 @@ class Gate(unittest.TestCase):
         self.assertEqual(changes.gate(self.state, self.cli), 0, "the CLI fails")
         self.assertEqual(changes.gate(self.state, os.path.join(self.dir, "missing")), 0, "no CLI")
 
+    def test_runs_when_the_version_output_is_not_one_version_line(self):
+        self.reviewed("0.1.17-nightly.20261214.6195")
+        self.cli_prints("t3 v0.1.18-nightly.20261221.6400\nwarning: last seen 0.1.17-nightly.20261214.6195")
+        self.assertEqual(changes.gate(self.state, self.cli), 0)
+
 if __name__ == "__main__":
     unittest.main()
