@@ -17,9 +17,11 @@ version as reviewed.
 dependency file given, with its file and line, its status (the `## ` section it
 sits in) and its **Breaks if** / **Would improve if** clauses cut to one line.
 
---gate is the weekly scheduled task's gate script: it exits 1, so T3 skips the
-run, only when `t3 --version` names the build STATE records as reviewed; any
-other answer, or any doubt, exits 0 and the review runs.
+--gate is the weekly scheduled task's gate script: it exits 10 (SKIP) only when
+`t3 --version` names the build STATE records as reviewed; any other answer, or
+any doubt, exits 0. The task's command, `python3 -I <this script> --gate;
+[ $? -ne 10 ]`, turns 10 into the 1 that makes T3 skip the run and any other
+code, a crash's included, into a run.
 """
 
 import argparse
@@ -38,6 +40,7 @@ REPO = "pingdotgg/t3code"
 STATE_DIR = os.path.expanduser("~/.local/state/t3-update-review")
 STATE = os.path.join(STATE_DIR, "state.json")
 T3_CLI = os.path.expanduser("~/.t3/bin/t3")
+SKIP = 10  # --gate's exit code for "skip"; the task's command maps every other code to 0
 
 # T3 source that defines behavior our workflows rely on. Directories are
 # listed so new files in them (e.g. a new MCP toolkit) show up too.
@@ -182,7 +185,7 @@ def main():
     if a.gate:
         code = gate()
         print("T3: already reviewed, skip" if code else "T3: new build or unsure, run")
-        sys.exit(code)
+        sys.exit(SKIP if code else 0)
     if a.digest:
         os.makedirs(a.out, exist_ok=True)
         path = os.path.join(a.out, "entries.md")

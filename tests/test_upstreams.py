@@ -212,7 +212,7 @@ class Gate(unittest.TestCase):
                                 "reviewed": self.base}]}, open(upstreams.SOURCES, "w"))
         return upstreams.gate()
 
-    def test_skips_when_every_source_is_at_its_watermark(self):
+    def test_skips_when_the_source_is_at_its_watermark(self):
         self.assertEqual(self.gate(), 1)
 
     def test_skips_when_only_unwatched_paths_moved(self):
@@ -228,6 +228,14 @@ class Gate(unittest.TestCase):
         for sources in ({"sources": []}, {"sources": {}}, {}):
             json.dump(sources, open(upstreams.SOURCES, "w"))
             self.assertEqual(upstreams.gate(), 0, sources)
+
+    def test_runs_when_a_source_watches_no_list_of_paths(self):
+        commit(self.remote, {"a/x.md": "two\n"}, "second")
+        for paths in ("a/x.md", [], [1]):
+            upstreams.SOURCES = os.path.join(self.d, "sources.json")
+            json.dump({"sources": [{"id": "a", "repo": "o/a", "branch": "main", "paths": paths,
+                                    "reviewed": self.base}]}, open(upstreams.SOURCES, "w"))
+            self.assertEqual(upstreams.gate(), 0, paths)
 
     def test_runs_when_out_of_time(self):
         old, upstreams.GATE_SECONDS = upstreams.GATE_SECONDS, 0

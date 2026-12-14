@@ -1374,9 +1374,10 @@ T3 source paths below are in pingdotgg/t3code.
   gated skip shows in `lastRunStatus` is unread.
 - **Would adopt in:** the two weekly tasks, by the user in the app, each gate failing open:
   "T3 update review" gets `python3 -I ~/.agents/workflow/skills/t3-update-review/scripts/changes.py
-  --gate` (skips when `t3 --version` names the reviewed build), "Weekly upstream review" gets
-  `python3 -I ~/.agents/workflow/skills/upstream-review/scripts/upstreams.py gate` (skips when no
-  source changed a watched path). Both scripts are in the tag after this entry's PR. Once set,
+  --gate; [ $? -ne 10 ]` (skips when `t3 --version` names the reviewed build), "Weekly upstream
+  review" gets `python3 -I ~/.agents/workflow/skills/upstream-review/scripts/upstreams.py gate;
+  [ $? -ne 10 ]` (skips when no source changed a watched path). Each script exits 10 for a skip,
+  and the `[ $? -ne 10 ]` turns any other code, a crash's included, into a run. Both scripts are in the tag after this entry's PR. Once set,
   the entry moves to `scheduled-reviews`.
 
 ### issue-tools

@@ -76,7 +76,8 @@ Once the PR is open or you are blocked, return {pr, validation} with `t3_submit_
 **Count the test runs first.** Every child runs its project's suite on this laptop: start at
 most two that run a full suite or a dev server at once, each next one after one of them has
 returned its output: its validation finished, or it is blocked. Launch, end your turn, and on
-each child's wake take its `output` from `t3_thread_wait` with `untilOutput: true`. A T3 restart
+each child's wake take its `output` from `t3_thread_wait` with `untilOutput: true`, called again
+while it times out; take `output` whenever it is there, a timed-out result included. A T3 restart
 drops the wakes still pending, so a turn that starts with no wake (the user wrote, or the session
 resumed) first reads the probe and every launched child, then goes on from what they show.
 

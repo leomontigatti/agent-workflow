@@ -88,5 +88,5 @@ verdict and its reason as written.
 ## Cadence
 
 Weekly: the T3 scheduled task "Weekly upstream review" runs it on Mondays at 10:30, in a fresh
-thread on this repo. Its gate script, `python3 -I ~/.agents/workflow/skills/upstream-review/scripts/upstreams.py gate`, skips a week in which no watched path changed, at no token cost. T3 skips a slot missed by more than 10 minutes; the user runs it by hand (`run_scheduled_task_now`). The sources move a few commits a week, and an idea loses nothing by waiting
+thread on this repo. Its gate script, `python3 -I ~/.agents/workflow/skills/upstream-review/scripts/upstreams.py gate; [ $? -ne 10 ]`, skips a week in which no watched path changed, at no token cost. T3 skips a slot missed by more than 10 minutes; the user runs it by hand (`run_scheduled_task_now`). The sources move a few commits a week, and an idea loses nothing by waiting
 a few days. A run's thread is its record. The task's `lastRunStatus` turns `failed`, with `lastRunError` saying why, for a run that failed, was stopped or was missed while T3 was down; `succeeded` only means it started, so a thread with no report is a failed run too.
