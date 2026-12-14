@@ -42,10 +42,11 @@ outside the repo), the notes are a guess. First probe one project: a `t3_thread_
 step 3's, with `clientRequestId` `fan-out-<slug>-<project>-probe`, a message that says "Read
 only: change nothing. Report what you find for § <project> of the notes with
 `t3_submit_output`.", and an `outputSchema` of `{type: "object", required: ["findings",
-"blocked"], properties: {findings: {type: "string"}, blocked: {type: "boolean"}}}`. Read it
-with `t3_thread_wait` and `untilOutput: true`, called again while it times out (each call holds
-at most 45 s); take `output` whenever it is there, a timed-out result included. Add the
-findings to the notes, then launch every project, the probed one too, in step 3.
+"blocked"], properties: {findings: {type: "string"}, blocked: {type: "boolean"}}}`, and
+`notifyOnCompletion: true`; then end your turn. On its wake, take `output` from `t3_thread_wait`
+with `untilOutput: true`, called again while it times out; take `output` whenever it is there, a
+timed-out result included. Add the findings to the notes, then launch every project, the probed
+one too, in step 3.
 
 The notes are the single source of truth for what is shared, so the children stay in step. A
 question a child raises about shared wording is answered in the notes, then pointed at.
@@ -62,6 +63,7 @@ top-level thread: `t3_thread_launch` with
 - `outputSchema`: `{type: "object", required: ["pr", "validation"], properties: {pr: {type:
   "string"}, validation: {type: "string"}}}`, the PR's URL (empty when blocked) and the
   validation's outcome or the blocker;
+- `notifyOnCompletion: true`: T3 wakes the coordinator once, when the child's first run ends;
 - `message`: pointers only:
 
 ```
@@ -74,8 +76,11 @@ Once the PR is open or you are blocked, return {pr, validation} with `t3_submit_
 
 **Count the test runs first.** Every child runs its project's suite on this laptop: start at
 most two that run a full suite or a dev server at once, each next one after one of them has
-returned its output (`t3_thread_wait` with `untilOutput: true`): its validation finished, or it
-is blocked.
+returned its output: its validation finished, or it is blocked. Launch, end your turn, and on
+each child's wake take its `output` from `t3_thread_wait` with `untilOutput: true`, called again
+while it times out; take `output` whenever it is there, a timed-out result included. A T3 restart
+drops the wakes still pending, so a turn that starts with no wake (the user wrote, or the session
+resumed) first reads the probe and every launched child, then goes on from what they show.
 
 Invoking this skill and agreeing to the step 1 list is the user's whole go-ahead for these
 threads: launch every **in** project without asking again. Each child opens and babysits its
@@ -91,8 +96,8 @@ source for a child's PR. Report one row per **in** project:
 | Project | Thread | PR | State |
 | ------- | ------ | -- | ----- |
 
-with the thread's `link` verbatim. Name every child that has not opened its PR yet: nothing wakes
-the coordinator for it, so the user asks again later and this step runs again. When the user
+with the thread's `link` verbatim, and name every child that has not opened its PR yet. Each
+child's wake runs this step again, and so does a message from the user. When the user
 hands the coordinator a merge that is theirs, follow THREADS.md's launcher rule for each PR.
 
 ## 5. Order the merges
