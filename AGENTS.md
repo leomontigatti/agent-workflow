@@ -39,7 +39,9 @@ moment it is tagged, so each change goes through a PR and nothing is committed t
   and this repo's own contract files, which no project's session runs), once every check
   passed, the review left no open finding or **ask**, and the branch merges clean (`gh pr merge
   <n> --squash --match-head-commit <head sha>`). This grant is the ask the `babysit-pr` skill
-  and `THREADS.md` wait for. Every other PR's merge stays Leo's (skills, agents, hooks, actions,
+  and `THREADS.md` wait for. A PR that adds or changes a proposed verdict in
+  `upstreams/decisions.md` is an **ask** however clean it is: Leo's merge accepts the verdicts.
+  Every other PR's merge stays Leo's (skills, agents, hooks, actions,
   `contract.md`, `install.sh`, `update.sh`, tests), and so does every release tag: a merge ships
   to no session until a tag is on it.
 - **Write for agents.** Every skill, brief and doc here is read by an agent: use the `writing-for-agents` skill
