@@ -82,8 +82,9 @@ verdict and its reason as written.
    `python3 -I <this-skill-dir>/scripts/upstreams.py mark --report <report path>`. It sets each
    source's `reviewed` in `sources.json` to the head step 1 diffed against. In a thread on the
    shared-workflow repo, commit that file with the report's `decisions.md` rows appended, verdicts
-   marked as proposed, and open a PR whose body is the report. The user's merge is the review's
-   acceptance; their edits to the rows are the final verdicts.
+   marked as proposed, and open a PR whose body is the report. Proposed verdicts are an **ask**:
+   the user's merge accepts them, and their edits to the rows are final. A PR with no rows is
+   yours to merge (the repo's merge grant).
 
 ## Cadence
 
