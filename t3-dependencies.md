@@ -1353,23 +1353,6 @@ T3 source paths below are in pingdotgg/t3code.
   #45961 sizes a desktop-hosted tab for the client watching it: the `open: false` width fault may
   be gone, unverified until a drive confirms it.
 
-### labs-workflows
-
-- **Workaround:** the weekly reviews run as scheduled tasks, and a run's thread is its record
-  (`scheduled-run-status`); implement-spec's ticket loop runs in a thread, since its routing and
-  merges need judgment.
-- **Used by:** `skills/t3-update-review/SKILL.md`, `skills/upstream-review/SKILL.md` and
-  `skills/test-audit/SKILL.md` § Cadence (nothing adopts workflows yet)
-- **Would improve if:** a Labs workflow's `daily` schedule catches up a missed slot. A workflow
-  (`t3_workflow`, pingdotgg/t3code#38882; hidden from threads, reached through `t3 workflow …`)
-  runs checkpointed steps, and an `agent` step with `returns: {reportPath, prUrl}` would turn a
-  run that ends without its report into a paused run under Needs you. Today `daily` skips a slot
-  missed by more than 10 minutes, as `fixed_time` does, which on a sleeping laptop is no better
-  than a scheduled task; Labs is off by default, and a workflow's `.ts` file lives in
-  `~/.t3/workflows`, outside the repo.
-- **Watch:** `apps/server/src/mcp/toolkits/workflow/tools.ts` and the workflow schedule's missed-slot
-  rule
-
 ### ephemeral-environments
 
 - **Workaround:** threads and their agents run on the laptop. The user wants Capy's model inside T3:
@@ -1404,7 +1387,34 @@ T3 source paths below are in pingdotgg/t3code.
 
 ## Ready
 
-None.
+### labs-workflows
+
+- **Workaround:** the weekly reviews run as scheduled tasks, and a run's thread is its record
+  (`scheduled-run-status`); implement-spec's ticket loop runs in a thread, since its routing and
+  merges need judgment.
+- **Used by:** `skills/t3-update-review/SKILL.md`, `skills/upstream-review/SKILL.md` and
+  `skills/test-audit/SKILL.md` § Cadence, still as scheduled tasks. mirana's weekly npm update
+  (its `docs/agents/dependency-updates.md`) runs as the workflow `~/.t3/workflows/mirana-deps.ts`
+  since 2026-12-16; its "Weekly dependency updates" scheduled task is paused, not deleted.
+- **Met in** 0.1.17-nightly.20261216.6316, by a pattern rather than by `daily`: a Labs workflow
+  (`t3_workflow`, pingdotgg/t3code#38882; hidden from threads, reached through `t3 workflow …`)
+  still skips a `daily` slot missed by more than 10 minutes, as `fixed_time` does. mirana's
+  workflow ticks with `every("1 hour")` instead, which collapses downtime into one run, and a
+  `claim` step takes the local ISO week once, from Wednesday 09:00 through Sunday, atomically in
+  the workflow store (`store.transaction`, key `mirana/deps/claimed-week`). A tick before the
+  slot or after the claim ends with `skip`, which keeps it out of run lists. The first run,
+  2026-12-16, took about 32 minutes in checkpointed agent steps: `update` (a worktree from
+  `origin/main`, typed `returns`) opened mirana #628, `babysit` merged it, waiting across turns
+  with `quiet: "45 minutes"`, `pullRequests.wait` confirmed the merge, and one agent per major,
+  each in its own worktree under a `within` pool (limit 1), opened #629 and parked another major
+  with an issue comment. The worktree workspace ran `t3.json`'s setup script. An `agent` step
+  with `returns` turns a run that ends without its result into a paused run under Needs you.
+- **Adopting means:** each weekly review (`t3-update-review`, `upstream-review`, `test-audit`)
+  gets a workflow with the hourly tick and a week claim under its own store key, an `agent` step
+  whose `returns` is `{reportPath, prUrl}`, and its scheduled task paused. Labs is off by default,
+  and a workflow's `.ts` file lives in `~/.t3/workflows`, outside the repo, so the skill names
+  the file and the procedure stays in the skill. If `daily` ever catches up a missed slot, the
+  claim step shrinks to a weekday check (watch `apps/server/src/mcp/toolkits/workflow/tools.ts`).
 
 ## Tools considered
 
@@ -1433,7 +1443,8 @@ unused. A tool listed here leaves `unused-tools.md`; reopen one by deleting its 
 - `t3_thread_force_stop`: for external MCP clients; refused inside a thread.
 - `t3_thread_interrupt`: `task_cancel` stops a delegate.
 - `t3_thread_organize`: T3 settles a thread when its PR merges; settling another is the user's call.
-- `t3_workflow_stop`: Labs workflows are unused (`labs-workflows`).
+- `t3_workflow_stop`: no shared skill runs a workflow yet (`labs-workflows`); mirana's ends its
+  own runs with `stop` and `skip`.
 - `t3_worktree_status`: `git` in the worktree gives the same branch and state.
 - `tool_search`: T3's deferred-tool loader for providers that defer MCP tools (pingdotgg/t3code#50365:
   Kiro, fx, ACP Registry); Claude Code and Codex load deferred tools themselves.
