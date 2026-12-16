@@ -34,6 +34,16 @@ moment it is tagged, so each change goes through a PR and nothing is committed t
 - **Branch and PR.** Work in the thread's own worktree, on a `feat/`, `fix/`, `docs/` or `chore/`
   branch, and open a PR against `main`. The PR body names the projects whose behaviour changes and
   what each must add or rename to keep meeting the contract.
+- **Merging, standing permission from Leo**: you may merge a PR you opened without asking when
+  it changes only `t3-dependencies.md`, files under `upstreams/` or files under `docs/` (records
+  and this repo's own contract files, which no project's session runs), once every check
+  passed, the review left no open finding or **ask**, and the branch merges clean (`gh pr merge
+  <n> --squash --match-head-commit <head sha>`). This grant is the ask the `babysit-pr` skill
+  and `THREADS.md` wait for. A PR that adds or changes a proposed verdict in
+  `upstreams/decisions.md` is an **ask** however clean it is: Leo's merge accepts the verdicts.
+  Every other PR's merge stays Leo's (skills, agents, hooks, actions,
+  `contract.md`, `install.sh`, `update.sh`, tests), and so does every release tag: a merge ships
+  to no session until a tag is on it.
 - **Write for agents.** Every skill, brief and doc here is read by an agent: use the `writing-for-agents` skill
   before editing one.
 - **Tag a release** to ship: the laptop takes the newest `vX.Y.Z` tag when `update.sh` runs, so a
