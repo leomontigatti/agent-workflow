@@ -6,11 +6,15 @@ Usage, from a project checkout:
                                             remote default branch), uncommitted files included,
                                             then each reviewer's model id, reasoning mode and
                                             brief from agents/models.md, per author family
-  python3 -I review.py start <claude|codex> [base]
+  python3 -I review.py start <claude|codex> [base] [--asked]
                                             the calls that start that tier's reviewers when
                                             that family wrote the change, one per reviewer, and
                                             the `## Review` record to fill in; pass the base
-                                            given to `tier`
+                                            given to `tier`. Each start over a changed tree is
+                                            a new round of the branch: the second and third are
+                                            fix rounds, which start the correctness axis alone,
+                                            and a fourth is refused unless the user approved
+                                            the fixes it reviews (`--asked`)
   python3 -I review.py check --pr <n>       check PR <n>'s `## Review` record
   python3 -I review.py check --body <file> [--base <ref>] [--title <title>]
                                             the same for a body not pushed yet, against HEAD and
@@ -50,12 +54,14 @@ A fix to copy, styling or CI, which no test should assert, takes the line. The c
 title only when it has one: `--body` without `--title` skips it.
 """
 
+import hashlib
 import json
 import os
 import re
 import shlex
 import subprocess
 import sys
+import tempfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "..", "lib"))
 import model_ids  # noqa: E402
@@ -68,18 +74,19 @@ HEAVY = {"sol", "opus"}  # the models that may run the correctness axis
 MODELS = {"sol", "opus", "terra", "luna", "sonnet"}
 LINE = "- <axis> (<model>): <outcome>"
 FAMILY = {"sol": "codex", "terra": "codex", "luna": "codex", "opus": "claude", "sonnet": "claude"}
-FLAGS = {"tier": set(), "start": set(), "check": {"--pr", "--body", "--base", "--title"}}
+FLAGS = {"tier": set(), "start": {"--asked"}, "check": {"--pr", "--body", "--base", "--title"}}
 MODELS_MD = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "..", "agents", "models.md")
 INSTALLED = "~/.agents/workflow"
 AGENTS = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "..", "agents")
 BRIEFS = {"readback": "skills/code-review/READBACK.md", "correctness": "skills/code-review/CORRECTNESS.md",
           "standards": "skills/code-review/SKILL.md", "spec": "skills/code-review/SKILL.md"}
 AUTHORS = {"claude": "Claude", "codex": "Codex"}
-USAGE = ("usage: review.py tier [base] | start <claude|codex> [base] | "
+USAGE = ("usage: review.py tier [base] | start <claude|codex> [base] [--asked] | "
          "check [--pr <n> | --body <file> [--base <ref>] [--title <title>]]")
 FIX_TITLE = re.compile(r"^fix(\([^)]*\))?!?:")
 TEST_PATH = re.compile(r"(^|/)(tests?|__tests__|spec|e2e)/|[._-](test|spec)s?\.[^/]+$|(^|/)test_[^/]+$")
 NO_TEST = re.compile(r"^No regression test:[ \t]*\S", re.M)
+FIX_ROUNDS = 2  # implement REVIEW.md § Fix round: at most twice
 
 
 def git(*args):
@@ -330,14 +337,16 @@ def native_reviewer(family, model):
     return None
 
 
-def start_call(author, axis, model_id, effort, brief, name):
-    """The one call that starts a reviewer from a session of the author's family, in T3."""
+def start_call(author, axis, model_id, effort, brief, name, n=1):
+    """The one call that starts a reviewer of round n from a session of the author's family, in T3."""
     family = FAMILY[name.lower()]
     model = model_id.partition("/")[2]
     part = f", the {axis.capitalize()} sub-agent" if axis in ("standards", "spec") else ""
+    task = ("<the fixes alone, their diff command against the reviewed state, and each earlier finding with its "
+            "verb, a decline with its disproof>" if n > 1 else "<the change, its diff command, the spec>")
     prompt = json.dumps(f"Before anything else, read `{INSTALLED}/agents/reviewer.md` and follow it. "
-                        f"Your brief is `{INSTALLED}/{brief}`{part}. <the change, its diff command, the spec>")
-    title = json.dumps(f"Review round 1: {axis} ({name})")
+                        f"Your brief is `{INSTALLED}/{brief}`{part}. {task}")
+    title = json.dumps(f"Review round {n}: {axis} ({name})")
     agent = native_reviewer(family, model) if family == author else None
     if family == author == "claude":
         kind = f'subagent_type: "{agent}", ' if agent else ""
@@ -351,14 +360,66 @@ def start_call(author, axis, model_id, effort, brief, name):
             f'"{provider}", model: "{model}", options: {{ {key}: "{effort}" }} }} }})')
 
 
-def print_start(author, base, rules):
+def tree_state():
+    """A hash of HEAD and the working tree, uncommitted and untracked files included."""
+    h = hashlib.sha256(git("rev-parse", "HEAD").encode())
+    h.update(subprocess.run(["git", "diff", "HEAD", "--binary"], check=True, capture_output=True).stdout)
+    top = os.fsencode(git("rev-parse", "--show-toplevel"))
+    listed = subprocess.run(["git", "ls-files", "-z", "--others", "--exclude-standard", "--full-name", ":/"],
+                            check=True, capture_output=True).stdout
+    for path in filter(None, listed.split(b"\0")):
+        h.update(path + b"\0")
+        full = os.path.join(top, path)
+        try:
+            h.update(os.fsencode(os.readlink(full)) if os.path.islink(full) else open(full, "rb").read())
+        except OSError:
+            pass
+    return h.hexdigest()
+
+
+def next_round(asked, tier):
+    """The number of the round this start begins, counted per branch, and the highest tier the branch's
+    rounds had; exits when it is a fix round past the cap that the user did not ask for. A start over
+    the tree the last round saw is that round."""
+    branch = git("branch", "--show-current")
+    if not branch:
+        return 1, tier  # a detached HEAD has no branch to count rounds on
+    folder = os.path.join(git("rev-parse", "--path-format=absolute", "--git-common-dir"), "review-rounds")
+    path = os.path.join(folder, hashlib.sha256(branch.encode()).hexdigest()[:16] + ".json")
+    try:
+        done = json.load(open(path, encoding="utf-8"))
+    except (OSError, ValueError):
+        done = {"rounds": 0, "state": None, "tier": tier}
+    tier = max(tier, done["tier"], key=TIERS.index)
+    state = tree_state()
+    n = done["rounds"] if done["rounds"] and done["state"] == state else done["rounds"] + 1
+    if n > max(done["rounds"], FIX_ROUNDS + 1) and not asked:
+        sys.exit(f"{FIX_ROUNDS} fix rounds done on {branch}: send the open findings to the user as asks, "
+                 "unfixed (implement REVIEW.md § Fix round). When the user approves fixes, review them with "
+                 "`review.py start <claude|codex> [base] --asked`; that pass's findings go back to the user unfixed.")
+    os.makedirs(folder, exist_ok=True)
+    with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=folder, delete=False) as f:
+        json.dump({"rounds": n, "state": state, "tier": tier}, f)
+    os.replace(f.name, path)
+    return n, tier
+
+
+def print_start(author, base, rules, asked=False):
     """The calls that start the round's reviewers, one per reviewer, and the record they fill."""
     tier, _, needs, n, models = plan(base, rules)
     names = {model_id: name.capitalize() for name, model_id in models["ids"].items()}
+    rnd, highest = next_round(asked, tier)
+    fix = [r for r in requirements(highest, rules) if r[0] == "correctness"]
+    if rnd > 1 and fix:
+        needs = fix
+        print(f"Round {rnd}, a fix round: the correctness axis alone, over the fixes.")
     print("Start every reviewer in one message, each prompt filled in:")
     for axis, model_id, effort, brief in reviewers(needs, author, models):
-        print("  " + start_call(author, axis, model_id, effort, brief, names[model_id]))
+        print("  " + start_call(author, axis, model_id, effort, brief, names[model_id], rnd))
     print()
+    if rnd > 1:
+        print("Then update the record: the new reviewed commit, and this round's findings on its lines.")
+        return
     print("The PR body's record (the pr skill § Review), with the reviewed commit and each outcome:")
     print("## Review")
     print()
@@ -430,7 +491,8 @@ def main(argv):
         print_tier(argv[1] if len(argv) > 1 else default_base(), rules)
         return 0
     if argv[0] == "start":
-        print_start(argv[1], argv[2] if len(argv) > 2 else default_base(), rules)
+        args = [a for a in argv[2:] if a != "--asked"]
+        print_start(argv[1], args[0] if args else default_base(), rules, "--asked" in argv[2:])
         return 0
     return run_check(argv[1:], rules)
 
