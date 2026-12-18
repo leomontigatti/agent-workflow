@@ -16,6 +16,12 @@
 # s[s.index(a):s.index(b)]`) or a regex match in it (`m.group(0)`). Only text read from a file is looked at: a name bound to a `.read()`
 # or `.read_text()`, or to an expression over such a name, or the read itself.
 #
+# Of those unchecked replaces it blocks only one sure to miss: its old text is a literal (or a name,
+# or a helper's argument, bound to one), every file the script reads has a literal path that exists
+# from the call's directory (after any `cd`), and the old text is in none of those files nor in the
+# new text of another replace in the script. An unchecked replace it cannot resolve is let by: the
+# check costs an edit script a blocked call only when the edit would really change nothing.
+#
 # The scripts read are `python`/`python3` given `-c <script>`, or reading the script from stdin
 # (`python3 - <<'EOF'`, `python3 <<EOF`); a script file is not read. Commands and heredoc bodies
 # come from lib/commands.py.
@@ -48,35 +54,30 @@ WRITES = {"write", "write_text", "writelines"}
 CHECKS = {"count", "index", "find", "rindex", "rfind"}
 
 
-def scripts():
-    """The source of each Python script the command runs inline."""
-    for words, docs, _ in parts(command):
-        if not PYTHON.match(os.path.basename(words[0])):
-            continue
-        args = iter(words[1:])
-        stdin = True
-        for a in args:
-            if a == "-c":
-                yield next(args, "")
-                stdin = False
-                break
-            if a in VALUED:
-                next(args, None)
-            elif a == "-" or a == "--":
-                break
-            elif a.startswith("-") and len(a) > 1:
-                if a[1] == "c":
-                    yield a[2:]
-                    stdin = False
-                    break
-                if a[1] == "m":
-                    stdin = False
-                    break
-            else:
-                stdin = False  # a script file, not read here
-                break
-        if stdin and docs:
-            yield docs[-1].body
+def scripts(words, docs):
+    """The source of the Python script one command runs inline, if any."""
+    if not PYTHON.match(os.path.basename(words[0])):
+        return
+    args = iter(words[1:])
+    stdin = True
+    for a in args:
+        if a == "-c":
+            yield next(args, "")
+            return
+        if a in VALUED:
+            next(args, None)
+        elif a == "-" or a == "--":
+            break
+        elif a.startswith("-") and len(a) > 1:
+            if a[1] == "c":
+                yield a[2:]
+                return
+            if a[1] == "m":
+                return
+        else:
+            return  # a script file, not read here
+    if stdin and docs:
+        yield docs[-1].body
 
 
 def key(node):
@@ -105,13 +106,9 @@ def bound(assign):
     return set().union(*map(names, getattr(assign, "targets", None) or [assign.target]))
 
 
-def unchecked(source):
+def unchecked(tree):
     """The `.replace(` calls whose result the script writes to a file, on text read from a file,
     that it never checks."""
-    try:
-        tree = ast.parse(source)
-    except (SyntaxError, ValueError):
-        return []
     nodes = list(ast.walk(tree))
     writes = calls(tree, WRITES)
     if not writes:
@@ -141,9 +138,11 @@ def unchecked(source):
             new = (bound(n) if from_file(n.value) else set()) - text
             new_cut = (bound(n) if is_cut(n.value) else set()) - cut
             new_written = (names(n.value) if bound(n) & written else set()) - written
-            new_written |= set().union(*(names(r) for f, r in returns if f in written)) - written
             text, cut, written = text | new, cut | new_cut, written | new_written
             grew = grew or bool(new or new_cut or new_written)
+        returned = set().union(*(names(r) for f, r in returns if f in written)) - written
+        written |= returned  # a helper whose result is written: what it returns is written too
+        grew = grew or bool(returned)
     reaches = {id(m) for a in sent for m in ast.walk(a)}
     reaches |= {id(m) for n in assigns if bound(n) & written for m in ast.walk(n.value)}
     reaches |= {id(m) for f, r in returns if f in written for m in ast.walk(r)}
@@ -174,19 +173,115 @@ def unchecked(source):
             and not is_cut(n.args[0]) and id(n) not in checked and key(n.args[0]) not in checked_old]
 
 
-for source in scripts():
-    found = unchecked(source)
-    if found:
+def missing(tree, found, cwd):
+    """Of the unchecked replaces, those given a literal old text that no file the script reads holds."""
+    nodes = list(ast.walk(tree))
+    binds = {}  # name: each value bound to it, None for one not known (a loop target, an unpacking)
+    for n in nodes:
+        if isinstance(n, ast.Assign):
+            for t in n.targets:
+                for m in names(t):
+                    binds.setdefault(m, []).append(n.value if isinstance(t, ast.Name) else None)
+        elif isinstance(n, (ast.AugAssign, ast.For, ast.AsyncFor, ast.comprehension, ast.NamedExpr)):
+            for m in names(n.target):
+                binds.setdefault(m, []).append(None)
+        elif isinstance(n, ast.AnnAssign):
+            for m in names(n.target):
+                binds.setdefault(m, []).append(n.value)
+        elif isinstance(n, ast.withitem) and n.optional_vars is not None:
+            for m in names(n.optional_vars):
+                binds.setdefault(m, []).append(n.context_expr if isinstance(n.optional_vars, ast.Name) else None)
+
+    def one(node):  # the one value a name is bound to (followed through names), or the node itself
+        seen = set()
+        while isinstance(node, ast.Name) and node.id not in seen:
+            seen.add(node.id)
+            values = binds.get(node.id, [])
+            if len(values) != 1 or values[0] is None:
+                return None
+            node = values[0]
+        return None if isinstance(node, ast.Name) else node
+
+    def string(node):
+        node = one(node)
+        return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else None
+
+    def path(node):  # the literal path of `<literal>`, `Path(<literal>)` or `open(<literal>, ...)`
+        node = one(node)
+        if isinstance(node, ast.Call) and node.args and (
+                isinstance(node.func, ast.Name) and node.func.id in ("Path", "open")
+                or isinstance(node.func, ast.Attribute) and node.func.attr == "Path"):
+            return string(node.args[0])
+        return string(node)
+
+    texts = []
+    for r in calls(tree, READS):
+        where = r.func.value
+        if r.func.attr == "read":  # open(p).read(), f.read() under `with open(p) as f`, Path(p).open().read()
+            where = one(where)
+            if isinstance(where, ast.Call) and isinstance(where.func, ast.Attribute) \
+                    and where.func.attr == "open":
+                where = where.func.value
+        name = path(where)
+        if name is None:
+            return []
+        try:
+            with open(os.path.join(cwd, os.path.expanduser(name)), encoding="utf-8", errors="replace") as f:
+                texts.append(f.read())
+        except OSError:  # not there yet, or a directory: another step may make it
+            return []
+    news = [(id(n), v) for n in nodes if is_replace(n) for v in [string(n.args[1])] if v is not None]
+
+    params, inside = {}, {}  # function name: its parameters; id of a replace: the function holding it
+    for f in nodes:
+        if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            params[f.name] = [a.arg for a in f.args.posonlyargs + f.args.args]
+            inside.update({id(m): f.name for m in ast.walk(f) if is_replace(m)})
+
+    def olds(n):  # each literal old text the replace is given, None for one not known
+        old, fn = n.args[0], inside.get(id(n))
+        if isinstance(old, ast.Name) and fn in params and old.id in params[fn]:
+            i = params[fn].index(old.id)
+            for c in nodes:
+                if isinstance(c, ast.Call) and isinstance(c.func, ast.Name) and c.func.id == fn:
+                    given = [k.value for k in c.keywords if k.arg == old.id] or c.args[i:i + 1]
+                    yield from (string(g) for g in given if not isinstance(g, ast.Starred))
+            return
+        yield string(old)
+
+    def there(n, v):  # in a file, or put there by another replace in the script
+        return any(v in t for t in texts) or any(v in t for at, t in news if at != id(n))
+
+    return [n for n in found if any(v and not there(n, v) for v in olds(n))]
+
+
+cwd = data.get("cwd") or os.getcwd()
+dirs = {(): cwd}  # each subshell scope's directory; a scope with no `cd` has its parent's
+for words, docs, scope in parts(command):
+    here = dirs[max((s for s in dirs if scope[:len(s)] == s), key=len)]
+    if words[0] in ("cd", "pushd") and len(words) > 1:
+        target = os.path.join(here, os.path.expanduser(words[1]))
+        if os.path.isdir(target):
+            dirs[scope] = target
+        continue
+    for source in scripts(words, docs):
+        try:
+            tree = ast.parse(source)
+        except (SyntaxError, ValueError):
+            continue
+        found = missing(tree, unchecked(tree), here)
+        if not found:
+            continue
         first = found[0]
         old = ast.get_source_segment(source, first.args[0]) or ""
         old = " ".join(old.split())
         old = old if len(old) <= 70 else old[:67] + "..."
         print(f"Blocked: this Python script writes a file back after {len(found)} `.replace(` "
-              f"call(s) on its text that nothing checks (the first, line {first.lineno}: {old}). "
-              "A replace whose old text is missing changes nothing and fails silently, so the "
-              "edit would be reported done when it never happened. Use the Edit tool, or assert "
-              "the old text is in the file before replacing it (`assert old in s` or "
-              "`assert s.count(old) == 1`).", file=sys.stderr)
+              f"call(s) whose old text is not in the file (the first, line {first.lineno}: {old}), "
+              "and nothing in the script checks it. A replace whose old text is missing changes "
+              "nothing, so the edit would be reported done when it never happened. Read the file "
+              "again and use the Edit tool, or assert the old text is in the file before replacing "
+              "it (`assert old in s`).", file=sys.stderr)
         sys.exit(2)
 PY
 [ "$code" -eq 2 ] && exit 2

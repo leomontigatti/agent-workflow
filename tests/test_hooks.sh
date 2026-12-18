@@ -515,8 +515,14 @@ jq -n --arg d "$tmp/work" '{tool_input: {command: "git reset --hard"}, cwd: $d}'
 if [ "$code" -eq 0 ]; then echo "ok   block-destructive-git without git"; else echo "FAIL block-destructive-git without git: exit $code"; fail=1; fi
 
 hook="$repo/hooks/check-python-replace.sh"
-# py <blocked|allowed> <invocation> <script>: runs the invocation with the script as its heredoc.
-py() { check "$1" "$2 <<'EOF'"$'\n'"$3"$'\nEOF'; }
+# py <blocked|allowed> <invocation> <script>: runs the invocation with the script as its heredoc,
+# from $tmp/edit, whose files hold none of the old texts the blocked scripts replace.
+mkdir -p "$tmp/edit/src" "$tmp/edit/sub/test"
+printf 'one\n' >"$tmp/edit/a.md"
+printf 'const x = 1\n' >"$tmp/edit/a.ts"
+printf 'export function g(\n' >"$tmp/edit/sub/test/meta.ts"
+printf '  const byWeek = new Map(\n' >"$tmp/edit/src/picker.tsx"
+py() { check "$1" "$2 <<'EOF'"$'\n'"$3"$'\nEOF' "$tmp/edit"; }
 # The edit that silently matched nothing in a retro session (2026-12-07): no check, written back.
 py blocked "python3 -" "p='src/picker.tsx'
 s=open(p).read()
@@ -524,7 +530,7 @@ s=s.replace('''  const byDay = new Map(''','''  const upcoming = [];
   const byDay = new Map(''')
 open(p,'w').write(s)"
 # Chained replaces after a formatter rewrapped the lines (2026-12-10), behind a cd and a sed.
-py blocked "cd /tmp && sed -n 1,2p x.ts && python3 -" "p='test/meta.ts'; s=open(p).read()
+py blocked "cd sub && sed -n 1,2p x.ts && python3 -" "p='test/meta.ts'; s=open(p).read()
 s=s.replace('export function f(\n','export function f<L>(\n',1).replace('  value: object,\n','  value: L,\n',1)
 open(p,'w').write(s)"
 py blocked "python3" "s = open('a.md').read(); open('a.md', 'w').write(s.replace('old', 'new'))"
@@ -535,11 +541,11 @@ py blocked "python3 -" "s = open('a.md').read()
 assert 'one' in s
 s = s.replace('one', '1').replace('two', '2')
 open('a.md', 'w').write(s)"
-py blocked "python3 -" "s = open('a.md').read()
+py allowed "python3 -" "s = open('a.md').read()
 for a, b in [('one', '1'), ('two', '2')]:
     s = s.replace(a, b)
 open('a.md', 'w').write(s)"
-check blocked "python3 -c \"s=open('a.md').read(); open('a.md','w').write(s.replace('old','new'))\""
+check blocked "python3 -c \"s=open('a.md').read(); open('a.md','w').write(s.replace('old','new'))\"" "$tmp/edit"
 py allowed "python3 -" "s = open('a.md').read()
 assert 'old' in s
 s = s.replace('old', 'new')
@@ -579,7 +585,7 @@ x = y = 'expected'
 assert x == y
 x = s.replace('old', 'new')
 open('a.md', 'w').write(x)"
-py blocked "python3 -" "s = open('a.md').read()
+py allowed "python3 -" "s = open('a.md').read()
 old = s.strip().lower()
 open('a.md', 'w').write(s.replace(old, 'new'))"
 py blocked "python3 -" "s = open('a.md').read()
@@ -606,7 +612,7 @@ py allowed "python3 -" "import re
 s = open('a.md').read()
 m = re.search('v[0-9]+', s)
 open('a.md', 'w').write(s.replace(m.group(0), 'v2'))"
-py blocked "python3 -" "s = open('a.md').read()
+py allowed "python3 -" "s = open('a.md').read()
 old = s.lower()[:3]
 open('a.md', 'w').write(s.replace(old, 'new'))"
 py allowed "cat >notes.py" "s = open('a.md').read()
@@ -614,6 +620,44 @@ open('a.md', 'w').write(s.replace('old', 'new'))"
 py allowed "python3 edit.py" "s = open('a.md').read(); open('a.md', 'w').write(s.replace('old', 'new'))"
 py allowed "python3 -" "s = open('a.md').read(
 open('a.md', 'w').write(s.replace('old', 'new'))"
+# Narrowed: an unchecked replace is let by unless its old text is surely missing.
+py allowed "python3 -" "s = open('a.md').read()
+open('a.md', 'w').write(s.replace('one', '1'))"
+py allowed "python3 -" "s = open('later.md').read()
+open('later.md', 'w').write(s.replace('old', 'new'))"
+py allowed "(cd sub) && python3 -" "s = open('test/meta.ts').read()
+open('test/meta.ts', 'w').write(s.replace('old', 'new'))"
+py allowed "python3 -" "import sys
+s = sys.stdin.read()
+open('a.md', 'w').write(s.replace('old', 'new'))"
+py allowed "python3 -" "s = open('a.md').read()
+s = s.replace('one', 'two').replace('two', '2')
+open('a.md', 'w').write(s)"
+py blocked "python3 -" "with open('a.md') as f:
+    s = f.read()
+old = 'old'
+open('a.md', 'w').write(s.replace(old, 'new'))"
+py blocked "python3 -" "from pathlib import Path
+p = Path('a.md')
+s = p.read_text()
+def rep(a, b):
+    global s
+    s = s.replace(a, b)
+rep('one', '1')
+rep(a='old', b='new')
+p.write_text(s)"
+py allowed "python3 -" "p = 'a.md'
+s = open(p).read()
+def rep(a, b):
+    global s
+    s = s.replace(a, b)
+rep('one', '1')
+open(p, 'w').write(s)"
+py blocked "python3 -" "def edited():
+    return open('a.md').read().replace('old', 'new')
+def again():
+    return edited()
+open('a.md', 'w').write(again())"
 code=0
 printf 'not json replace(' | "$hook" >/dev/null 2>&1 || code=$?
 if [ "$code" -eq 0 ]; then echo "ok   check-python-replace lets a crash by"; else echo "FAIL check-python-replace on a crash: exit $code"; fail=1; fi
