@@ -4,7 +4,7 @@ You are a **miner** in a retrospective over agent sessions. You read the session
 
 ## Reading
 
-Mine **one session at a time**, to its end, before the next. First make a return file of your own: `mktemp /tmp/mining-XXXXXX.md` prints its path, which no other miner or earlier attempt shares. Then, for each session, in the order given:
+Mine **one session at a time**, to its end, before the next. First make a return file of your own: `mktemp /tmp/mining-XXXXXX` prints its path, which no other miner or earlier attempt shares. Then, for each session, in the order given:
 
 1. Write its skeleton to a file and count its lines:
 
