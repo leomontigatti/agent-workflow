@@ -170,48 +170,80 @@ check allowed $'cat <<END\\ MARK\nEND\ngit commit --no-verify\nEND MARK'
 check blocked $'cat <<"END MARK"\nx\nEND MARK\ngit commit --no-verify'
 
 hook="$repo/hooks/block-destructive-git.sh"
-git -C "$tmp/work" switch -q -c feat/destructive feat/x
-printf 'a\n' >"$tmp/work/kept.txt"
-git -C "$tmp/work" add kept.txt
-git -C "$tmp/work" -c user.email=t@t -c user.name=t commit -q -m kept
+w="$tmp/work"
+git -C "$w" switch -q -c feat/destructive feat/x
+printf 'a\n' >"$w/kept.txt"
+git -C "$w" add kept.txt
+git -C "$w" -c user.email=t@t -c user.name=t commit -q -m kept
+git -C "$w" switch -q -c feat/target
+printf 'o\n' >"$w/only.txt"
+git -C "$w" add only.txt
+git -C "$w" -c user.email=t@t -c user.name=t commit -q -m only
+git -C "$w" switch -q feat/destructive
 check allowed "git reset --hard origin/main"
 check allowed "git checkout -- kept.txt"
 check allowed "git checkout ."
 check allowed "git restore kept.txt"
 check allowed "git switch -f main"
-check allowed "git clean -fd"
 check allowed "git checkout -b feat/y"
 check blocked "git stash drop"
 check blocked "git stash clear"
-check blocked "git clean -fdx"
-check blocked "git clean -fX"
-check allowed "git clean -nx"
+check blocked "git --no-pager stash clear"
 check blocked "git worktree remove --force ../other"
 check allowed "git worktree remove ../other"
-printf 'b\n' >"$tmp/work/kept.txt"
+check allowed "git stash list"
+mkdir -p "$w/scratch" && printf 'u\n' >"$w/scratch/u.txt"
+check allowed "git clean -f"
+check blocked "git clean -fd"
+check allowed "git clean -nd"
+rm -r "$w/scratch"
+printf 'o\n' >"$w/only.txt"
+check blocked "git reset --hard feat/target"
+check blocked "git checkout -f feat/target"
+check allowed "git reset --hard"
+rm "$w/only.txt"
+printf 'secret\n' >"$w/.env" && printf '.env\n' >"$w/.git/info/exclude"
+check allowed "git clean -fd"
+check blocked "git clean -fdx"
+check blocked "git clean -fX"
+rm "$w/.env"
+printf 'b\n' >"$w/kept.txt"
 check blocked "git reset --hard"
-check blocked "git -C $tmp/work reset --hard HEAD" /
+check blocked "git -C $w reset --hard HEAD" /
+check blocked "cd $w && git reset --hard" /
 check blocked "git checkout -- kept.txt"
 check blocked "git checkout kept.txt"
 check blocked "git checkout ."
 check blocked "git checkout -f main"
 check blocked "git restore kept.txt"
+check blocked "git restore ':(glob)*.txt'"
+printf 'kept.txt\n' >"$tmp/paths"
+check blocked "git restore --pathspec-from-file $tmp/paths"
 check blocked "git restore --worktree --staged kept.txt"
 check allowed "git restore --staged kept.txt"
 check allowed "git checkout --theirs -- kept.txt"
 check blocked "git switch --discard-changes main"
 check allowed "git switch -c feat/z"
 check allowed "git reset --soft HEAD~1"
-check allowed "git stash list"
+check allowed "git clean -f"
 check allowed "git status && echo 'git reset --hard' >notes.md"
 check allowed $'cat <<\'EOF\' >notes.md\ngit reset --hard\nEOF'
-git -C "$tmp/work" checkout -q -- kept.txt
-printf 'c\n' >"$tmp/work/new.txt"
-check blocked "git clean -fd"
-check allowed "git clean -n"
-check allowed "git reset --hard"
-rm "$tmp/work/new.txt"
-git -C "$tmp/work" switch -q feat/x
+git -C "$w" add kept.txt
+check allowed "git restore kept.txt"
+check blocked "git restore --source HEAD kept.txt"
+check blocked "git checkout HEAD -- kept.txt"
+git -C "$w" reset -q --hard
+rm "$w/kept.txt"
+check blocked "git restore kept.txt"
+git -C "$w" checkout -q -- kept.txt
+odd=$'odd\xff.txt'
+printf 'x\n' >"$w/$odd" && git -C "$w" add -- "$odd"
+git -C "$w" config core.quotePath false
+check blocked "git reset --hard"
+git -C "$w" config --unset core.quotePath
+git -C "$w" reset -q --hard
+git -C "$w" switch -q feat/x
+git -C "$w" branch -q -D feat/destructive feat/target
 
 # T3's PR tools: the same check, on the MCP tool's own arguments.
 # tcheck <blocked|allowed> <tool name> <tool_input JSON> [cwd]
