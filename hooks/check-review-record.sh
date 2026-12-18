@@ -216,7 +216,7 @@ def git_command(words):
     where, rest = cwd, words[1:]
     while rest and rest[0].startswith("-"):
         flag = rest.pop(0)
-        if flag in ("-C", "-c", "--git-dir", "--work-tree", "--namespace") and rest:
+        if flag in ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env") and rest:
             value = rest.pop(0)
             if flag == "-C":
                 where = os.path.join(where, value)

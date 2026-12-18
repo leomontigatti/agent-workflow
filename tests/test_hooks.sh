@@ -332,6 +332,7 @@ PATH="$tmp/ghpr:$PATH" check blocked "git commit -qam fix && git push"
 PATH="$tmp/ghpr:$PATH" check allowed "git status && git push"
 PATH="$tmp/ghpr:$PATH" check blocked "git -C . commit -qam fix; git push"
 PATH="$tmp/ghpr:$PATH" check blocked "git -c user.name=t -c user.email=t@t commit -qam fix && git push origin feat/pushed"
+PATH="$tmp/ghpr:$PATH" check blocked "git --config-env user.name=HOME commit -qam fix && git push origin feat/pushed"
 gitw switch -q --detach
 PATH="$tmp/ghpr:$PATH" check blocked "git switch feat/pushed && git push origin feat/pushed"
 PATH="$tmp/ghpr:$PATH" check allowed "git push origin HEAD:other"
