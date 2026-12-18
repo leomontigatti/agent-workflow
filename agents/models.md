@@ -42,7 +42,7 @@ model stands.
 | Readback              | restates a diff                                           | Terra, or Sonnet when Codex wrote it                     | low     | same-family, recorded                        |
 | Design runners        | `codebase-design`'s design-it-twice, `prototype` variants | both families, alternating: Opus, Sol, Opus…             | high    | one family, at the same count                |
 | Research              | primary sources outside the repo ([`research.md`](research.md)) | Terra                                              | low     | Sonnet                                       |
-| Miners                | slices of transcripts or diffs (`retro`, `upstream-review`) | Terra                                  | low     | Sonnet                                       |
+| Miners                | slices of transcripts or diffs (`retro`, `upstream-review`) | Sonnet                                 | medium  | Terra, low; Claude Code outside T3 reaches no Terra and stays on Sonnet |
 | Implementer           | one ticket (`implement-spec`)                             | the author's family: Opus or Sol                          | medium  | none                     |
 | Codebase mapping      | a narrow read of 4+ files for the session                 | the harness's own explorer (Claude's `Explore`, Codex's default agent) | default | inline              |
 
@@ -67,6 +67,9 @@ Why each effort:
 - **Miners**: sorting needs little reasoning, but a slice is tens of kilobytes to read to the end.
   On the same two slices (retro, 2026-11-09), Luna dropped a session and missed the main
   friction of another, Haiku cited wrong transcript lines, and Terra matched Sonnet's blocks.
+  In the 2026-12-18 retro all 8 Terra miners returned incomplete; the Sonnet re-runs read every
+  session to its end, and 35 of 35 spot-checked quotes held. Terra, the fallback, is unmeasured
+  on the retro brief's later one-session-at-a-time reading.
 - **Design runners**: each must find a radically different design, the costliest thinking here.
 - **Research**: reading and citing sources, not reasoning across them. A source is long input
   like a miner's slice, where Luna dropped content; research itself is unmeasured on either.
