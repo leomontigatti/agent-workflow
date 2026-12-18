@@ -204,8 +204,9 @@ def parse_record(body):
     return {"tier": head.group(1).lower(), "reviewed": head.group(2), "axes": axes, "unread": unread}
 
 
-def check_record(record, changed, later, rules):
-    """later: [(sha, [paths])] of the branch's own commits after the reviewed one, or None."""
+def check_record(record, changed, later, rules, rebased=None):
+    """later: [(sha, [paths])] of the branch's own commits after the reviewed one, or None.
+    rebased: the branch commit that holds the same change as a reviewed commit not on it, or None."""
     derived, reasons = tier_of(changed, rules)
     if record is None:
         need = ", ".join(label(r) for r in requirements(derived, rules))
@@ -232,7 +233,10 @@ def check_record(record, changed, later, rules):
             violations.append(f"Tier {tier} needs a {label(req)} line in the record, as `{LINE}`.")
         elif all(a[2] for a in hits):
             warnings.append(f"{label(req)} is recorded as skipped.")
-    if later is None:
+    if later is None and rebased:
+        violations.append(f"The reviewed commit {record['reviewed']} is not on this branch, but {rebased} holds "
+                          f"the same change (a rebase): record `reviewed {rebased}`.")
+    elif later is None:
         violations.append(f"The reviewed commit {record['reviewed']} is not on this branch. After a rebase, "
                           "record the commit that now holds what was reviewed.")
     else:
@@ -262,6 +266,25 @@ def commits_after(reviewed, base, head):
         return None
     return [(sha[:7], lines(git("diff-tree", "--no-commit-id", "--name-only", "-r", sha)))
             for sha in lines(git("rev-list", "--no-merges", f"{reviewed}..{head}", f"^{base}"))]
+
+
+def patch_id(old, new):
+    diff = subprocess.run(["git", "diff", old, new], check=True, capture_output=True).stdout
+    out = subprocess.run(["git", "patch-id", "--stable"], input=diff, check=True, capture_output=True).stdout
+    return out.split()[0] if out.strip() else None
+
+
+def rebased_copy(reviewed, base, head):
+    """The commit of base..head whose change since base is the reviewed commit's change since its own
+    branch point, as a rebase leaves it; None when there is none or the reviewed commit is not here."""
+    try:
+        want = patch_id(git("merge-base", reviewed, base), reviewed)
+        for sha in lines(git("rev-list", f"{base}..{head}")):
+            if want and patch_id(base, sha) == want:
+                return sha[:7]
+    except subprocess.CalledProcessError:
+        pass
+    return None
 
 
 def default_base():
@@ -399,7 +422,8 @@ def run_check(args, rules):
     record = parse_record(body)
     changed = lines(git("diff", "--name-only", f"{base}...{head}"))
     later = commits_after(record["reviewed"], base, head) if record else []
-    violations, warnings = check_record(record, changed, later, rules)
+    rebased = rebased_copy(record["reviewed"], base, head) if later is None else None
+    violations, warnings = check_record(record, changed, later, rules, rebased)
     regression = check_regression_test(title, body, changed)
     if regression:
         violations.append(regression)

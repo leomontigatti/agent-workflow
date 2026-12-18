@@ -288,6 +288,47 @@ PATH="$tmp/gh:$PATH" tcheck allowed mcp__t3-code__pull_request_update '{"ready":
 if [ -s "$tmp/gh.log" ]; then echo "FAIL a T3 ready in another repo looked a PR up"; fail=1; else echo "ok   a T3 ready in another repo is left to CI"; fi
 check allowed "gh pr create --fill" "$tmp/plain"
 
+# A push of a branch whose open PR's record would go stale is blocked before CI turns red.
+# The stub gh answers `pr view` with $tmp/pr.json, and has no PR when that file is missing.
+mkdir -p "$tmp/ghpr"
+printf '#!/usr/bin/env bash\n[ -f "%s/pr.json" ] && cat "%s/pr.json" || exit 1\n' "$tmp" "$tmp" >"$tmp/ghpr/gh"
+chmod +x "$tmp/ghpr/gh"
+gitw() { git -C "$tmp/work" -c user.email=t@t -c user.name=t "$@"; }
+gitw fetch -q origin && gitw remote set-head origin main
+gitw switch -q -c feat/pushed origin/main
+mkdir -p "$tmp/work/docs/agents" && printf '# Review\n' >"$tmp/work/docs/agents/review.md"
+echo "x = 1" >"$tmp/work/app.py" && gitw add -A && gitw commit -q -m app
+reviewed="$(gitw rev-parse --short HEAD)"
+pr() {  # pr <state> <draft>: the PR gh reports, its record naming the reviewed commit
+  jq -n --arg s "$1" --argjson d "$2" --arg b "$(printf '## Review\n\nTier: readback+correctness, reviewed %s\n\n- readback (terra): ok\n- correctness (sol): ok\n' "$reviewed")" \
+    '{number: 7, state: $s, isDraft: $d, body: $b, baseRefName: "main", title: "feat: x"}' >"$tmp/pr.json"
+}
+pr OPEN false
+PATH="$tmp/ghpr:$PATH" check allowed "git push"
+echo "y = 2" >>"$tmp/work/app.py" && gitw commit -q -am "test after the review"
+# 6ef6b7ea pushed a test commit after the reviewed 8ee5982, with the old body.
+PATH="$tmp/ghpr:$PATH" check blocked "git push"
+PATH="$tmp/ghpr:$PATH" check blocked "git push -u origin HEAD"
+PATH="$tmp/ghpr:$PATH" check blocked "git push --force-with-lease origin feat/pushed"
+PATH="$tmp/ghpr:$PATH" check blocked "git fetch -q && git push origin feat/pushed:feat/pushed"
+PATH="$tmp/ghpr:$PATH" check blocked "git -C $tmp/work push" /
+PATH="$tmp/ghpr:$PATH" check allowed "git push origin v1.0.1"
+PATH="$tmp/ghpr:$PATH" check allowed "git push origin main:other"
+PATH="$tmp/ghpr:$PATH" check allowed "git push --delete origin feat/pushed"
+PATH="$tmp/ghpr:$PATH" check allowed "git push --dry-run"
+PATH="$tmp/ghpr:$PATH" check allowed "git push --tags"
+PATH="$tmp/ghpr:$PATH" check allowed "echo git push"
+PATH="$tmp/ghpr:$PATH" check allowed "git push" "$tmp/plain"
+pr OPEN true
+PATH="$tmp/ghpr:$PATH" check allowed "git push"
+pr MERGED false
+PATH="$tmp/ghpr:$PATH" check allowed "git push"
+rm "$tmp/pr.json"
+PATH="$tmp/ghpr:$PATH" check allowed "git push"
+reviewed="$(gitw rev-parse --short HEAD)" && pr OPEN false
+echo "notes" >"$tmp/work/notes.md" && gitw add notes.md && gitw commit -q -m "docs after the review"
+PATH="$tmp/ghpr:$PATH" check allowed "git push"
+
 hook="$repo/hooks/block-x-fetch.sh"
 xcheck() {
   local want="$1" url="$2" code=0

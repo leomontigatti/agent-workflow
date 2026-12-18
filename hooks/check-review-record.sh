@@ -13,6 +13,10 @@
 # A draft opens unchecked: its record is checked when it turns ready. A PR in another repo than
 # the checkout's (`gh`'s `--repo`) is left to that repo's CI. A body given inline is
 # checked too; one `gh` would write itself (`--fill`, an editor) cannot be read, and is blocked.
+# A `git push` of the checked-out branch whose open, ready PR's record would not pass at the pushed
+# head is blocked too, so the record names the new reviewed commit before the push lands rather
+# than after CI fails. Any other ref, a delete, a dry run, a push with no PR, a draft, or no `gh`
+# is let by.
 
 set -euo pipefail
 # Without python3 the check cannot run: let the call by (check-tool-path.sh warns at start).
@@ -203,6 +207,57 @@ def check_tool(tool, args):
     return check_body(args.get("body") or "", None, args.get("title"), args.get("base"), where)
 
 
+def check_push(words):
+    """The problem with a `git [-C dir] push ...` of the checked-out branch, or None."""
+    where, rest = cwd, words[1:]
+    while rest and rest[0].startswith("-"):
+        flag = rest.pop(0)
+        if flag in ("-C", "-c", "--git-dir", "--work-tree", "--namespace") and rest:
+            value = rest.pop(0)
+            if flag == "-C":
+                where = os.path.join(where, value)
+    if not rest or rest[0] != "push" or not follows_workflow(where):
+        return None
+    positional, args = [], rest[1:]
+    while args:
+        arg = args.pop(0)
+        if arg in ("-d", "--delete", "-n", "--dry-run", "--all", "--branches", "--mirror", "--tags", "--prune"):
+            return None
+        if arg in ("--repo", "-o", "--push-option", "--receive-pack", "--exec") and args:
+            args.pop(0)
+        elif not arg.startswith("-"):
+            positional.append(arg)
+    branch = subprocess.run(["git", "-C", where, "branch", "--show-current"], capture_output=True, text=True).stdout.strip()
+    if not branch:
+        return None
+    sources = {r.lstrip("+").split(":", 1)[0] for r in positional[1:]}
+    if sources and not sources & {"HEAD", branch, f"refs/heads/{branch}"}:
+        return None
+    try:
+        view = subprocess.run(["gh", "pr", "view", "--json", "number,state,isDraft,body,baseRefName,title"],
+                              cwd=where, capture_output=True, text=True)
+    except FileNotFoundError:
+        return None
+    if view.returncode:
+        return None
+    pr = json.loads(view.stdout)
+    if pr.get("state") != "OPEN" or pr.get("isDraft"):
+        return None
+    fd, body_file = tempfile.mkstemp(suffix=".md")
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(pr.get("body") or "")
+    try:
+        problem = run_check([sys.executable, "-I", review, "check", "--body", body_file, "--title", pr.get("title") or "",
+                             "--base", f"origin/{pr['baseRefName']}"], where, None)
+    finally:
+        os.unlink(body_file)
+    if problem:
+        return (f"PR #{pr['number']}'s record does not pass at the head you push. Run the review round the "
+                f"change needs, update the PR body's `## Review` record with `gh pr edit {pr['number']} "
+                f"--body-file <file>` (check the file first: `review.py check --body <file>`), then push:\n{problem}")
+    return None
+
+
 tool = re.fullmatch(r"mcp__t3-code__pull_request_(create|update)", data.get("tool_name") or "")
 if tool:
     problem = check_tool(tool.group(1), data.get("tool_input") or {})
@@ -215,5 +270,10 @@ for words in commands(command):
         problem = check(words[2:])
         if problem:
             print(f"Fix the review record before the PR opens or turns ready:\n{problem}", file=sys.stderr)
+            sys.exit(2)
+    if words and os.path.basename(words[0]) == "git":
+        problem = check_push(words)
+        if problem:
+            print(problem, file=sys.stderr)
             sys.exit(2)
 PY
