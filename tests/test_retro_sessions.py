@@ -105,7 +105,8 @@ class Skeleton(unittest.TestCase):
         lines = self.skeleton([
             self.queued("and merge [Review comment: #216]"),
             self.queued([{"type": "text", "text": "use the other port"}, {"type": "image"}]),
-            self.queued([{"type": "image"}]),
+            self.queued([{"type": "image"}, {"type": "text", "text": ""}, {"type": "text", "text": ""}]),
+            self.queued([{"type": "text", "text": ""}]),
         ])
         self.assertEqual(lines, ["1 13:21 USER (queued) and merge [Review comment: #216]",
                                  "2 13:21 USER (queued) use the other port",
