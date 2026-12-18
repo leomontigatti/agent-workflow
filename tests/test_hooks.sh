@@ -718,6 +718,13 @@ check allowed "python3 -c \$'s=open(\"a.md\").read();open(\"a.md\",\"w\").write(
 py blocked "python3 -" "from pathlib import Path
 p = Path('a.md')
 p.write_text(p.open('r').read().replace('missing', 'new'))"
+mkdir -p "$tmp/edit/other/sub" && ln -s other/sub "$tmp/edit/link" && printf 'different\n' >"$tmp/edit/other/a.md"
+py allowed "cd link && cd .. && python3 -" "from pathlib import Path
+p = Path('a.md')
+p.write_text(p.read_text().replace('one', 'new'))"
+py allowed "python3 -" "from pathlib import Path
+p = Path('\\ud800')
+p.write_text(p.read_text().replace('old', 'new'))"
 py blocked "sed -n 1p a.md && python3 -" "s = open('a.md').read()
 s = s.replace('one', 'two')
 s = s.replace('three', '3')

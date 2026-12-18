@@ -261,7 +261,10 @@ def missing(tree, found, cwd):
         name = path(where)
         if name is None:
             return []
-        paths.add(os.path.realpath(os.path.join(cwd, os.path.expanduser(name))))
+        try:  # the OS resolves a path in the script physically
+            paths.add(os.path.realpath(os.path.join(cwd, os.path.expanduser(name))))
+        except (ValueError, UnicodeError, OSError):
+            return []
     if len(paths) != 1:  # several files: which text a replace runs on is not followed
         return []
     def end(node):
@@ -387,7 +390,7 @@ changed = False  # a command before this one may have changed a file, or the dir
 for words, docs, scope in parts(command):
     here = dirs[max((s for s in dirs if scope[:len(s)] == s), key=len)]
     if words[0] == "cd" and len(words) == 2:
-        target = os.path.join(here, os.path.expanduser(words[1]))
+        target = os.path.normpath(os.path.join(here, os.path.expanduser(words[1])))  # logically, as Bash's cd does
         if os.path.isdir(target):
             dirs[scope] = target
         else:
