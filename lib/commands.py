@@ -2,7 +2,7 @@
 
 commands(text) yields each simple command as its list of words, with env assignments and
 wrappers (`sudo`, `env`, `then`, ...) dropped from its front; parts(text) yields each with the
-heredocs it reads, in order. Words are split as the shell
+heredocs it reads, in order, and the subshells it runs in. Words are split as the shell
 splits them: quotes, backslash escapes and line continuations, `#` comments to the end of the
 line, heredoc bodies skipped as data, and `;`, `&&`, `||`, `|`, `&`, `(`, `)` and newlines
 between commands. An open quote ends at the end of its line, so the lines after it are still read.
@@ -270,19 +270,25 @@ def _tokens(text, lenient=False, start=0, nested=False):
 
 
 def parts(text):
-    """Each simple command's words, and the Heredocs it reads."""
+    """Each simple command's words, the Heredocs it reads, and its scope: a tuple naming each `( )`
+    subshell it runs in, outermost first, each by a number no other subshell of the text has."""
     words = _tokens(text)
     if words is None:
         # An open quote ends at its line's end, so one odd line hides no other.
         words = _tokens(text, lenient=True) or []
-    current, docs = [], []
+    current, docs, scope, opened = [], [], (), 0
     for word in words + [_Op(";")]:
         if isinstance(word, _Op):
             while current and (current[0] in PREFIXES or ASSIGNMENT.match(current[0])):
                 current.pop(0)
             if current:
-                yield current, docs
+                yield current, docs, scope
             current, docs = [], []
+            if word == "(":
+                opened += 1
+                scope += (opened,)
+            elif word == ")":
+                scope = scope[:-1]
         elif isinstance(word, Heredoc):
             docs.append(word)
         else:
@@ -290,5 +296,5 @@ def parts(text):
 
 
 def commands(text):
-    for words, _ in parts(text):
+    for words, _, _ in parts(text):
         yield words

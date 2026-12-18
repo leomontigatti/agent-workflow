@@ -10,7 +10,8 @@
 # HEAD, and `pull_request_update` with `ready: true` checks the PR. A `head` branch (`gh`'s `--head`)
 # is checked at its own tip, checked out or not. A `cd` earlier in the call moves the check to the
 # directory it enters. A body file the same call writes with a heredoc is checked as the heredoc
-# writes it; one a redirect or `tee` writes from anything else cannot be read yet, and is blocked. A missing or stale `## Review` record blocks the call with the
+# writes it; one a redirect, `tee`, `cp` or `mv` writes from anything else cannot be read yet, and
+# is blocked. A missing or stale `## Review` record blocks the call with the
 # check's own message, so the record is fixed before the PR exists rather than after CI fails.
 # A draft opens unchecked: its record is checked when it turns ready, in a later call than the
 # create (in the same one, the PR does not exist yet when the hook runs, so that is blocked). A PR in another repo than
@@ -189,7 +190,7 @@ def check(args, created):
     if sub == "ready":
         if opts.get("--undo"):
             return None
-        if created:
+        if created and not another_repo(opts.get("--repo")):
             return "run `gh pr ready` in its own call: the PR an earlier command of this call opens does not exist yet when its record is checked"
         return check_ready(positional[0] if positional else None, opts.get("--repo"))
     if opts.get("--draft") is True or another_repo(opts.get("--repo")):
@@ -226,8 +227,11 @@ def writes(words, docs):
             targets.append((re.sub(r"^(1|&)?>>?\|?", "", w), appends))
         else:
             args.append(w)
+    files = [a for a in args if not a.startswith("-")]
     if words[0] == "tee":
-        targets += [(a, "-a" in args or "--append" in args) for a in args if not a.startswith("-")]
+        targets += [(a, "-a" in args or "--append" in args) for a in files]
+    if words[0] in ("cp", "mv", "install", "ln") and len(files) > 1:
+        targets.append((files[-1], True))
     text = docs[0].body if len(docs) == 1 and docs[0].literal else None
     readable = text is not None and (words[0] == "cat" and not args or words[0] == "tee")
     return {os.path.normpath(os.path.join(cwd, os.path.expanduser(t))): text if readable and not appends else None
@@ -327,11 +331,13 @@ if tool:
 
 moved = created = False
 written = {}  # path: the text a command earlier in the call writes to it, None when unreadable
-for words, docs in parts(command):
+dirs = {(): cwd}  # each subshell scope's directory; a scope with no `cd` has its parent's
+for words, docs, scope in parts(command):
+    cwd = dirs[max((s for s in dirs if scope[:len(s)] == s), key=len)]
     if words[0] in ("cd", "pushd") and len(words) > 1:
         target = os.path.join(cwd, os.path.expanduser(words[1]))
         if os.path.isdir(target):
-            cwd = target
+            dirs[scope] = target
         continue
     if len(words) >= 3 and words[0] == "gh" and words[1] == "pr" and words[2] in ("create", "ready"):
         problem = check(words[2:], created)
