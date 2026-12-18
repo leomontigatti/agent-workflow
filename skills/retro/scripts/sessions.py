@@ -15,6 +15,7 @@ checkout's directory name, and a line without one, in a session, means that
 session's repo. --repo may repeat: one table per repo.
 
 --skeleton prints one transcript as a numbered timeline (user turns in full,
+messages the user queued while the agent worked as `USER (queued)`,
 assistant text, tool calls and failing or oversized results clipped), so a
 reader finds the friction without loading the raw JSONL.
 """
@@ -196,7 +197,14 @@ def skeleton(path):
                 continue
             msg = r.get("message") or {}
             content = msg.get("content")
-            if r.get("isCompactSummary"):
+            queued = r.get("attachment") or {}
+            if r.get("type") == "attachment" and queued.get("type") == "queued_command":
+                t = text_of(queued.get("prompt"))
+                if queued.get("commandMode") == "task-notification":
+                    print(f"{n} {ts} NOTIFY {clip(t, 200)}")
+                elif t:
+                    print(f"{n} {ts} USER (queued) {clip(t, 1500)}")
+            elif r.get("isCompactSummary"):
                 print(f"{n} {ts} COMPACTED")
             elif r.get("type") == "assistant" and isinstance(content, list):
                 for c in content:
