@@ -89,5 +89,33 @@ class Window(unittest.TestCase):
         self.assertTrue(infra[1].startswith("2026-11-09T13:16:16Z.."), infra)
 
 
+class Skeleton(unittest.TestCase):
+    def skeleton(self, rows):
+        path = os.path.join(tempfile.mkdtemp(), "s.jsonl")
+        with open(path, "w") as f:
+            f.writelines(json.dumps(r) + "\n" for r in rows)
+        out = subprocess.run(["python3", "-I", SCRIPT, "--skeleton", path], capture_output=True, text=True, check=True)
+        return out.stdout.splitlines()
+
+    def queued(self, prompt, mode="prompt"):
+        return {"type": "attachment", "timestamp": "2026-12-07T13:21:20Z",
+                "attachment": {"type": "queued_command", "prompt": prompt, "commandMode": mode}}
+
+    def test_a_message_queued_while_the_agent_works_is_a_user_line(self):
+        lines = self.skeleton([
+            self.queued("and merge [Review comment: #216]"),
+            self.queued([{"type": "text", "text": "use the other port"}, {"type": "image"}]),
+            self.queued([{"type": "image"}, {"type": "text", "text": ""}, {"type": "text", "text": ""}]),
+            self.queued([{"type": "text", "text": ""}]),
+        ])
+        self.assertEqual(lines, ["1 13:21 USER (queued) and merge [Review comment: #216]",
+                                 "2 13:21 USER (queued) use the other port",
+                                 "3 13:21 USER (queued) [image]"])
+
+    def test_a_queued_task_notification_is_a_notify_line(self):
+        lines = self.skeleton([self.queued("<task-notification>done</task-notification>", "task-notification")])
+        self.assertEqual(lines, ["1 13:21 NOTIFY <task-notification>done</task-notification>"])
+
+
 if __name__ == "__main__":
     unittest.main()
