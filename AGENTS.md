@@ -34,6 +34,8 @@ moment it is tagged, so each change goes through a PR and nothing is committed t
 - **Branch and PR.** Work in the thread's own worktree, on a `feat/`, `fix/`, `docs/` or `chore/`
   branch, and open a PR against `main`. The PR body names the projects whose behaviour changes and
   what each must add or rename to keep meeting the contract.
+- **Implementing** (any change to a skill, brief, hook or script): use the `implement` skill
+  before editing. It runs the review this repo's `review-record` check holds the PR to.
 - **Merging, standing permission from Leo**: you may merge a PR you opened without asking when
   it changes only `t3-dependencies.md`, files under `upstreams/` or files under `docs/` (records
   and this repo's own contract files, which no project's session runs), once every check
