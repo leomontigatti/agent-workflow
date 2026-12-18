@@ -13,6 +13,11 @@
 # A draft opens unchecked: its record is checked when it turns ready. A PR in another repo than
 # the checkout's (`gh`'s `--repo`) is left to that repo's CI. A body given inline is
 # checked too; one `gh` would write itself (`--fill`, an editor) cannot be read, and is blocked.
+# A `git push` of the checked-out branch whose open, ready PR's record would not pass at the pushed
+# head is blocked too, so the record names the new reviewed commit before the push lands rather
+# than after CI fails. Any other ref, a delete, a dry run, a push with no PR, a draft, or no `gh`
+# is let by. A push after a `git commit` (or another command that moves HEAD) in the same call is
+# blocked: the hook runs before the commit exists, so it would check the wrong head.
 
 set -euo pipefail
 # Without python3 the check cannot run: let the call by (check-tool-path.sh warns at start).
@@ -203,6 +208,73 @@ def check_tool(tool, args):
     return check_body(args.get("body") or "", None, args.get("title"), args.get("base"), where)
 
 
+MOVES_HEAD = {"commit", "merge", "rebase", "cherry-pick", "am", "reset", "revert", "pull", "switch", "checkout"}
+
+
+def git_command(words):
+    """The directory a `git [global options] <subcommand> ...` runs in, and its words from the subcommand on."""
+    where, rest = cwd, words[1:]
+    while rest and rest[0].startswith("-"):
+        flag = rest.pop(0)
+        if flag in ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env") and rest:
+            value = rest.pop(0)
+            if flag == "-C":
+                where = os.path.join(where, value)
+    return where, rest
+
+
+def check_push(words, moved):
+    """The problem with a `git [-C dir] push ...` of the checked-out branch, or None. moved: an earlier
+    command of the same call may move HEAD."""
+    where, rest = git_command(words)
+    if not rest or rest[0] != "push" or not follows_workflow(where):
+        return None
+    positional, args = [], rest[1:]
+    while args:
+        arg = args.pop(0)
+        if arg in ("-d", "--delete", "-n", "--dry-run", "--tags", "--prune"):
+            return None
+        if arg in ("--repo", "-o", "--push-option", "--receive-pack", "--exec") and args:
+            args.pop(0)
+        elif not arg.startswith("-"):
+            positional.append(arg)
+    branch = subprocess.run(["git", "-C", where, "branch", "--show-current"], capture_output=True, text=True).stdout.strip()
+    if not branch and moved:
+        return "Run this push in its own call: an earlier command in this call moves HEAD off the detached one, so the hook cannot tell which PR's review record to check."
+    if not branch:
+        return None
+    sources = {r.lstrip("+").split(":", 1)[0] for r in positional[1:]}
+    every = {"--all", "--branches", "--mirror"} & set(rest)  # these push the checked-out branch too
+    if sources and not every and not sources & {"HEAD", branch, f"refs/heads/{branch}"}:
+        return None
+    try:
+        view = subprocess.run(["gh", "pr", "view", "--json", "number,state,isDraft,body,baseRefName,title"],
+                              cwd=where, capture_output=True, text=True)
+    except FileNotFoundError:
+        return None
+    if view.returncode:
+        return None
+    pr = json.loads(view.stdout)
+    if pr.get("state") != "OPEN" or pr.get("isDraft"):
+        return None
+    if moved:
+        return (f"Run this push in its own call: PR #{pr['number']}'s review record is checked against the "
+                "head the push sends, and a commit made earlier in the same call does not exist yet when it is checked.")
+    fd, body_file = tempfile.mkstemp(suffix=".md")
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(pr.get("body") or "")
+    try:
+        problem = run_check([sys.executable, "-I", review, "check", "--body", body_file, "--title", pr.get("title") or "",
+                             "--base", f"origin/{pr['baseRefName']}"], where, None)
+    finally:
+        os.unlink(body_file)
+    if problem:
+        return (f"PR #{pr['number']}'s record does not pass at the head you push. Run the review round the "
+                f"change needs, update the PR body's `## Review` record with `gh pr edit {pr['number']} "
+                f"--body-file <file>` (check the file first: `review.py check --body <file>`), then push:\n{problem}")
+    return None
+
+
 tool = re.fullmatch(r"mcp__t3-code__pull_request_(create|update)", data.get("tool_name") or "")
 if tool:
     problem = check_tool(tool.group(1), data.get("tool_input") or {})
@@ -210,10 +282,18 @@ if tool:
         print(f"Fix the review record before the PR opens or turns ready:\n{problem}", file=sys.stderr)
         sys.exit(2)
 
+moved = False
 for words in commands(command):
     if len(words) >= 3 and words[0] == "gh" and words[1] == "pr" and words[2] in ("create", "ready"):
         problem = check(words[2:])
         if problem:
             print(f"Fix the review record before the PR opens or turns ready:\n{problem}", file=sys.stderr)
             sys.exit(2)
+    if words and os.path.basename(words[0]) == "git":
+        problem = check_push(words, moved)
+        if problem:
+            print(problem, file=sys.stderr)
+            sys.exit(2)
+        rest = git_command(words)[1]
+        moved = moved or bool(rest) and rest[0] in MOVES_HEAD
 PY

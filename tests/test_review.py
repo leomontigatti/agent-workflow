@@ -446,6 +446,57 @@ class CheckBody(Checkout):
         self.assertEqual(run.returncode, 1)
         self.assertIn(f"git diff {sha}..HEAD", run.stderr)
 
+    def rebase_onto_new_main(self, path, text):
+        """Land a commit writing text to path on origin's main, then rebase the branch onto it."""
+        self.git(self.work, "checkout", "-q", "main")
+        with open(os.path.join(self.work, path), "w") as f:
+            f.write(text)
+        self.git(self.work, "add", path)
+        self.git(self.work, "commit", "-q", "-m", "main moves")
+        self.git(self.work, "push", "-q", "origin", "main")
+        self.git(self.work, "checkout", "-q", "feat")
+        self.git(self.work, "rebase", "-q", "origin/main")
+        return self.git(self.work, "rev-parse", "--short", "HEAD")
+
+    def test_a_rebased_review_names_the_commit_that_now_holds_it(self):
+        # ba325d52 hand-edited each rebased PR's reviewed SHA with sed, looking each one up.
+        self.commit("src/app.py")
+        sha = self.commit("src/lib.py")
+        rebased = self.rebase_onto_new_main("other.py", "y\n")
+        run = self.run_check(body("readback+correctness", "- readback (luna): ok", "- correctness (sol): ok")
+                             .replace("abc1234", sha))
+        self.assertEqual(run.returncode, 1)
+        self.assertIn(f"{rebased} holds the same change", run.stderr)
+
+    def test_a_rebase_that_changed_the_reviewed_code_names_no_commit(self):
+        sha = self.commit("src/app.py")
+        self.rebase_onto_new_main("other.py", "y\n")
+        self.commit("src/app.py")  # the reviewed change grows, and is squashed into one commit
+        self.git(self.work, "reset", "-q", "--soft", "origin/main")
+        self.git(self.work, "commit", "-q", "-m", "squashed")
+        run = self.run_check(body("readback+correctness", "- readback (luna): ok", "- correctness (sol): ok")
+                             .replace("abc1234", sha))
+        self.assertEqual(run.returncode, 1)
+        self.assertIn("is not on this branch", run.stderr)
+        self.assertNotIn("holds the same change", run.stderr)
+
+    def test_a_rebase_that_changed_only_indentation_names_no_commit(self):
+        # In Python, indentation is behaviour: publish() moved out of its if is not what was reviewed.
+        app = os.path.join(self.work, "app.py")
+        with open(app, "w") as f:
+            f.write("if ready:\n    publish()\n")
+        self.git(self.work, "add", "app.py")
+        self.git(self.work, "commit", "-q", "-m", "publish")
+        sha = self.git(self.work, "rev-parse", "--short", "HEAD")
+        self.rebase_onto_new_main("other.py", "y\n")
+        with open(app, "w") as f:
+            f.write("if ready:\npublish()\n")
+        self.git(self.work, "commit", "-q", "-a", "--amend", "--no-edit")
+        run = self.run_check(body("readback+correctness", "- readback (luna): ok", "- correctness (sol): ok")
+                             .replace("abc1234", sha))
+        self.assertEqual(run.returncode, 1)
+        self.assertNotIn("holds the same change", run.stderr)
+
     def test_a_fix_title_without_a_test_fails_and_with_one_passes(self):
         sha = self.commit("a.md")
         text = body("readback", "- readback (luna): ok").replace("abc1234", sha)
