@@ -62,7 +62,6 @@ import shlex
 import subprocess
 import sys
 import tempfile
-from urllib.parse import quote
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "..", "lib"))
 import model_ids  # noqa: E402
@@ -370,8 +369,9 @@ def tree_state():
                             check=True, capture_output=True).stdout
     for path in filter(None, listed.split(b"\0")):
         h.update(path + b"\0")
+        full = os.path.join(top, path)
         try:
-            h.update(open(os.path.join(top, path), "rb").read())
+            h.update(os.fsencode(os.readlink(full)) if os.path.islink(full) else open(full, "rb").read())
         except OSError:
             pass
     return h.hexdigest()
@@ -385,17 +385,15 @@ def next_round(asked, tier):
     if not branch:
         return 1, tier  # a detached HEAD has no branch to count rounds on
     folder = os.path.join(git("rev-parse", "--path-format=absolute", "--git-common-dir"), "review-rounds")
-    path = os.path.join(folder, quote(branch, safe="") + ".json")
+    path = os.path.join(folder, hashlib.sha256(branch.encode()).hexdigest()[:16] + ".json")
     try:
         done = json.load(open(path, encoding="utf-8"))
     except (OSError, ValueError):
         done = {"rounds": 0, "state": None, "tier": tier}
     tier = max(tier, done["tier"], key=TIERS.index)
     state = tree_state()
-    if done["rounds"] and done["state"] == state:
-        return done["rounds"], tier
-    n = done["rounds"] + 1
-    if n > FIX_ROUNDS + 1 and not asked:
+    n = done["rounds"] if done["rounds"] and done["state"] == state else done["rounds"] + 1
+    if n > max(done["rounds"], FIX_ROUNDS + 1) and not asked:
         sys.exit(f"{FIX_ROUNDS} fix rounds done on {branch}: send the open findings to the user as asks, "
                  "unfixed (implement REVIEW.md § Fix round). When the user approves fixes, review them with "
                  "`review.py start <claude|codex> [base] --asked`; that pass's findings go back to the user unfixed.")

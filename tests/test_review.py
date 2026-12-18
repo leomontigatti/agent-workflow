@@ -590,6 +590,36 @@ class StartCommand(Checkout):
         out = self.run_script("start", "claude").stdout
         self.assertEqual(sorted(self.titles(out)), [("2", "correctness"), ("2", "correctness")], out)
 
+    def test_a_retargeted_untracked_link_is_a_new_round(self):
+        self.commit("src/app.py")
+        link = os.path.join(self.work, "café.py")
+        os.symlink("missing-a", link)
+        self.run_script("start", "claude")
+        os.remove(link)
+        os.symlink("missing-b", link)
+        out = self.run_script("start", "claude").stdout
+        self.assertEqual({r for r, _ in self.titles(out)}, {"2"}, out)
+
+    def test_a_long_branch_name_is_counted(self):
+        self.git(self.work, "checkout", "-q", "-b", "chore/" + "é" * 42)
+        self.commit("src/app.py")
+        run = self.run_script("start", "claude")
+        self.assertEqual(run.returncode, 0, run.stderr)
+
+    def test_a_retry_over_the_same_tree_keeps_a_raised_tier(self):
+        os.makedirs(os.path.join(self.work, "docs/agents"))
+        with open(os.path.join(self.work, "docs/agents/review.md"), "w") as f:
+            f.write("```review-paths\nfull money: ^app/finances/\n```\n")
+        self.commit("app/finances/price.py")
+        self.git(self.work, "push", "-q", "origin", "HEAD:main")
+        self.git(self.work, "fetch", "-q", "origin")
+        self.commit("src/app.py")
+        self.run_script("start", "claude")  # against main: the money path is not in the diff
+        self.run_script("start", "claude", "HEAD~2")  # the same tree, against a base that has it
+        self.commit("src/app.py")
+        out = self.run_script("start", "claude").stdout
+        self.assertEqual(sorted(self.titles(out)), [("2", "correctness"), ("2", "correctness")], out)
+
     def test_each_branch_counts_its_own_rounds(self):
         for _ in range(3):
             self.commit("src/app.py")
