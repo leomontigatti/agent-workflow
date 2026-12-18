@@ -531,6 +531,52 @@ class StartCommand(Checkout):
         run = self.run_script("check", "--body", path)
         self.assertEqual(run.returncode, 0, run.stderr)
 
+    def titles(self, out):
+        return re.findall(r'"Review round (\d+): (\w+) \(', out)
+
+    def test_a_third_fix_round_is_refused_until_the_user_asked(self):
+        # 82bb4870 ran seven rounds on #230 and cb69d4a2 ten on a hook fix, with no ask.
+        for n in range(1, 4):
+            self.commit("src/app.py")
+            run = self.run_script("start", "claude")
+            self.assertEqual(run.returncode, 0, run.stderr)
+            self.assertTrue(all(r == str(n) for r, _ in self.titles(run.stdout)), run.stdout)
+        self.commit("src/app.py")
+        refused = self.run_script("start", "claude")
+        self.assertEqual(refused.returncode, 1, refused.stdout)
+        self.assertIn("send the open findings to the user as asks", refused.stderr)
+        self.assertEqual(self.calls(refused.stdout), [])
+        asked = self.run_script("start", "claude", "--asked")
+        self.assertEqual(asked.returncode, 0, asked.stderr)
+        self.assertEqual({r for r, _ in self.titles(asked.stdout)}, {"4"}, asked.stdout)
+
+    def test_a_fix_round_starts_the_correctness_axis_alone(self):
+        os.makedirs(os.path.join(self.work, "docs/agents"))
+        with open(os.path.join(self.work, "docs/agents/review.md"), "w") as f:
+            f.write("```review-paths\nfull money: ^app/finances/\n```\n")
+        self.commit("app/finances/price.py")
+        self.assertEqual(len(self.calls(self.run_script("start", "claude").stdout)), 4)
+        with open(os.path.join(self.work, "app/finances/price.py"), "a") as f:
+            f.write("fixed\n")  # an uncommitted fix is a new round too
+        out = self.run_script("start", "claude").stdout
+        self.assertEqual(sorted(self.titles(out)), [("2", "correctness"), ("2", "correctness")], out)
+
+    def test_a_start_over_an_unchanged_tree_is_the_same_round(self):
+        self.commit("src/app.py")
+        self.run_script("start", "claude")
+        out = self.run_script("start", "claude").stdout
+        self.assertEqual({r for r, _ in self.titles(out)}, {"1"}, out)
+
+    def test_each_branch_counts_its_own_rounds(self):
+        for _ in range(3):
+            self.commit("src/app.py")
+            self.run_script("start", "claude")
+        self.git(self.work, "checkout", "-q", "-b", "feat2", "main")
+        self.commit("src/other.py")
+        run = self.run_script("start", "claude")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual({r for r, _ in self.titles(run.stdout)}, {"1"}, run.stdout)
+
     def test_start_without_a_family_is_refused_with_a_usage_line(self):
         self.commit("src/app.py")
         run = self.run_script("start")

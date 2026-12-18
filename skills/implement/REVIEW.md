@@ -87,6 +87,9 @@ its finding standing.
 The other axes do not re-run. Repeat while a fix round produces fixes, at most twice: the second
 fix round's findings are not fixed unread, each goes to the user as an **ask**, and the fixes the
 user approves get one last pass of that axis, whose findings go back to the user unfixed.
+Start each fix round with `review.py start` as well: it counts the branch's rounds, prints the
+correctness calls alone, and refuses a third fix round; the last pass over approved fixes passes
+`--asked`.
 
 Done when every finding carries a verb, every **fix** is made and reviewed, and the breadth list is
 walked. Repeat step 3 for anything you touched. Refactoring belongs here, under green tests. The
