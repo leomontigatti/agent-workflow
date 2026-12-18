@@ -61,6 +61,8 @@ import re
 import shlex
 import subprocess
 import sys
+import tempfile
+from urllib.parse import quote
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "..", "lib"))
 import model_ids  # noqa: E402
@@ -363,48 +365,55 @@ def tree_state():
     """A hash of HEAD and the working tree, uncommitted and untracked files included."""
     h = hashlib.sha256(git("rev-parse", "HEAD").encode())
     h.update(subprocess.run(["git", "diff", "HEAD", "--binary"], check=True, capture_output=True).stdout)
-    for path in lines(git("ls-files", "--others", "--exclude-standard")):
-        h.update(path.encode() + b"\0")
+    top = os.fsencode(git("rev-parse", "--show-toplevel"))
+    listed = subprocess.run(["git", "ls-files", "-z", "--others", "--exclude-standard", "--full-name", ":/"],
+                            check=True, capture_output=True).stdout
+    for path in filter(None, listed.split(b"\0")):
+        h.update(path + b"\0")
         try:
-            h.update(open(path, "rb").read())
+            h.update(open(os.path.join(top, path), "rb").read())
         except OSError:
             pass
     return h.hexdigest()
 
 
-def next_round(asked):
-    """The number of the round this start begins, counted per branch; exits when it is a fix round
-    past the cap that the user did not ask for. A start over the tree the last round saw is that round."""
+def next_round(asked, tier):
+    """The number of the round this start begins, counted per branch, and the highest tier the branch's
+    rounds had; exits when it is a fix round past the cap that the user did not ask for. A start over
+    the tree the last round saw is that round."""
     branch = git("branch", "--show-current")
     if not branch:
-        return 1  # a detached HEAD has no branch to count rounds on
-    path = os.path.join(git("rev-parse", "--path-format=absolute", "--git-common-dir"), "review-rounds.json")
+        return 1, tier  # a detached HEAD has no branch to count rounds on
+    folder = os.path.join(git("rev-parse", "--path-format=absolute", "--git-common-dir"), "review-rounds")
+    path = os.path.join(folder, quote(branch, safe="") + ".json")
     try:
-        counts = json.load(open(path, encoding="utf-8"))
+        done = json.load(open(path, encoding="utf-8"))
     except (OSError, ValueError):
-        counts = {}
-    done = counts.get(branch, {"rounds": 0, "state": None})
+        done = {"rounds": 0, "state": None, "tier": tier}
+    tier = max(tier, done["tier"], key=TIERS.index)
     state = tree_state()
     if done["rounds"] and done["state"] == state:
-        return done["rounds"]
+        return done["rounds"], tier
     n = done["rounds"] + 1
     if n > FIX_ROUNDS + 1 and not asked:
         sys.exit(f"{FIX_ROUNDS} fix rounds done on {branch}: send the open findings to the user as asks, "
                  "unfixed (implement REVIEW.md § Fix round). When the user approves fixes, review them with "
                  "`review.py start <claude|codex> [base] --asked`; that pass's findings go back to the user unfixed.")
-    counts[branch] = {"rounds": n, "state": state}
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(counts, f, indent=1)
-    return n
+    os.makedirs(folder, exist_ok=True)
+    with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=folder, delete=False) as f:
+        json.dump({"rounds": n, "state": state, "tier": tier}, f)
+    os.replace(f.name, path)
+    return n, tier
 
 
 def print_start(author, base, rules, asked=False):
     """The calls that start the round's reviewers, one per reviewer, and the record they fill."""
     tier, _, needs, n, models = plan(base, rules)
     names = {model_id: name.capitalize() for name, model_id in models["ids"].items()}
-    rnd = next_round(asked)
-    if rnd > 1 and any(axis == "correctness" for axis, _ in needs):
-        needs = [r for r in needs if r[0] == "correctness"]
+    rnd, highest = next_round(asked, tier)
+    fix = [r for r in requirements(highest, rules) if r[0] == "correctness"]
+    if rnd > 1 and fix:
+        needs = fix
         print(f"Round {rnd}, a fix round: the correctness axis alone, over the fixes.")
     print("Start every reviewer in one message, each prompt filled in:")
     for axis, model_id, effort, brief in reviewers(needs, author, models):

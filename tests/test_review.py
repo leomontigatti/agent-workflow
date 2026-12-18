@@ -567,6 +567,29 @@ class StartCommand(Checkout):
         out = self.run_script("start", "claude").stdout
         self.assertEqual({r for r, _ in self.titles(out)}, {"1"}, out)
 
+    def test_an_edit_to_an_untracked_file_with_a_quoted_name_is_a_new_round(self):
+        self.commit("src/app.py")
+        path = os.path.join(self.work, "café.py")
+        with open(path, "w") as f:
+            f.write("a\n")
+        self.run_script("start", "claude")
+        with open(path, "w") as f:
+            f.write("b\n")
+        out = self.run_script("start", "claude").stdout
+        self.assertEqual({r for r, _ in self.titles(out)}, {"2"}, out)
+
+    def test_a_fix_that_lowers_the_tier_keeps_the_first_rounds_correctness_reviewers(self):
+        os.makedirs(os.path.join(self.work, "docs/agents"))
+        with open(os.path.join(self.work, "docs/agents/review.md"), "w") as f:
+            f.write("```review-paths\nfull money: ^app/finances/\n```\n")
+        self.commit("src/app.py")
+        self.commit("app/finances/price.py")
+        self.run_script("start", "claude")
+        self.git(self.work, "rm", "-q", "app/finances/price.py")
+        self.git(self.work, "commit", "-q", "-m", "the fix drops the file")
+        out = self.run_script("start", "claude").stdout
+        self.assertEqual(sorted(self.titles(out)), [("2", "correctness"), ("2", "correctness")], out)
+
     def test_each_branch_counts_its_own_rounds(self):
         for _ in range(3):
             self.commit("src/app.py")
