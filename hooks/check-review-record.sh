@@ -211,9 +211,8 @@ def check_tool(tool, args):
 MOVES_HEAD = {"commit", "merge", "rebase", "cherry-pick", "am", "reset", "revert", "pull", "switch", "checkout"}
 
 
-def check_push(words, moved):
-    """The problem with a `git [-C dir] push ...` of the checked-out branch, or None. moved: an earlier
-    command of the same call may move HEAD."""
+def git_command(words):
+    """The directory a `git [global options] <subcommand> ...` runs in, and its words from the subcommand on."""
     where, rest = cwd, words[1:]
     while rest and rest[0].startswith("-"):
         flag = rest.pop(0)
@@ -221,6 +220,13 @@ def check_push(words, moved):
             value = rest.pop(0)
             if flag == "-C":
                 where = os.path.join(where, value)
+    return where, rest
+
+
+def check_push(words, moved):
+    """The problem with a `git [-C dir] push ...` of the checked-out branch, or None. moved: an earlier
+    command of the same call may move HEAD."""
+    where, rest = git_command(words)
     if not rest or rest[0] != "push" or not follows_workflow(where):
         return None
     positional, args = [], rest[1:]
@@ -233,6 +239,8 @@ def check_push(words, moved):
         elif not arg.startswith("-"):
             positional.append(arg)
     branch = subprocess.run(["git", "-C", where, "branch", "--show-current"], capture_output=True, text=True).stdout.strip()
+    if not branch and moved:
+        return "Run this push in its own call: an earlier command in this call moves HEAD off the detached one, so the hook cannot tell which PR's review record to check."
     if not branch:
         return None
     sources = {r.lstrip("+").split(":", 1)[0] for r in positional[1:]}
@@ -286,5 +294,6 @@ for words in commands(command):
         if problem:
             print(problem, file=sys.stderr)
             sys.exit(2)
-        moved = moved or any(w in MOVES_HEAD for w in words[1:4])  # past `-C <dir>`
+        rest = git_command(words)[1]
+        moved = moved or bool(rest) and rest[0] in MOVES_HEAD
 PY
