@@ -16,9 +16,10 @@ Usage, from a project checkout:
                                             and a fourth is refused unless the user approved
                                             the fixes it reviews (`--asked`)
   python3 -I review.py check --pr <n>       check PR <n>'s `## Review` record
-  python3 -I review.py check --body <file> [--base <ref>] [--title <title>]
-                                            the same for a body not pushed yet, against HEAD and
-                                            its merge-base with the remote default branch
+  python3 -I review.py check --body <file> [--base <ref>] [--title <title>] [--head <ref>]
+                                            the same for a body not pushed yet, against HEAD (or
+                                            the head ref, checked out or not) and its merge-base
+                                            with the remote default branch
   python3 -I review.py check                the same, from PR_BODY, BASE_SHA, HEAD_SHA,
                                             PR_AUTHOR and PR_TITLE in the environment (CI)
 
@@ -74,7 +75,7 @@ HEAVY = {"sol", "opus"}  # the models that may run the correctness axis
 MODELS = {"sol", "opus", "terra", "luna", "sonnet"}
 LINE = "- <axis> (<model>): <outcome>"
 FAMILY = {"sol": "codex", "terra": "codex", "luna": "codex", "opus": "claude", "sonnet": "claude"}
-FLAGS = {"tier": set(), "start": {"--asked"}, "check": {"--pr", "--body", "--base", "--title"}}
+FLAGS = {"tier": set(), "start": {"--asked"}, "check": {"--pr", "--body", "--base", "--title", "--head"}}
 MODELS_MD = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "..", "agents", "models.md")
 INSTALLED = "~/.agents/workflow"
 AGENTS = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "..", "agents")
@@ -82,7 +83,7 @@ BRIEFS = {"readback": "skills/code-review/READBACK.md", "correctness": "skills/c
           "standards": "skills/code-review/SKILL.md", "spec": "skills/code-review/SKILL.md"}
 AUTHORS = {"claude": "Claude", "codex": "Codex"}
 USAGE = ("usage: review.py tier [base] | start <claude|codex> [base] [--asked] | "
-         "check [--pr <n> | --body <file> [--base <ref>] [--title <title>]]")
+         "check [--pr <n> | --body <file> [--base <ref>] [--title <title>] [--head <ref>]]")
 FIX_TITLE = re.compile(r"^fix(\([^)]*\))?!?:")
 TEST_PATH = re.compile(r"(^|/)(tests?|__tests__|spec|e2e)/|[._-](test|spec)s?\.[^/]+$|(^|/)test_[^/]+$")
 NO_TEST = re.compile(r"^No regression test:[ \t]*\S", re.M)
@@ -469,7 +470,11 @@ def run_check(args, rules):
     elif "--body" in opts:
         # Before a push: the head is the checkout's, and only a Dependabot author skips the check.
         body = open(opts["--body"], encoding="utf-8").read()
-        head, author = git("rev-parse", "HEAD"), ""
+        try:
+            head, author = git("rev-parse", "--verify", "-q", opts.get("--head", "HEAD") + "^{commit}"), ""
+        except subprocess.CalledProcessError:
+            print(f"error: {opts.get('--head', 'HEAD')} names no commit here", file=sys.stderr)
+            return 1
         title = opts.get("--title")
         base = opts["--base"] if "--base" in opts else git("merge-base", default_base(), head)
     else:
@@ -510,7 +515,12 @@ def main(argv):
     if argv[0] == "start" and (len(argv) < 2 or argv[1] not in AUTHORS):
         print(f"{USAGE} (start needs the author's family: claude or codex)", file=sys.stderr)
         return 2
-    rules = load_rules(git("rev-parse", "--show-toplevel"))
+    try:
+        top = git("rev-parse", "--show-toplevel")
+    except subprocess.CalledProcessError:
+        print("review.py runs inside the project's checkout: cd into it first", file=sys.stderr)
+        return 2
+    rules = load_rules(top)
     if argv[0] == "tier":
         print_tier(argv[1] if len(argv) > 1 else default_base(), rules)
         return 0

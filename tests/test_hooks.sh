@@ -376,6 +376,37 @@ PATH="$tmp/gh:$PATH" tcheck allowed mcp__t3-code__pull_request_update '{"ready":
 if [ -s "$tmp/gh.log" ]; then echo "FAIL a T3 ready in another repo looked a PR up"; fail=1; else echo "ok   a T3 ready in another repo is left to CI"; fi
 check allowed "gh pr create --fill" "$tmp/plain"
 
+# A `cd` earlier in the call moves the check to the repo it enters (ba325d52: `cd ~/.t3/projects/infra
+# && gh pr create ...` was checked against the session's checkout, and git failed there).
+printf 'no record\n' >"$tmp/work/bad-body.md"
+check blocked "cd $tmp/work && gh pr create --title 'docs: x' --body-file bad-body.md" "$tmp/plain"
+check allowed "cd $tmp/work && gh pr create --title 'docs: x' --body-file body.md" "$tmp/other"
+check allowed "cd $tmp/plain && gh pr create --fill"
+check blocked "cd $tmp/missing; gh pr create --title 'docs: x' --body-file bad-body.md"
+# A body file the same call writes with a heredoc is checked as the heredoc writes it (cb69d4a2,
+# ba325d52: it did not exist yet when the hook ran, and the check crashed).
+check allowed "cat > $tmp/new-body.md <<'EOF'"$'\n'"$record"$'\nEOF\n'"gh pr create --title 'docs: x' --body-file $tmp/new-body.md"
+check allowed "cd $tmp/work && cat <<'EOF' >new-body.md && gh pr create --title 'docs: x' --body-file new-body.md"$'\n'"$record"$'\nEOF' "$tmp/plain"
+check blocked $'cat > body.md <<\'EOF\'\nno record\nEOF\ngh pr create --title \'docs: x\' --body-file body.md'
+check blocked $'cat > new-body.md <<EOF\n$(cat body.md)\nEOF\ngh pr create --title \'docs: x\' --body-file new-body.md'
+check blocked "cp body.md new-body.md && gh pr create --title 'docs: x' --body-file new-body.md"
+check blocked "gh pr create --title 'docs: x' --body-file nowhere.md"
+# A stacked layer is checked at its own branch's tip, checked out or not (bb382d9e, 5af9f324).
+git -C "$tmp/work" switch -q -c feat/layer
+echo "y = 2" >"$tmp/work/layer.py"
+git -C "$tmp/work" add layer.py && git -C "$tmp/work" -c user.email=t@t -c user.name=t commit -q -m layer
+layer="$(printf '## Review\n\nTier: readback+correctness, reviewed %s\n\n- readback (terra): ok\n- correctness (sol): ok\n' "$(git -C "$tmp/work" rev-parse --short HEAD)")"
+printf '%s\n' "$layer" >"$tmp/layer-body.md"
+git -C "$tmp/work" switch -q feat/x
+tcheck allowed mcp__t3-code__pull_request_create "$(jq -cn --arg b "$layer" '{title: "feat: x", body: $b, head: "feat/layer"}')"
+tcheck blocked mcp__t3-code__pull_request_create "$(jq -cn --arg b "$record" '{title: "feat: x", body: $b, head: "feat/layer"}')"
+check allowed "gh pr create --head feat/layer --title 'feat: x' --body-file $tmp/layer-body.md"
+check blocked "gh pr create --head feat/layer --title 'feat: x' --body-file body.md"
+check blocked "gh pr create -H feat/other --title 'docs: x' --body-file body.md"
+check blocked "gh pr create --head feat/elsewhere --title 'docs: x' --body-file body.md"
+# A ready in the same call as the create runs before the PR exists, so nothing could check it.
+check blocked "gh pr create --draft --title 'docs: x' --body-file bad-body.md && gh pr ready"
+
 # A push of a branch whose open PR's record would go stale is blocked before CI turns red.
 # The stub gh answers `pr view` with $tmp/pr.json, and has no PR when that file is missing.
 mkdir -p "$tmp/ghpr"
@@ -400,6 +431,7 @@ PATH="$tmp/ghpr:$PATH" check blocked "git push -u origin HEAD"
 PATH="$tmp/ghpr:$PATH" check blocked "git push --force-with-lease origin feat/pushed"
 PATH="$tmp/ghpr:$PATH" check blocked "git fetch -q && git push origin feat/pushed:feat/pushed"
 PATH="$tmp/ghpr:$PATH" check blocked "git -C $tmp/work push" /
+PATH="$tmp/ghpr:$PATH" check blocked "cd $tmp/work && git push" "$tmp/plain"
 PATH="$tmp/ghpr:$PATH" check blocked "git push --all origin"
 PATH="$tmp/ghpr:$PATH" check allowed "git push origin v1.0.1"
 PATH="$tmp/ghpr:$PATH" check allowed "git push origin main:other"

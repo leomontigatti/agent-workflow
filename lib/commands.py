@@ -1,7 +1,8 @@
 """Simple commands of a shell line, for the PreToolUse hooks that look for one.
 
 commands(text) yields each simple command as its list of words, with env assignments and
-wrappers (`sudo`, `env`, `then`, ...) dropped from its front. Words are split as the shell
+wrappers (`sudo`, `env`, `then`, ...) dropped from its front; parts(text) yields each with the
+heredocs it reads, in order. Words are split as the shell
 splits them: quotes, backslash escapes and line continuations, `#` comments to the end of the
 line, heredoc bodies skipped as data, and `;`, `&&`, `||`, `|`, `&`, `(`, `)` and newlines
 between commands. An open quote ends at the end of its line, so the lines after it are still read.
@@ -18,6 +19,18 @@ BLANK = " \t\r"
 
 class _Op(str):
     """An operator, told apart from a quoted word with the same text (`';'`)."""
+
+
+class Heredoc:
+    """A heredoc's body as the command reads it, and whether the shell leaves it as written: its
+    delimiter was quoted, or the body holds nothing the shell would expand."""
+
+    def __init__(self, quoted):
+        self.quoted, self.body = quoted, ""
+
+    @property
+    def literal(self):
+        return self.quoted or not any(c in self.body for c in "$`\\")
 
 
 def _quoted_end(text, i):
@@ -205,12 +218,13 @@ def _tokens(text, lenient=False, start=0, nested=False):
             i += strip
             while i < n and text[i] in BLANK:
                 i += 1
-            delim = []
+            delim, quoted = [], False
             while i < n and text[i] not in BLANK + "\n;&|()<>":
                 if text[i] == "\\" and i + 1 < n:
                     delim.append(text[i + 1])
-                    i += 2
+                    i, quoted = i + 2, True
                 elif text[i] in "'\"":
+                    quoted = True
                     j = text.find(text[i], i + 1)
                     if j < 0:
                         return None
@@ -219,7 +233,9 @@ def _tokens(text, lenient=False, start=0, nested=False):
                 else:
                     delim.append(text[i])
                     i += 1
-            heredocs.append(("".join(delim), strip))
+            doc = Heredoc(quoted)
+            heredocs.append(("".join(delim), strip, doc))
+            out.append(doc)
             continue
         op = next((o for o in OPERATORS if text.startswith(o, i)), None)
         if op and nested and op in ("(", ")"):
@@ -232,13 +248,17 @@ def _tokens(text, lenient=False, start=0, nested=False):
             out.append(_Op(op))
             i += len(op)
             if op == "\n":
-                for delim, strip in heredocs:
+                for delim, strip, doc in heredocs:
+                    body = []
                     while i < n:
                         j = text.find("\n", i)
                         line = text[i:] if j < 0 else text[i:j]
                         i = n if j < 0 else j + 1
-                        if (line.lstrip("\t") if strip else line) == delim:
+                        line = line.lstrip("\t") if strip else line
+                        if line == delim:
                             break
+                        body.append(line + "\n")
+                    doc.body = "".join(body)
                 heredocs = []
             continue
         word.append(c)
@@ -249,18 +269,26 @@ def _tokens(text, lenient=False, start=0, nested=False):
     return out
 
 
-def commands(text):
+def parts(text):
+    """Each simple command's words, and the Heredocs it reads."""
     words = _tokens(text)
     if words is None:
         # An open quote ends at its line's end, so one odd line hides no other.
         words = _tokens(text, lenient=True) or []
-    current = []
+    current, docs = [], []
     for word in words + [_Op(";")]:
         if isinstance(word, _Op):
             while current and (current[0] in PREFIXES or ASSIGNMENT.match(current[0])):
                 current.pop(0)
             if current:
-                yield current
-            current = []
+                yield current, docs
+            current, docs = [], []
+        elif isinstance(word, Heredoc):
+            docs.append(word)
         else:
             current.append(word)
+
+
+def commands(text):
+    for words, _ in parts(text):
+        yield words
