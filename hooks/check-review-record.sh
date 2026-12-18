@@ -10,7 +10,7 @@
 # HEAD, and `pull_request_update` with `ready: true` checks the PR. A `head` branch (`gh`'s `--head`)
 # is checked at its own tip, checked out or not. A `cd` earlier in the call moves the check to the
 # directory it enters. A body file the same call writes with a heredoc is checked as the heredoc
-# writes it; one it writes another way cannot be read yet, and is blocked. A missing or stale `## Review` record blocks the call with the
+# writes it; one a redirect or `tee` writes from anything else cannot be read yet, and is blocked. A missing or stale `## Review` record blocks the call with the
 # check's own message, so the record is fixed before the PR exists rather than after CI fails.
 # A draft opens unchecked: its record is checked when it turns ready, in a later call than the
 # create (in the same one, the PR does not exist yet when the hook runs, so that is blocked). A PR in another repo than
