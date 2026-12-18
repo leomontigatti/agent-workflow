@@ -25,7 +25,10 @@ input="$(mktemp)"
 trap 'rm -f "$input"' EXIT
 cat >"$input"
 
-python3 -I - "$input" "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../lib" <<'PY'
+# Exit 2 blocks the call. Any other failure (a crash on input the parser did not foresee) lets it
+# by, as a missing python3 does: a hook that exits 1 only shows the harness an error.
+code=0
+python3 -I - "$input" "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../lib" <<'PY' || code=$?
 import json, os, shutil, subprocess, sys
 sys.path.insert(0, sys.argv[2])
 from commands import commands
@@ -205,3 +208,5 @@ for words in commands(command):
               "commit is fine), or ask the user to run the command.", file=sys.stderr)
         sys.exit(2)
 PY
+[ "$code" -eq 2 ] && exit 2
+exit 0

@@ -407,6 +407,11 @@ for name in block-no-verify block-destructive-git block-push-default-branch chec
   if [ "$code" -eq 0 ]; then echo "ok   $name without python3"; else echo "FAIL $name without python3: exit $code"; fail=1; fi
 done
 
+# A crash inside the destructive-git check lets the call by: exit 0, never 1.
+code=0
+printf 'not json' | "$repo/hooks/block-destructive-git.sh" >/dev/null 2>&1 || code=$?
+if [ "$code" -eq 0 ]; then echo "ok   block-destructive-git lets a crash by"; else echo "FAIL block-destructive-git on a crash: exit $code"; fail=1; fi
+
 # Without git on PATH, the destructive-git check lets a call by rather than crash.
 mkdir -p "$tmp/nogit"
 for tool in bash python3 jq cat rm mktemp dirname readlink; do ln -sf "$(command -v "$tool")" "$tmp/nogit/$tool"; done
