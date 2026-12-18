@@ -12,14 +12,13 @@ shellcheck install.sh update.sh hooks/*.sh tests/*.sh skills/*/scripts/*.sh   # 
 ```
 
 Then the test of each script the diff touches, and of each script that imports or calls it: a
-changed signature breaks its callers' tests, which no other command here runs.
-
-`tests/run.sh` runs every script's test with the shellcheck and a syntax check, as CI's `scripts` job does;
-a new `tests/test_*.py` or `tests/test_*.sh` joins it by its name.
+changed signature breaks its callers' tests. The table names both; `tests/run.sh` runs every
+script's test with the shellcheck and a syntax check, as CI's `scripts` job does, and a new
+`tests/test_*.py` or `tests/test_*.sh` joins it by its name.
 
 | Changed                                         | Run                                                      |
 | ----------------------------------------------- | -------------------------------------------------------- |
-| `skills/implement/scripts/review.py`            | `python3 -I tests/test_review.py`                        |
+| `skills/implement/scripts/review.py`            | `python3 -I tests/test_review.py` and `tests/test_hooks.sh` (the review-record hook calls it) |
 | `skills/upstream-review/scripts/`               | `python3 -I tests/test_upstreams.py`                     |
 | `skills/t3-update-review/scripts/`              | `python3 -I tests/test_t3_changes.py`                    |
 | `lib/parts.py`                                  | `python3 -I tests/test_parts.py` and its importers' tests |
