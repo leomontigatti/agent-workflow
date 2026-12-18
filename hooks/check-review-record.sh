@@ -112,14 +112,17 @@ def follows_workflow(where):
     return not top.returncode and os.path.exists(os.path.join(top.stdout.strip(), "docs", "agents", "review.md"))
 
 
-def check_ready(target, repo):
-    """Check the record of the PR that target (a number, URL or branch; None: the branch's) names."""
+def check_ready(target, repo, created=False):
+    """Check the record of the PR that target (a number, URL or branch; None: the branch's) names.
+    created: an earlier command of the same call opens a PR."""
     # gh takes a PR URL's repo over --repo.
     url = re.match(r"https?://([^/:]+)(?::\d+)?/([^/]+/[^/]+)/pull/\d+", target or "")
     if url:
         repo = "/".join(url.groups())  # HOST/OWNER/REPO, so the lookups stay on the URL's host
     if another_repo(repo):
         return None
+    if created:
+        return "run `gh pr ready` in its own call: the PR an earlier command of this call opens does not exist yet when its record is checked"
     # gh resolves the target to the PR's number.
     view = ["gh", "pr", "view", *([target] if target else []), "--json", "number", "-q", ".number"]
     # The repo the call targets, for both lookups: its own, else GH_REPO, else the checkout's. One
@@ -190,9 +193,7 @@ def check(args, created):
     if sub == "ready":
         if opts.get("--undo"):
             return None
-        if created and not another_repo(opts.get("--repo")):
-            return "run `gh pr ready` in its own call: the PR an earlier command of this call opens does not exist yet when its record is checked"
-        return check_ready(positional[0] if positional else None, opts.get("--repo"))
+        return check_ready(positional[0] if positional else None, opts.get("--repo"), created)
     if opts.get("--draft") is True or another_repo(opts.get("--repo")):
         return None
     body_file = opts.get("--body-file")
@@ -231,7 +232,11 @@ def writes(words, docs):
     if words[0] == "tee":
         targets += [(a, "-a" in args or "--append" in args) for a in files]
     if words[0] in ("cp", "mv", "install", "ln") and len(files) > 1:
-        targets.append((files[-1], True))
+        into = os.path.join(cwd, os.path.expanduser(files[-1]))
+        if os.path.isdir(into):
+            targets += [(os.path.join(into, os.path.basename(f.rstrip("/"))), True) for f in files[:-1]]
+        else:
+            targets.append((files[-1], True))
     text = docs[0].body if len(docs) == 1 and docs[0].literal else None
     readable = text is not None and (words[0] == "cat" and not args or words[0] == "tee")
     return {os.path.normpath(os.path.join(cwd, os.path.expanduser(t))): text if readable and not appends else None

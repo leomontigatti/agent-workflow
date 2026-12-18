@@ -393,6 +393,8 @@ check blocked $'cat > body.md <<\'EOF\'\nno record\nEOF\ngh pr create --title \'
 check blocked $'cat > new-body.md <<EOF\n$(cat body.md)\nEOF\ngh pr create --title \'docs: x\' --body-file new-body.md'
 check blocked "cp body.md new-body.md && gh pr create --title 'docs: x' --body-file new-body.md"
 check blocked "cp bad-body.md body.md && gh pr create --title 'docs: x' --body-file body.md"
+mkdir -p "$tmp/src" && printf 'no record\n' >"$tmp/src/body.md"
+check blocked "cp $tmp/src/body.md . && gh pr create --title 'docs: x' --body-file body.md"
 check blocked "gh pr create --title 'docs: x' --body-file nowhere.md"
 # A stacked layer is checked at its own branch's tip, checked out or not (bb382d9e, 5af9f324).
 git -C "$tmp/work" switch -q -c feat/layer
@@ -410,6 +412,10 @@ check blocked "gh pr create --head feat/elsewhere --title 'docs: x' --body-file 
 # A ready in the same call as the create runs before the PR exists, so nothing could check it.
 check blocked "gh pr create --draft --title 'docs: x' --body-file bad-body.md && gh pr ready"
 check allowed "gh pr create --draft --title 'docs: x' --body-file bad-body.md && gh pr ready 42 --repo other/project"
+check allowed "gh pr create --draft --title 'docs: x' --body-file bad-body.md && gh pr ready https://github.com/other/project/pull/42"
+git -C "$tmp/work" remote set-url origin https://github.com/owner/project.git
+check blocked "gh pr create --draft --title 'docs: x' --body-file bad-body.md && gh pr ready --repo other/project https://github.com/owner/project/pull/42"
+git -C "$tmp/work" remote set-url origin "$origin_url"
 
 # A push of a branch whose open PR's record would go stale is blocked before CI turns red.
 # The stub gh answers `pr view` with $tmp/pr.json, and has no PR when that file is missing.
