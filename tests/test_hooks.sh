@@ -2,7 +2,7 @@
 #
 # Feeds each hook the JSON a harness sends and checks which commands it blocks (exit 2) and which
 # it lets by: hooks/block-push-default-branch.sh from a throwaway repo whose origin's default
-# branch is main, then hooks/block-pkill-f.sh.
+# branch is main, then the other hooks against the same repo.
 
 set -euo pipefail
 
@@ -169,6 +169,50 @@ check blocked $'echo $(( $(printf \'%s\' 1; : \'(\') + 2 ))\ngit push --no-verif
 check allowed $'cat <<END\\ MARK\nEND\ngit commit --no-verify\nEND MARK'
 check blocked $'cat <<"END MARK"\nx\nEND MARK\ngit commit --no-verify'
 
+hook="$repo/hooks/block-destructive-git.sh"
+git -C "$tmp/work" switch -q -c feat/destructive feat/x
+printf 'a\n' >"$tmp/work/kept.txt"
+git -C "$tmp/work" add kept.txt
+git -C "$tmp/work" -c user.email=t@t -c user.name=t commit -q -m kept
+check allowed "git reset --hard origin/main"
+check allowed "git checkout -- kept.txt"
+check allowed "git checkout ."
+check allowed "git restore kept.txt"
+check allowed "git switch -f main"
+check allowed "git clean -fd"
+check allowed "git checkout -b feat/y"
+check blocked "git stash drop"
+check blocked "git stash clear"
+check blocked "git clean -fdx"
+check blocked "git clean -fX"
+check allowed "git clean -nx"
+check blocked "git worktree remove --force ../other"
+check allowed "git worktree remove ../other"
+printf 'b\n' >"$tmp/work/kept.txt"
+check blocked "git reset --hard"
+check blocked "git -C $tmp/work reset --hard HEAD" /
+check blocked "git checkout -- kept.txt"
+check blocked "git checkout kept.txt"
+check blocked "git checkout ."
+check blocked "git checkout -f main"
+check blocked "git restore kept.txt"
+check blocked "git restore --worktree --staged kept.txt"
+check allowed "git restore --staged kept.txt"
+check allowed "git checkout --theirs -- kept.txt"
+check blocked "git switch --discard-changes main"
+check allowed "git switch -c feat/z"
+check allowed "git reset --soft HEAD~1"
+check allowed "git stash list"
+check allowed "git status && echo 'git reset --hard' >notes.md"
+check allowed $'cat <<\'EOF\' >notes.md\ngit reset --hard\nEOF'
+git -C "$tmp/work" checkout -q -- kept.txt
+printf 'c\n' >"$tmp/work/new.txt"
+check blocked "git clean -fd"
+check allowed "git clean -n"
+check allowed "git reset --hard"
+rm "$tmp/work/new.txt"
+git -C "$tmp/work" switch -q feat/x
+
 # T3's PR tools: the same check, on the MCP tool's own arguments.
 # tcheck <blocked|allowed> <tool name> <tool_input JSON> [cwd]
 tcheck() {
@@ -313,7 +357,7 @@ if [ "$code" -eq 0 ]; then echo "ok   check-review-record without gh"; else echo
 # Without python3 on PATH, the hooks that need it let a call by rather than crash.
 mkdir -p "$tmp/nopy"
 for tool in bash jq cat rm mktemp dirname readlink git; do ln -sf "$(command -v "$tool")" "$tmp/nopy/$tool"; done
-for name in block-no-verify block-push-default-branch check-review-record; do
+for name in block-no-verify block-destructive-git block-push-default-branch check-review-record; do
   code=0
   jq -n '{tool_input: {command: "pwd"}}' | PATH="$tmp/nopy" "$repo/hooks/$name.sh" >/dev/null 2>&1 || code=$?
   if [ "$code" -eq 0 ]; then echo "ok   $name without python3"; else echo "FAIL $name without python3: exit $code"; fail=1; fi

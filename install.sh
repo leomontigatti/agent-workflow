@@ -100,6 +100,7 @@ hooks_json() {
     PreToolUse: [{matcher: "Bash", hooks: [{type: "command", command: ($dir + "/block-pkill-f.sh")},
                                             {type: "command", command: ($dir + "/block-push-default-branch.sh")},
                                             {type: "command", command: ($dir + "/block-no-verify.sh")},
+                                            {type: "command", command: ($dir + "/block-destructive-git.sh")},
                                             {type: "command", command: ($dir + "/check-review-record.sh")}]},
                  {matcher: "mcp__t3-code__pull_request_(create|update)",
                   hooks: [{type: "command", command: ($dir + "/check-review-record.sh")}]},
