@@ -4,12 +4,12 @@ The project files a shared skill may read, and the question each one answers. A 
 a project file only from this table; everything else it needs comes from a file here, or from a
 project's own skill. `tests/lint_skills.py` holds every skill to the table.
 
-A project meets the contract when every **required** file exists and has the sections its row
-names. An **optional** file is followed when it exists and skipped when it does not. A section named § X is a `##` heading reading X.
+A project meets the contract when every **required** file exists and has the sections and lines
+its row names. An **optional** file is followed when it exists and skipped when it does not. A section named § X is a `##` heading reading X.
 
 | File                                | Need     | Answers                                                                                                                                                                                                                                                    |
 | ----------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `AGENTS.md`                         | required | Where each project rule lives: coding standards, code language, test-support files, the domain docs, the docs layout. The router every session loads.                                                                                                     |
+| `AGENTS.md`                         | required | Where each project rule lives: coding standards, code language, test-support files, the domain docs, the docs layout. The router every session loads. It holds the **implement route**: a line that sends every code change (a feature, a fix) through the `implement` skill, since no other shared step decides to load it; `tests/lint_skills.py --project <dir>` checks it. |
 | `GLOSSARY.md`                       | required | The domain terms: one entry per term, the code identifier and the word a user reads; a phrase the user says that no identifier carries is a spoken term.                                                                                                                                                                      |
 | `docs/adr/`                         | optional | The decisions in force and their reasons, one numbered file each, with a `Governs:` line naming the code each shapes. Created with the first ADR; a superseded one is deleted.                                                                                                                                                                     |
 | `t3.json`                           | required | How a new worktree is set up: the `runOnWorktreeCreate` script. It must be safe to run in the main checkout, where T3 runs it for a thread launched on the project root as an existing worktree.                                                         |
@@ -38,6 +38,6 @@ skill uses.
 
 ## Changing the contract
 
-Adding a row makes a file every project must write, so it goes with a PR here that names the file
-each project adds; the lint reads its table from this file. A file a skill needs only some of the
+Adding a row, or a required line to one, makes a file or line every project must write, so it goes
+with a PR here that names what each project adds; the lint reads its table from this file. A file a skill needs only some of the
 time is an optional row.

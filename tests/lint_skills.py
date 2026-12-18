@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Lint the shared skills and agent briefs against the rules a shared file must keep.
 
-Usage: python3 -I tests/lint_skills.py [--update-budget [path...]]
+Usage: python3 -I tests/lint_skills.py [--update-budget [path...] | --project <dir>]
 
 Fails (exit 1) when:
 
@@ -18,7 +18,16 @@ Fails (exit 1) when:
   is written anywhere else in the repo, except `tests/` (fixtures assert on ids),
   `upstreams/decisions.md` (a log) and `agents/codex/`, whose wrappers must each name an id the
   block holds;
-- a context load grows past its budget in `tests/context-budget/`, or has no budget there.
+- a context load grows past its budget in `tests/context-budget/`, or has no budget there;
+- the root `AGENTS.md` holds no implement route (below).
+
+`--project <dir>` runs only the project check: the root `AGENTS.md` of `<dir>` must hold the
+implement route `contract.md` requires, a list item or paragraph that tells a session to use the
+`implement` skill for a code change. It matches `use the `implement` skill` (or run, load,
+invoke, and one word may stand before the name) or `call the Skill tool with "implement"`, not
+after not, never or n't, in an item that also says change, fix or feature, outside fences and
+HTML comments, so a mention of the skill's `THREADS.md` alone does not count. Without `--project`
+the lint runs it on this repo's own `AGENTS.md`.
 
 A context load is text an agent's window carries. Two kinds are budgeted, in bytes, in one file
 per budgeted path (`tests/context-budget/<path>.json`), so two branches that grow different files
@@ -84,6 +93,15 @@ LINK = re.compile(r"(?<!!)\[[^\]]*\]\(([^)\s]+)\)")
 INLINE_CODE = re.compile(r"`([^`\n]+)`")
 FENCE = re.compile(r"^\s*(```|~~~)")
 
+# The implement route: a session that never loads `implement` skips the whole workflow, and no
+# other shared step decides to load it.
+ROUTE_NAMES_SKILL = re.compile(r"(?<!\bnot\s)(?<!\bnever\s)(?<!n't\s)"
+                               r'\b(?:(?:use|run|load|invoke)\s+the\s+(?:\w+\s+)?`implement`\s+skill\b(?!\')'
+                               r'|call\s+the\s+Skill\s+tool\s+with\s+"implement")', re.I)
+HTML_COMMENT = re.compile(r"<!--.*?-->", re.S)
+ROUTE_NAMES_CHANGE = re.compile(r"\b(change|fix|feature)", re.I)
+ITEM_START = re.compile(r"^\s*([-*+]|\d+[.)]|#+)\s")
+
 problems = []
 
 
@@ -97,6 +115,29 @@ def contract_entries():
         if line.startswith("| `"):
             entries.append(line.split("`")[1])
     return entries
+
+
+def blocks(text):
+    """Yield each paragraph or list item outside fences and HTML comments, its whitespace collapsed."""
+    prose = "\n".join("" if in_fence else line for _, line, in_fence in split_code(text.splitlines()))
+    parts = []
+    for line in HTML_COMMENT.sub("", prose).splitlines() + [""]:
+        if parts and (not line.strip() or ITEM_START.match(line)):
+            yield " ".join(" ".join(parts).split())
+            parts = []
+        if line.strip():
+            parts.append(line)
+
+
+def implement_route_problem(agents_md):
+    """The problem with a project's root AGENTS.md as the contract's implement route, or None."""
+    if not os.path.isfile(agents_md):
+        return "no AGENTS.md at the project root"
+    for text in blocks(open(agents_md, encoding="utf-8").read()):
+        if ROUTE_NAMES_SKILL.search(text) and ROUTE_NAMES_CHANGE.search(text):
+            return None
+    return ("no implement route: a line that sends a code change through the `implement` skill "
+            "(contract.md, the AGENTS.md row)")
 
 
 def upstream_names():
@@ -480,8 +521,13 @@ def main():
                   "keep only your files' budgets in the diff", file=sys.stderr)
         write_budget(loads if paths is None else scoped_budget(loads, paths))
         return 0
+    if sys.argv[1:2] == ["--project"] and len(sys.argv) == 3:
+        agents_md = os.path.join(sys.argv[2], "AGENTS.md")
+        problem = implement_route_problem(agents_md)
+        print(f"{agents_md}: {problem}" if problem else "project: ok")
+        return 1 if problem else 0
     if sys.argv[1:]:
-        print("usage: lint_skills.py [--update-budget [path...]]", file=sys.stderr)
+        print("usage: lint_skills.py [--update-budget [path...] | --project <dir>]", file=sys.stderr)
         return 64
 
     contract = contract_entries()
@@ -505,6 +551,9 @@ def main():
     check_skill_names()
     check_frontmatter_values()
     check_budget(context_loads())
+    route = implement_route_problem(os.path.join(ROOT, "AGENTS.md"))
+    if route:
+        problems.append(f"AGENTS.md: {route}")
 
     for p in problems:
         print(p)
