@@ -270,7 +270,7 @@ def commits_after(reviewed, base, head):
 
 def patch_id(old, new):
     diff = subprocess.run(["git", "diff", old, new], check=True, capture_output=True).stdout
-    out = subprocess.run(["git", "patch-id", "--stable"], input=diff, check=True, capture_output=True).stdout
+    out = subprocess.run(["git", "patch-id", "--verbatim"], input=diff, check=True, capture_output=True).stdout
     return out.split()[0] if out.strip() else None
 
 

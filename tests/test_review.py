@@ -480,6 +480,23 @@ class CheckBody(Checkout):
         self.assertIn("is not on this branch", run.stderr)
         self.assertNotIn("holds the same change", run.stderr)
 
+    def test_a_rebase_that_changed_only_indentation_names_no_commit(self):
+        # In Python, indentation is behaviour: publish() moved out of its if is not what was reviewed.
+        app = os.path.join(self.work, "app.py")
+        with open(app, "w") as f:
+            f.write("if ready:\n    publish()\n")
+        self.git(self.work, "add", "app.py")
+        self.git(self.work, "commit", "-q", "-m", "publish")
+        sha = self.git(self.work, "rev-parse", "--short", "HEAD")
+        self.rebase_onto_new_main("other.py", "y\n")
+        with open(app, "w") as f:
+            f.write("if ready:\npublish()\n")
+        self.git(self.work, "commit", "-q", "-a", "--amend", "--no-edit")
+        run = self.run_check(body("readback+correctness", "- readback (luna): ok", "- correctness (sol): ok")
+                             .replace("abc1234", sha))
+        self.assertEqual(run.returncode, 1)
+        self.assertNotIn("holds the same change", run.stderr)
+
     def test_a_fix_title_without_a_test_fails_and_with_one_passes(self):
         sha = self.commit("a.md")
         text = body("readback", "- readback (luna): ok").replace("abc1234", sha)

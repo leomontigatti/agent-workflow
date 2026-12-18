@@ -312,6 +312,7 @@ PATH="$tmp/ghpr:$PATH" check blocked "git push -u origin HEAD"
 PATH="$tmp/ghpr:$PATH" check blocked "git push --force-with-lease origin feat/pushed"
 PATH="$tmp/ghpr:$PATH" check blocked "git fetch -q && git push origin feat/pushed:feat/pushed"
 PATH="$tmp/ghpr:$PATH" check blocked "git -C $tmp/work push" /
+PATH="$tmp/ghpr:$PATH" check blocked "git push --all origin"
 PATH="$tmp/ghpr:$PATH" check allowed "git push origin v1.0.1"
 PATH="$tmp/ghpr:$PATH" check allowed "git push origin main:other"
 PATH="$tmp/ghpr:$PATH" check allowed "git push --delete origin feat/pushed"
@@ -326,6 +327,10 @@ PATH="$tmp/ghpr:$PATH" check allowed "git push"
 rm "$tmp/pr.json"
 PATH="$tmp/ghpr:$PATH" check allowed "git push"
 reviewed="$(gitw rev-parse --short HEAD)" && pr OPEN false
+# A commit in the same call lands after the hook ran, so the push it makes is never checked.
+PATH="$tmp/ghpr:$PATH" check blocked "git commit -qam fix && git push"
+PATH="$tmp/ghpr:$PATH" check allowed "git status && git push"
+PATH="$tmp/ghpr:$PATH" check blocked "git -C . commit -qam fix; git push"
 echo "notes" >"$tmp/work/notes.md" && gitw add notes.md && gitw commit -q -m "docs after the review"
 PATH="$tmp/ghpr:$PATH" check allowed "git push"
 

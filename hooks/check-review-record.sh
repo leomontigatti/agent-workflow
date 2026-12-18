@@ -16,7 +16,8 @@
 # A `git push` of the checked-out branch whose open, ready PR's record would not pass at the pushed
 # head is blocked too, so the record names the new reviewed commit before the push lands rather
 # than after CI fails. Any other ref, a delete, a dry run, a push with no PR, a draft, or no `gh`
-# is let by.
+# is let by. A push after a `git commit` (or another command that moves HEAD) in the same call is
+# blocked: the hook runs before the commit exists, so it would check the wrong head.
 
 set -euo pipefail
 # Without python3 the check cannot run: let the call by (check-tool-path.sh warns at start).
@@ -207,8 +208,12 @@ def check_tool(tool, args):
     return check_body(args.get("body") or "", None, args.get("title"), args.get("base"), where)
 
 
-def check_push(words):
-    """The problem with a `git [-C dir] push ...` of the checked-out branch, or None."""
+MOVES_HEAD = {"commit", "merge", "rebase", "cherry-pick", "am", "reset", "revert", "pull", "switch", "checkout"}
+
+
+def check_push(words, moved):
+    """The problem with a `git [-C dir] push ...` of the checked-out branch, or None. moved: an earlier
+    command of the same call may move HEAD."""
     where, rest = cwd, words[1:]
     while rest and rest[0].startswith("-"):
         flag = rest.pop(0)
@@ -221,7 +226,7 @@ def check_push(words):
     positional, args = [], rest[1:]
     while args:
         arg = args.pop(0)
-        if arg in ("-d", "--delete", "-n", "--dry-run", "--all", "--branches", "--mirror", "--tags", "--prune"):
+        if arg in ("-d", "--delete", "-n", "--dry-run", "--tags", "--prune"):
             return None
         if arg in ("--repo", "-o", "--push-option", "--receive-pack", "--exec") and args:
             args.pop(0)
@@ -231,7 +236,8 @@ def check_push(words):
     if not branch:
         return None
     sources = {r.lstrip("+").split(":", 1)[0] for r in positional[1:]}
-    if sources and not sources & {"HEAD", branch, f"refs/heads/{branch}"}:
+    every = {"--all", "--branches", "--mirror"} & set(rest)  # these push the checked-out branch too
+    if sources and not every and not sources & {"HEAD", branch, f"refs/heads/{branch}"}:
         return None
     try:
         view = subprocess.run(["gh", "pr", "view", "--json", "number,state,isDraft,body,baseRefName,title"],
@@ -243,6 +249,9 @@ def check_push(words):
     pr = json.loads(view.stdout)
     if pr.get("state") != "OPEN" or pr.get("isDraft"):
         return None
+    if moved:
+        return (f"Run this push in its own call: PR #{pr['number']}'s review record is checked against the "
+                "head the push sends, and a commit made earlier in the same call does not exist yet when it is checked.")
     fd, body_file = tempfile.mkstemp(suffix=".md")
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         f.write(pr.get("body") or "")
@@ -265,6 +274,7 @@ if tool:
         print(f"Fix the review record before the PR opens or turns ready:\n{problem}", file=sys.stderr)
         sys.exit(2)
 
+moved = False
 for words in commands(command):
     if len(words) >= 3 and words[0] == "gh" and words[1] == "pr" and words[2] in ("create", "ready"):
         problem = check(words[2:])
@@ -272,8 +282,9 @@ for words in commands(command):
             print(f"Fix the review record before the PR opens or turns ready:\n{problem}", file=sys.stderr)
             sys.exit(2)
     if words and os.path.basename(words[0]) == "git":
-        problem = check_push(words)
+        problem = check_push(words, moved)
         if problem:
             print(problem, file=sys.stderr)
             sys.exit(2)
+        moved = moved or any(w in MOVES_HEAD for w in words[1:4])  # past `-C <dir>`
 PY
