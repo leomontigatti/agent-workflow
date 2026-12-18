@@ -658,6 +658,49 @@ py blocked "python3 -" "def edited():
 def again():
     return edited()
 open('a.md', 'w').write(again())"
+# Never a false block: what an earlier replace, a transform, a helper's body or an earlier command
+# makes, or a file decoded another way, is let by.
+printf 'ab\n' >"$tmp/edit/ab"
+printf 'caf\351\n' >"$tmp/edit/latin"
+mkfifo "$tmp/edit/pipe"
+py allowed "python3 -" "s = open('ab').read()
+open('ab', 'w').write(s.replace('a', 'x').replace('xb', 'new'))"
+py allowed "python3 -" "s = open('a.md').read().upper()
+open('a.md', 'w').write(s.replace('ONE', 'new'))"
+py allowed "python3 -" "s = open('a.md').read()
+def fix(old):
+    old = 'one'
+    return s.replace(old, 'new')
+open('a.md', 'w').write(fix('missing'))"
+py allowed "python3 -" "s = open('a.md').read()
+def fix(old, new):
+    global s
+    s = s.replace(old, new)
+fix('one', 'middle')
+fix('middle', 'new')
+open('a.md', 'w').write(s)"
+py allowed "pushd sub >/dev/null; popd >/dev/null; python3 -" "s = open('test/meta.ts').read()
+open('test/meta.ts', 'w').write(s.replace('export function g', 'x'))"
+py allowed "printf old >a.md; python3 -" "s = open('a.md').read()
+open('a.md', 'w').write(s.replace('old', 'new'))"
+py allowed "python3 -" "from pathlib import Path
+p = Path('latin')
+p.write_text(p.read_text(encoding='latin1').replace('café', 'new'), encoding='latin1')"
+check allowed "python3 - <<EOF
+s = open('a.md').read()
+open('a.md', 'w').write(s.replace('\$OLD', 'new'))
+EOF" "$tmp/edit"
+code=0
+jq -n --arg d "$tmp/edit" '{tool_input: {command: "python3 - <<'"'"'EOF'"'"'\ns = open(\"pipe\").read()\nopen(\"a.md\", \"w\").write(s.replace(\"x\", \"y\"))\nEOF"}, cwd: $d}' |
+  timeout 5 "$hook" >/dev/null 2>&1 || code=$?
+if [ "$code" -eq 0 ]; then echo "ok   check-python-replace leaves a FIFO unread"; else echo "FAIL check-python-replace on a FIFO: exit $code"; fail=1; fi
+py blocked "python3 -" "from pathlib import Path
+p = Path('sub', 'test', 'meta.ts')
+p.write_text(p.read_text().replace('old', 'new'))"
+py blocked "sed -n 1p a.md && python3 -" "s = open('a.md').read()
+s = s.replace('one', 'two')
+s = s.replace('three', '3')
+open('a.md', 'w').write(s)"
 code=0
 printf 'not json replace(' | "$hook" >/dev/null 2>&1 || code=$?
 if [ "$code" -eq 0 ]; then echo "ok   check-python-replace lets a crash by"; else echo "FAIL check-python-replace on a crash: exit $code"; fail=1; fi
