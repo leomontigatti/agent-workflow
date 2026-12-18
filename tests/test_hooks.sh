@@ -2,7 +2,7 @@
 #
 # Feeds each hook the JSON a harness sends and checks which commands it blocks (exit 2) and which
 # it lets by: hooks/block-push-default-branch.sh from a throwaway repo whose origin's default
-# branch is main, then hooks/block-pkill-f.sh.
+# branch is main, then the other hooks against the same repo.
 
 set -euo pipefail
 
@@ -169,6 +169,94 @@ check blocked $'echo $(( $(printf \'%s\' 1; : \'(\') + 2 ))\ngit push --no-verif
 check allowed $'cat <<END\\ MARK\nEND\ngit commit --no-verify\nEND MARK'
 check blocked $'cat <<"END MARK"\nx\nEND MARK\ngit commit --no-verify'
 
+hook="$repo/hooks/block-destructive-git.sh"
+w="$tmp/work"
+git -C "$w" switch -q -c feat/destructive feat/x
+printf 'a\n' >"$w/kept.txt" && printf 'a\n' >"$w/clean.txt"
+git -C "$w" add kept.txt clean.txt
+git -C "$w" -c user.email=t@t -c user.name=t commit -q -m kept
+git -C "$w" switch -q -c feat/target
+printf 'o\n' >"$w/only.txt" && printf 'c\n' >"$w/collision"
+git -C "$w" add only.txt collision
+git -C "$w" -c user.email=t@t -c user.name=t commit -q -m only
+git -C "$w" switch -q feat/destructive
+check allowed "git reset --hard origin/main"
+check allowed "git checkout -- kept.txt"
+check allowed "git checkout ."
+check allowed "git restore kept.txt"
+check allowed "git switch -f main"
+check allowed "git checkout -b feat/y"
+check blocked "git stash drop"
+check blocked "git stash clear"
+check blocked "git --no-pager stash clear"
+check blocked "git worktree remove --force ../other"
+check allowed "git worktree remove ../other"
+check allowed "git stash list"
+mkdir -p "$w/scratch" && printf 'u\n' >"$w/scratch/u.txt"
+check allowed "git clean -f"
+check blocked "git clean -fd"
+check blocked "git clean -fqd"
+check allowed "git clean -nd"
+check allowed "git clean -d"
+rm -r "$w/scratch"
+printf 'o\n' >"$w/only.txt"
+check blocked "git reset --hard feat/target"
+check blocked "git checkout -f feat/target"
+check blocked "git restore --source feat/target only.txt"
+check allowed "git reset --hard"
+rm "$w/only.txt"
+mkdir -p "$w/collision" && printf 'n\n' >"$w/collision/nested"
+check blocked "git reset --hard feat/target"
+rm -r "$w/collision"
+printf 'secret\n' >"$w/.env" && printf '.env\n' >"$w/.git/info/exclude"
+check allowed "git clean -fd"
+check blocked "git clean -fdx"
+check blocked "git clean -fX"
+rm "$w/.env"
+printf 'b\n' >"$w/kept.txt"
+check blocked "git reset --hard"
+check blocked "git -C $w reset --hard HEAD" /
+check blocked "cd $w && git reset --hard" /
+check blocked "cd $w/missing; git reset --hard"
+check blocked "git --git-dir=$w/.git --work-tree=$w reset --hard" /
+check allowed "git checkout -bfeat/new"
+printf 'clean.txt\n' >"$tmp/clean-paths"
+check allowed "git restore --pathspec-from-file=$tmp/clean-paths"
+check blocked "git checkout -- kept.txt"
+check blocked "git checkout kept.txt"
+check blocked "git checkout ."
+check blocked "git checkout -f main"
+check blocked "git restore kept.txt"
+check blocked "git restore ':(glob)*.txt'"
+printf 'kept.txt\n' >"$tmp/paths"
+check blocked "git restore --pathspec-from-file $tmp/paths"
+check blocked "git restore --worktree --staged kept.txt"
+check allowed "git restore --staged kept.txt"
+check allowed "git checkout --theirs -- kept.txt"
+check blocked "git switch --discard-changes main"
+check allowed "git switch -c feat/z"
+check allowed "git reset --soft HEAD~1"
+check allowed "git clean -f"
+check allowed "git status && echo 'git reset --hard' >notes.md"
+check allowed $'cat <<\'EOF\' >notes.md\ngit reset --hard\nEOF'
+git -C "$w" add kept.txt
+check allowed "git restore kept.txt"
+check blocked "git restore --source HEAD kept.txt"
+check blocked "git restore -sHEAD kept.txt"
+check blocked "git checkout HEAD -- kept.txt"
+git -C "$w" reset -q --hard
+rm "$w/kept.txt"
+check blocked "git restore kept.txt"
+git -C "$w" checkout -q -- kept.txt
+odd=$'odd\xff.txt'
+printf 'x\n' >"$w/$odd" && git -C "$w" add -- "$odd"
+git -C "$w" config core.quotePath false
+check blocked "git reset --hard"
+git -C "$w" config --unset core.quotePath
+git -C "$w" reset -q --hard
+git -C "$w" switch -q feat/x
+git -C "$w" branch -q -D feat/destructive feat/target
+
 # T3's PR tools: the same check, on the MCP tool's own arguments.
 # tcheck <blocked|allowed> <tool name> <tool_input JSON> [cwd]
 tcheck() {
@@ -313,11 +401,24 @@ if [ "$code" -eq 0 ]; then echo "ok   check-review-record without gh"; else echo
 # Without python3 on PATH, the hooks that need it let a call by rather than crash.
 mkdir -p "$tmp/nopy"
 for tool in bash jq cat rm mktemp dirname readlink git; do ln -sf "$(command -v "$tool")" "$tmp/nopy/$tool"; done
-for name in block-no-verify block-push-default-branch check-review-record; do
+for name in block-no-verify block-destructive-git block-push-default-branch check-review-record; do
   code=0
   jq -n '{tool_input: {command: "pwd"}}' | PATH="$tmp/nopy" "$repo/hooks/$name.sh" >/dev/null 2>&1 || code=$?
   if [ "$code" -eq 0 ]; then echo "ok   $name without python3"; else echo "FAIL $name without python3: exit $code"; fail=1; fi
 done
+
+# A crash inside the destructive-git check lets the call by: exit 0, never 1.
+code=0
+printf 'not json' | "$repo/hooks/block-destructive-git.sh" >/dev/null 2>&1 || code=$?
+if [ "$code" -eq 0 ]; then echo "ok   block-destructive-git lets a crash by"; else echo "FAIL block-destructive-git on a crash: exit $code"; fail=1; fi
+
+# Without git on PATH, the destructive-git check lets a call by rather than crash.
+mkdir -p "$tmp/nogit"
+for tool in bash python3 jq cat rm mktemp dirname readlink; do ln -sf "$(command -v "$tool")" "$tmp/nogit/$tool"; done
+code=0
+jq -n --arg d "$tmp/work" '{tool_input: {command: "git reset --hard"}, cwd: $d}' |
+  PATH="$tmp/nogit" "$repo/hooks/block-destructive-git.sh" >/dev/null 2>&1 || code=$?
+if [ "$code" -eq 0 ]; then echo "ok   block-destructive-git without git"; else echo "FAIL block-destructive-git without git: exit $code"; fail=1; fi
 
 hook="$repo/hooks/report-behind.sh"
 git -C "$tmp/work" switch -q main
