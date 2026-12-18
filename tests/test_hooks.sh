@@ -580,7 +580,7 @@ open('a.ts', 'w').write('\n'.join(lines))"
 py allowed "python3 -" "name = 'my-skill'.replace('-', '_')
 open('out.txt', 'w').write(name)"
 py allowed "python3 -" "print(open('a.md').read().replace('old', 'new'))"
-py blocked "python3 -" "s = open('a.md').read()
+py allowed "python3 -" "s = open('a.md').read()
 x = y = 'expected'
 assert x == y
 x = s.replace('old', 'new')
@@ -697,6 +697,27 @@ if [ "$code" -eq 0 ]; then echo "ok   check-python-replace leaves a FIFO unread"
 py blocked "python3 -" "from pathlib import Path
 p = Path('sub', 'test', 'meta.ts')
 p.write_text(p.read_text().replace('old', 'new'))"
+py allowed "python3 -" "s = open('a.md').read()
+s = 'old'
+open('a.md', 'w').write(s.replace('old', 'new'))"
+py allowed "python3 -" "s = open('a.md').read()
+for _ in range(2):
+    s = s.replace('old', 'new')
+    s = s.replace('one', 'old')
+open('a.md', 'w').write(s)"
+py allowed "python3 -" "from pathlib import Path
+p = Path('a.md')
+p.write_text('old')
+s = p.read_text()
+p.write_text(s.replace('old', 'new'))"
+py allowed "sed -n 's/one/old/w a.md' ab; python3 -" "s = open('a.md').read()
+open('a.md', 'w').write(s.replace('old', 'new'))"
+py allowed "echo \"\$(printf old >a.md)\"; python3 -" "s = open('a.md').read()
+open('a.md', 'w').write(s.replace('old', 'new'))"
+check allowed "python3 -c \$'s=open(\"a.md\").read();open(\"a.md\",\"w\").write(s.replace(\"\\x6fne\",\"new\"))'" "$tmp/edit"
+py blocked "python3 -" "from pathlib import Path
+p = Path('a.md')
+p.write_text(p.open('r').read().replace('missing', 'new'))"
 py blocked "sed -n 1p a.md && python3 -" "s = open('a.md').read()
 s = s.replace('one', 'two')
 s = s.replace('three', '3')

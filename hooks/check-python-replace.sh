@@ -22,8 +22,9 @@
 # read or to replaces on it; and the shell leaves the script as written. The hook then runs the
 # script's replaces on that text in order (a helper's at each call, given that call's literals), and
 # blocks one whose literal old text is in no text any replace before it could have made. Any value
-# it cannot resolve stops the run there, and a command before the script that may change files (any
-# but `cd` and a few read-only ones) lets the whole script by.
+# it cannot resolve, and any replace in a loop, stops the run there. A script that writes before its
+# read, rebinds the text to anything else, or follows a command that may change files (any but `cd`
+# and a few read-only ones) is let by whole.
 #
 # The scripts read are `python`/`python3` given `-c <script>`, or reading the script from stdin
 # (`python3 - <<'EOF'`, `python3 <<EOF`); a script file is not read. Commands and heredoc bodies
@@ -59,7 +60,8 @@ CHECKS = {"count", "index", "find", "rindex", "rfind"}
 
 def scripts(words, docs):
     """The source of the Python script one command runs inline, if any, and whether the shell
-    leaves it as written (no `$` or backquote it would expand)."""
+    surely left it as written: a `-c` script holding no `$`, backquote or backslash, in a command
+    with no `$'...'` quote; a heredoc quoted or holding nothing the shell expands."""
     if not PYTHON.match(os.path.basename(words[0])):
         return
     args = iter(words[1:])
@@ -67,7 +69,7 @@ def scripts(words, docs):
     for a in args:
         if a == "-c":
             source = next(args, "")
-            yield source, not any(c in source for c in "$`")
+            yield source, not any(c in source for c in "$`\\") and "$'" not in command
             return
         if a in VALUED:
             next(args, None)
@@ -75,7 +77,7 @@ def scripts(words, docs):
             break
         elif a.startswith("-") and len(a) > 1:
             if a[1] == "c":
-                yield a[2:], not any(c in a[2:] for c in "$`")
+                yield a[2:], not any(c in a[2:] for c in "$`\\") and "$'" not in command
                 return
             if a[1] == "m":
                 return
@@ -225,9 +227,9 @@ def utf8(node, string):  # no argument but a UTF-8 encoding: Python decodes it t
 def missing(tree, found, cwd):
     """Of the unchecked replaces, those sure to miss: run in order on the one file the script
     reads, a literal old text that is in no text the replaces before it could have made."""
-    if not found:
-        return []
     nodes = list(ast.walk(tree))
+    if not found or len(nodes) > 20_000:  # a script that long is let by rather than slow
+        return []
     binds, one, string = resolve(tree)
 
     def path(node):  # the literal path of `<literal>`, `Path(<literal>, ...)` or `open(<literal>)`
@@ -251,16 +253,22 @@ def missing(tree, found, cwd):
         if r.func.attr == "read":  # open(p).read(), f.read() under `with open(p) as f`, Path(p).open().read()
             where = one(where)
             if isinstance(where, ast.Call) and isinstance(where.func, ast.Attribute) \
-                    and where.func.attr == "open" and not where.args and utf8(where, string):
+                    and where.func.attr == "open" and len(where.args) <= 1 and utf8(where, string) \
+                    and all(string(m) in ("r", "rt") for m in where.args):
                 where = where.func.value
             elif not (isinstance(where, ast.Call) and isinstance(where.func, ast.Name) and where.func.id == "open"):
                 return []
         name = path(where)
         if name is None:
             return []
-        paths.add(os.path.normpath(os.path.join(cwd, os.path.expanduser(name))))
+        paths.add(os.path.realpath(os.path.join(cwd, os.path.expanduser(name))))
     if len(paths) != 1:  # several files: which text a replace runs on is not followed
         return []
+    def end(node):
+        return (node.end_lineno, node.end_col_offset)
+    read_at = max(end(r) for r in reads)
+    if any(end(w) < read_at for w in calls(tree, WRITES)):
+        return []  # a write before the read may make the text the replace looks for
     file = paths.pop()
     try:  # a regular file only: a FIFO would hang the read
         if not os.path.isfile(file) or os.path.getsize(file) > 5_000_000:
@@ -276,33 +284,39 @@ def missing(tree, found, cwd):
         while is_replace(node):
             node = node.func.value
         return node
-    text = set()
-    for _ in range(len(binds) + 1):
-        for n in nodes:
-            if isinstance(n, (ast.Assign, ast.AnnAssign)) and n.value is not None:
-                b = base(n.value)
-                if id(b) in {id(r) for r in reads} or isinstance(b, ast.Name) and b.id in text:
-                    text |= {t.id for t in getattr(n, "targets", None) or [n.target] if isinstance(t, ast.Name)}
-    for n in nodes:
-        if isinstance(n, (ast.Assign, ast.AnnAssign, ast.AugAssign)) and n.value is not None:
-            targets = set().union(*map(names, getattr(n, "targets", None) or [n.target]))
+    read_ids = {id(r) for r in reads}
+    assigns = [n for n in nodes if isinstance(n, (ast.Assign, ast.AnnAssign, ast.AugAssign)) and n.value is not None]
+    text, grew = set(), True
+    while grew:
+        grew = False
+        for n in assigns:
             b = base(n.value)
-            direct = id(b) in {id(r) for r in reads} or isinstance(b, ast.Name) and b.id in text
-            mentions = names(n.value) & text or any(id(m) in {id(r) for r in reads} for m in ast.walk(n.value))
-            if targets & text and (isinstance(n, ast.AugAssign) or not direct and mentions):
-                return []  # file text rebound to a change of it not followed
+            if not isinstance(n, ast.AugAssign) and (id(b) in read_ids or isinstance(b, ast.Name) and b.id in text):
+                new = {t.id for t in getattr(n, "targets", None) or [n.target] if isinstance(t, ast.Name)} - text
+                text, grew = text | new, grew or bool(new)
+    first_read = min(end(r) for r in reads)
+    for n in assigns:
+        targets = set().union(*map(names, getattr(n, "targets", None) or [n.target]))
+        b = base(n.value)
+        direct = id(b) in read_ids or isinstance(b, ast.Name) and b.id in text
+        mentions = names(n.value) & text or any(id(m) in read_ids for m in ast.walk(n.value))
+        if targets & text and (isinstance(n, ast.AugAssign) or not direct and (mentions or end(n) > first_read)):
+            return []  # file text rebound to something not followed
 
     def on_text(r):
         b = base(r.func.value)
-        return id(b) in {id(x) for x in reads} or isinstance(b, ast.Name) and b.id in text
+        return id(b) in read_ids or isinstance(b, ast.Name) and b.id in text
+
+    looped = {id(m) for n in nodes if isinstance(n, (ast.For, ast.AsyncFor, ast.While, ast.comprehension))
+              for part in ([n.iter, n.target] if isinstance(n, ast.comprehension) else n.body + n.orelse)
+              for m in ast.walk(part)}  # run more than once: their order is not followed
+    looped |= {id(m) for n in nodes if isinstance(n, (ast.ListComp, ast.SetComp, ast.GeneratorExp, ast.DictComp))
+               for m in ast.walk(n)}
 
     funcs = {f.name: f for f in nodes if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef))}
     inside = {}
     for f in funcs.values():
         inside.update({id(m): f for m in ast.walk(f) if is_replace(m)})
-
-    def end(node):
-        return (node.end_lineno, node.end_col_offset)
 
     # Each replace on file text runs, in order, as (where, replace, old, new, count); None for a
     # value not known. A helper's replace runs at each call of the helper, given that call's values.
@@ -312,7 +326,8 @@ def missing(tree, found, cwd):
         count = r.args[2].value if len(r.args) > 2 and isinstance(r.args[2], ast.Constant) \
             and isinstance(r.args[2].value, int) else (-1 if len(r.args) < 3 else None)
         if f is None:
-            steps.append((end(r), r, string(r.args[0]), string(r.args[1]), count))
+            known = id(r) not in looped
+            steps.append((end(r), r, string(r.args[0]) if known else None, string(r.args[1]), count))
             continue
         params = [a.arg for a in f.args.posonlyargs + f.args.args]
         rebound = {m.id for b in f.body for m in ast.walk(b) if isinstance(m, ast.Name)
@@ -329,7 +344,8 @@ def missing(tree, found, cwd):
                     given = [k.value for k in c.keywords if k.arg == arg.id] or c.args[i:i + 1]
                     return string(given[0]) if given else None
                 return None if isinstance(arg, ast.Name) and arg.id in rebound else string(arg)
-            steps.append((end(c), r, value(r.args[0]), value(r.args[1]), count))
+            known = id(c) not in looped and id(r) not in looped
+            steps.append((end(c), r, value(r.args[0]) if known else None, value(r.args[1]), count))
     steps.sort(key=lambda s: s[0])
 
     sure, seen, known = set(), {start}, True
@@ -347,16 +363,19 @@ def missing(tree, found, cwd):
 
 # Read-only commands a script's file may follow in the same call; any other command before the
 # script (or a redirect to a file) may change what it reads, so the script is let by.
-QUIET = {"cd", "ls", "cat", "head", "tail", "grep", "rg", "wc", "echo", "pwd", "true", "sed", "awk",
+QUIET = {"cd", "ls", "cat", "head", "tail", "grep", "rg", "wc", "echo", "pwd", "true", "sed",
          "git", "diff", "test", "["}
 QUIET_GIT = {"status", "diff", "log", "show", "rev-parse", "branch", "ls-files", "grep", "fetch"}
 
 
 def quiet(words):
-    if words[0] not in QUIET or any(re.match(r"^\d*>", w) and not w.endswith("/dev/null") for w in words):
+    if words[0] not in QUIET or any(re.match(r"^\d*>", w) and not w.endswith("/dev/null") for w in words) \
+            or any("$(" in w or "`" in w for w in words):
         return False
-    if words[0] == "sed":
-        return any(w == "-n" for w in words) and not any(w.startswith(("-i", "--in-place")) for w in words)
+    if words[0] == "sed":  # only `sed -n <lines>p <files>`: a sed script can write files too
+        rest = words[1:]
+        return len(rest) >= 2 and rest[0] == "-n" and re.fullmatch(r"\$?\d*(,(\d+|\$))?p", rest[1]) is not None \
+            and not any(w.startswith("-") for w in rest[2:])
     if words[0] == "git":
         return any(w in QUIET_GIT for w in words[1:])
     return True
