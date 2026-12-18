@@ -25,6 +25,10 @@ Beside the `## Review` record, a PR titled `fix:` must change a test file or car
 its own, `No regression test: <reason>`: a fix to copy, styling or CI takes the line. The rules
 are in `review.py`'s docstring.
 
+A second step fails the PR when the project's root `AGENTS.md` holds no implement route, the
+line `contract.md` requires (`tests/lint_skills.py --project`, whose docstring says what it
+accepts).
+
 The action reads the PR title and body when it runs, so `gh run rerun` checks them as they are now:
 rerun a red run after fixing the record instead of pushing an empty commit. A private repository
 needs `pull-requests: read` for that read; a public one reads it with `contents: read` alone.

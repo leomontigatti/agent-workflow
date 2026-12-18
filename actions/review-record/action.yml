@@ -3,7 +3,8 @@ description: >-
   Fails a pull request whose body does not record the review its tier needs (the `pr` skill's
   `## Review`), that gained a code commit after the reviewed one, or whose `fix:` title comes with
   no test change and no `No regression test:` line. The tier comes from the
-  changed paths and the project's docs/agents/review.md.
+  changed paths and the project's docs/agents/review.md. Also fails when the project's root
+  AGENTS.md lost the implement route contract.md requires.
 runs:
   using: composite
   steps:
@@ -26,3 +27,8 @@ runs:
         PR_TITLE=$(jq -r '.title' <<<"$PR")
         export PR_BODY PR_TITLE
         python3 -I "$GITHUB_ACTION_PATH/../../skills/implement/scripts/review.py" check
+    - name: Check the implement route
+      shell: bash
+      # contract.md's implement route: the line in the root AGENTS.md that sends every code
+      # change through the `implement` skill. The checkout above holds the project's files.
+      run: python3 -I "$GITHUB_ACTION_PATH/../../tests/lint_skills.py" --project "$GITHUB_WORKSPACE"
