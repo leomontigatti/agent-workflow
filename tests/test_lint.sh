@@ -228,5 +228,50 @@ else
 fi
 rm -rf "$work"
 
+# The implement route (contract.md, the AGENTS.md row): a project whose AGENTS.md drops it
+# loads `implement` for no code change.
+expect_tree "this repo's AGENTS.md without its implement route" "AGENTS.md: no implement route" \
+  "sed -i '/^- \*\*Implementing\*\*/,/^- /{/^- \*\*Implementing\*\*/d;/^  /d}' AGENTS.md"
+
+# expect_project <name> <want> <AGENTS.md text>: --project on a dir holding that AGENTS.md;
+# an empty <want> expects a pass, and no text means no AGENTS.md.
+expect_project() {
+  local name="$1" want="$2" text="$3" dir out
+  dir="$(mktemp -d)"
+  [[ -n "$text" ]] && printf '%s\n' "$text" >"$dir/AGENTS.md"
+  if out="$(python3 -I "$repo/tests/lint_skills.py" --project "$dir" 2>&1)"; then
+    if [[ -z "$want" ]]; then echo "ok   $name"; else echo "FAIL $name: the check passed"; fail=1; fi
+  elif [[ -z "$want" ]]; then
+    echo "FAIL $name: the check failed:"; echo "$out"; fail=1
+  elif ! grep -q -- "$want" <<<"$out"; then
+    echo "FAIL $name: expected '$want' in:"; echo "$out"; fail=1
+  else
+    echo "ok   $name"
+  fi
+  rm -r "$dir"
+}
+
+expect_project "a route wrapped inside its list item passes" "" \
+  $'# P\n\n- **Implementing** (a feature, a fix, any code change): use the `implement`\n  skill before editing.\n- **Validation**: run the checks.'
+expect_project "a route through the Skill tool passes" "" \
+  $'- **Implementing** (a feature, a fix, any code change): call the Skill tool with\n  "implement" before editing.'
+expect_project "only the skill's THREADS.md, beside a change, fails" "no implement route" \
+  $'- A contract change needs care: read the `implement` skill\'s `THREADS.md`.'
+expect_project "the skill named with no code change fails" "no implement route" \
+  $'- **Reviews**: use the `implement` skill\'s review step.\n- Use the `implement` skill.'
+expect_project "a route naming the shared skill passes" "" \
+  $'- For any code change, invoke the shared `implement` skill before editing.'
+expect_project "a route that forbids the skill fails" "no implement route" \
+  $'- For any code change, do not use the `implement` skill.'
+expect_project "a route that forbids the skill across two spaces fails" "no implement route" \
+  $'- For any code change, do not  use the `implement` skill.'
+expect_project "a comment opener inside a fence leaves the route standing" "" \
+  $'```html\n<!--\n```\n\n- **Implementing** (any code change): use the `implement` skill.\n\n<!-- note -->'
+expect_project "a route inside an HTML comment fails" "no implement route" \
+  $'<!--\n- **Implementing** (any code change): use the `implement` skill.\n-->'
+expect_project "a route only inside a code fence fails" "no implement route" \
+  $'```\n- **Implementing** (any code change): use the `implement` skill.\n```'
+expect_project "a project with no AGENTS.md fails" "no AGENTS.md" ""
+
 if python3 -I "$repo/tests/lint_skills.py" >/dev/null; then echo "ok   the repo itself passes"; else echo "FAIL the repo itself"; fail=1; fi
 exit "$fail"
