@@ -495,7 +495,7 @@ if [ "$code" -eq 0 ]; then echo "ok   check-review-record without gh"; else echo
 # Without python3 on PATH, the hooks that need it let a call by rather than crash.
 mkdir -p "$tmp/nopy"
 for tool in bash jq cat rm mktemp dirname readlink git; do ln -sf "$(command -v "$tool")" "$tmp/nopy/$tool"; done
-for name in block-no-verify block-destructive-git block-push-default-branch check-review-record; do
+for name in block-no-verify block-destructive-git block-push-default-branch check-review-record check-python-replace; do
   code=0
   jq -n '{tool_input: {command: "pwd"}}' | PATH="$tmp/nopy" "$repo/hooks/$name.sh" >/dev/null 2>&1 || code=$?
   if [ "$code" -eq 0 ]; then echo "ok   $name without python3"; else echo "FAIL $name without python3: exit $code"; fail=1; fi
@@ -513,6 +513,228 @@ code=0
 jq -n --arg d "$tmp/work" '{tool_input: {command: "git reset --hard"}, cwd: $d}' |
   PATH="$tmp/nogit" "$repo/hooks/block-destructive-git.sh" >/dev/null 2>&1 || code=$?
 if [ "$code" -eq 0 ]; then echo "ok   block-destructive-git without git"; else echo "FAIL block-destructive-git without git: exit $code"; fail=1; fi
+
+hook="$repo/hooks/check-python-replace.sh"
+# py <blocked|allowed> <invocation> <script>: runs the invocation with the script as its heredoc,
+# from $tmp/edit, whose files hold none of the old texts the blocked scripts replace.
+mkdir -p "$tmp/edit/src" "$tmp/edit/sub/test"
+printf 'one\n' >"$tmp/edit/a.md"
+printf 'const x = 1\n' >"$tmp/edit/a.ts"
+printf 'export function g(\n' >"$tmp/edit/sub/test/meta.ts"
+printf '  const byWeek = new Map(\n' >"$tmp/edit/src/picker.tsx"
+py() { check "$1" "$2 <<'EOF'"$'\n'"$3"$'\nEOF' "$tmp/edit"; }
+# The edit that silently matched nothing in a retro session (2026-12-07): no check, written back.
+py blocked "python3 -" "p='src/picker.tsx'
+s=open(p).read()
+s=s.replace('''  const byDay = new Map(''','''  const upcoming = [];
+  const byDay = new Map(''')
+open(p,'w').write(s)"
+# Chained replaces after a formatter rewrapped the lines (2026-12-10), behind a cd and a sed.
+py blocked "cd sub && sed -n 1,2p x.ts && python3 -" "p='test/meta.ts'; s=open(p).read()
+s=s.replace('export function f(\n','export function f<L>(\n',1).replace('  value: object,\n','  value: L,\n',1)
+open(p,'w').write(s)"
+py blocked "python3" "s = open('a.md').read(); open('a.md', 'w').write(s.replace('old', 'new'))"
+py blocked "python3 -I -" "from pathlib import Path
+p = Path('a.md')
+p.write_text(p.read_text().replace('old', 'new'))"
+py blocked "python3 -" "s = open('a.md').read()
+assert 'one' in s
+s = s.replace('one', '1').replace('two', '2')
+open('a.md', 'w').write(s)"
+py allowed "python3 -" "s = open('a.md').read()
+for a, b in [('one', '1'), ('two', '2')]:
+    s = s.replace(a, b)
+open('a.md', 'w').write(s)"
+check blocked "python3 -c \"s=open('a.md').read(); open('a.md','w').write(s.replace('old','new'))\"" "$tmp/edit"
+py allowed "python3 -" "s = open('a.md').read()
+assert 'old' in s
+s = s.replace('old', 'new')
+open('a.md', 'w').write(s)"
+py allowed "python3 -" "p = 'a.md'; s = open(p).read()
+def rep(a, b):
+    global s
+    assert s.count(a) == 1, a
+    s = s.replace(a, b)
+rep('one', '1')
+open(p, 'w').write(s)"
+py allowed "python3 -" "import sys
+s = open('a.md').read()
+old = 'one'
+if old not in s:
+    sys.exit('missing')
+open('a.md', 'w').write(s.replace(old, '1'))"
+py allowed "python3 -" "s = open('a.md').read()
+new = s.replace('old', 'new')
+assert new != s
+open('a.md', 'w').write(new)"
+py allowed "python3 -" "s = open('a.md').read()
+old = s[s.index('<!-- a -->'):s.index('<!-- b -->')]
+open('a.md', 'w').write(s.replace(old, ''))"
+py allowed "python3 -" "import re
+lines = open('a.ts').read().split('\n')
+for i in range(len(lines)):
+    line = lines[i]
+    if re.search('const x', line):
+        lines[i] = line.replace('const x', 'const y')
+open('a.ts', 'w').write('\n'.join(lines))"
+py allowed "python3 -" "name = 'my-skill'.replace('-', '_')
+open('out.txt', 'w').write(name)"
+py allowed "python3 -" "print(open('a.md').read().replace('old', 'new'))"
+py allowed "python3 -" "s = open('a.md').read()
+x = y = 'expected'
+assert x == y
+x = s.replace('old', 'new')
+open('a.md', 'w').write(x)"
+py allowed "python3 -" "s = open('a.md').read()
+old = s.strip().lower()
+open('a.md', 'w').write(s.replace(old, 'new'))"
+py blocked "python3 -" "s = open('a.md').read()
+if 'x' in s:
+    pass
+else:
+    s = s.replace('old', 'new')
+open('a.md', 'w').write(s)"
+py blocked "python3 -" "s = open('a.md').read()
+open('a.md', 'w').write(s.replace ('old', 'new'))"
+py allowed "python3 -" "print(open('a.md').read().replace('old', 'new'))
+open('status', 'w').write('done')"
+py blocked "python3 -" "from pathlib import Path
+p = Path('a.md')
+p.write_text(data=p.read_text().replace('old', 'new'))"
+py blocked "python3 -" "s = open('a.md').read()
+def update():
+    return s.replace('old', 'new')
+open('a.md', 'w').write(update())"
+py allowed "python3 -" "s = open('a.md').read()
+x = s.replace('old', 'new'); assert x != s
+open('a.md', 'w').write(x)"
+py allowed "python3 -" "import re
+s = open('a.md').read()
+m = re.search('v[0-9]+', s)
+open('a.md', 'w').write(s.replace(m.group(0), 'v2'))"
+py allowed "python3 -" "s = open('a.md').read()
+old = s.lower()[:3]
+open('a.md', 'w').write(s.replace(old, 'new'))"
+py allowed "cat >notes.py" "s = open('a.md').read()
+open('a.md', 'w').write(s.replace('old', 'new'))"
+py allowed "python3 edit.py" "s = open('a.md').read(); open('a.md', 'w').write(s.replace('old', 'new'))"
+py allowed "python3 -" "s = open('a.md').read(
+open('a.md', 'w').write(s.replace('old', 'new'))"
+# Narrowed: an unchecked replace is let by unless its old text is surely missing.
+py allowed "python3 -" "s = open('a.md').read()
+open('a.md', 'w').write(s.replace('one', '1'))"
+py allowed "python3 -" "s = open('later.md').read()
+open('later.md', 'w').write(s.replace('old', 'new'))"
+py allowed "(cd sub) && python3 -" "s = open('test/meta.ts').read()
+open('test/meta.ts', 'w').write(s.replace('old', 'new'))"
+py allowed "python3 -" "import sys
+s = sys.stdin.read()
+open('a.md', 'w').write(s.replace('old', 'new'))"
+py allowed "python3 -" "s = open('a.md').read()
+s = s.replace('one', 'two').replace('two', '2')
+open('a.md', 'w').write(s)"
+py blocked "python3 -" "with open('a.md') as f:
+    s = f.read()
+old = 'old'
+open('a.md', 'w').write(s.replace(old, 'new'))"
+py blocked "python3 -" "from pathlib import Path
+p = Path('a.md')
+s = p.read_text()
+def rep(a, b):
+    global s
+    s = s.replace(a, b)
+rep('one', '1')
+rep(a='old', b='new')
+p.write_text(s)"
+py allowed "python3 -" "p = 'a.md'
+s = open(p).read()
+def rep(a, b):
+    global s
+    s = s.replace(a, b)
+rep('one', '1')
+open(p, 'w').write(s)"
+py blocked "python3 -" "def edited():
+    return open('a.md').read().replace('old', 'new')
+def again():
+    return edited()
+open('a.md', 'w').write(again())"
+# Never a false block: what an earlier replace, a transform, a helper's body or an earlier command
+# makes, or a file decoded another way, is let by.
+printf 'ab\n' >"$tmp/edit/ab"
+printf 'caf\351\n' >"$tmp/edit/latin"
+mkfifo "$tmp/edit/pipe"
+py allowed "python3 -" "s = open('ab').read()
+open('ab', 'w').write(s.replace('a', 'x').replace('xb', 'new'))"
+py allowed "python3 -" "s = open('a.md').read().upper()
+open('a.md', 'w').write(s.replace('ONE', 'new'))"
+py allowed "python3 -" "s = open('a.md').read()
+def fix(old):
+    old = 'one'
+    return s.replace(old, 'new')
+open('a.md', 'w').write(fix('missing'))"
+py allowed "python3 -" "s = open('a.md').read()
+def fix(old, new):
+    global s
+    s = s.replace(old, new)
+fix('one', 'middle')
+fix('middle', 'new')
+open('a.md', 'w').write(s)"
+py allowed "pushd sub >/dev/null; popd >/dev/null; python3 -" "s = open('test/meta.ts').read()
+open('test/meta.ts', 'w').write(s.replace('export function g', 'x'))"
+py allowed "printf old >a.md; python3 -" "s = open('a.md').read()
+open('a.md', 'w').write(s.replace('old', 'new'))"
+py allowed "python3 -" "from pathlib import Path
+p = Path('latin')
+p.write_text(p.read_text(encoding='latin1').replace('café', 'new'), encoding='latin1')"
+check allowed "python3 - <<EOF
+s = open('a.md').read()
+open('a.md', 'w').write(s.replace('\$OLD', 'new'))
+EOF" "$tmp/edit"
+code=0
+jq -n --arg d "$tmp/edit" '{tool_input: {command: "python3 - <<'"'"'EOF'"'"'\ns = open(\"pipe\").read()\nopen(\"a.md\", \"w\").write(s.replace(\"x\", \"y\"))\nEOF"}, cwd: $d}' |
+  timeout 5 "$hook" >/dev/null 2>&1 || code=$?
+if [ "$code" -eq 0 ]; then echo "ok   check-python-replace leaves a FIFO unread"; else echo "FAIL check-python-replace on a FIFO: exit $code"; fail=1; fi
+py blocked "python3 -" "from pathlib import Path
+p = Path('sub', 'test', 'meta.ts')
+p.write_text(p.read_text().replace('old', 'new'))"
+py allowed "python3 -" "s = open('a.md').read()
+s = 'old'
+open('a.md', 'w').write(s.replace('old', 'new'))"
+py allowed "python3 -" "s = open('a.md').read()
+for _ in range(2):
+    s = s.replace('old', 'new')
+    s = s.replace('one', 'old')
+open('a.md', 'w').write(s)"
+py allowed "python3 -" "from pathlib import Path
+p = Path('a.md')
+p.write_text('old')
+s = p.read_text()
+p.write_text(s.replace('old', 'new'))"
+py allowed "sed -n 's/one/old/w a.md' ab; python3 -" "s = open('a.md').read()
+open('a.md', 'w').write(s.replace('old', 'new'))"
+py allowed "echo \"\$(printf old >a.md)\"; python3 -" "s = open('a.md').read()
+open('a.md', 'w').write(s.replace('old', 'new'))"
+check allowed "python3 -c \$'s=open(\"a.md\").read();open(\"a.md\",\"w\").write(s.replace(\"\\x6fne\",\"new\"))'" "$tmp/edit"
+py blocked "python3 -" "from pathlib import Path
+p = Path('a.md')
+p.write_text(p.open('r').read().replace('missing', 'new'))"
+mkdir -p "$tmp/edit/other/sub" && ln -s other/sub "$tmp/edit/link" && printf 'different\n' >"$tmp/edit/other/a.md"
+py allowed "cd link && cd .. && python3 -" "from pathlib import Path
+p = Path('a.md')
+p.write_text(p.read_text().replace('one', 'new'))"
+py allowed "python3 -" "from pathlib import Path
+p = Path('\\ud800')
+p.write_text(p.read_text().replace('old', 'new'))"
+py blocked "sed -n 1p a.md && python3 -" "s = open('a.md').read()
+s = s.replace('one', 'two')
+s = s.replace('three', '3')
+open('a.md', 'w').write(s)"
+code=0
+printf 'not json replace(' | "$hook" >/dev/null 2>&1 || code=$?
+if [ "$code" -eq 0 ]; then echo "ok   check-python-replace lets a crash by"; else echo "FAIL check-python-replace on a crash: exit $code"; fail=1; fi
+code=0
+jq -n '{tool_input: {command: "python3 - <<EOF\nreplace\nEOF"}}' | TMPDIR="$tmp/missing" "$hook" >/dev/null 2>&1 || code=$?
+if [ "$code" -eq 0 ]; then echo "ok   check-python-replace without a scratch file"; else echo "FAIL check-python-replace without a scratch file: exit $code"; fail=1; fi
 
 hook="$repo/hooks/report-behind.sh"
 git -C "$tmp/work" switch -q main
