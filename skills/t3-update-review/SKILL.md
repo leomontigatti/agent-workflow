@@ -56,7 +56,7 @@ The review writes down what it learns and proposes what to change. What it learn
    python3 -I <this-skill-dir>/scripts/changes.py <serverVersion> --mark
    ```
 
-10. **Bookkeeping PR**, when the report changes anything in the shared `t3-dependencies.md`. In a thread on the shared-workflow repo, on a `docs/t3-<serverVersion>` branch from the default branch, write the evidence, status moves, new entries and `## Tools considered` lines the report gives for the shared file, run the lint (`python3 -I tests/lint_skills.py`), and open a PR whose body is the report. Check it is linked to the thread, as the `implement` skill says. Proposed edits to skills and projects stay in the body as proposals, never in the diff. Then see it through with the `babysit-pr` skill: the repo's merge grant covers `t3-dependencies.md`, so the merge is yours unless the report leaves the user an ask. The user's later edits to it are final.
+10. **Bookkeeping PR**, when the report changes anything in the shared `t3-dependencies.md`. In a thread on the shared-workflow repo, on a `docs/t3-<serverVersion>` branch from the default branch, write the evidence, status moves, new entries and `## Tools considered` lines the report gives for the shared file, run the lint (`python3 -I tests/lint_skills.py`), and open a PR whose body is the report, ending in the `## Review` record its tier needs (the `pr` skill § Review). Check it is linked to the thread, as the `implement` skill says. Proposed edits to skills and projects stay in the body as proposals, never in the diff. Then see it through with the `babysit-pr` skill: the repo's merge grant covers `t3-dependencies.md`, so the merge is yours unless the report leaves the user an ask. The user's later edits to it are final.
 
 ## Cadence
 
