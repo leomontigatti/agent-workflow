@@ -41,8 +41,8 @@ Done when `git status` is clean and `HEAD` is the PR head.
 Read the round (below) once before the first wait, and triage anything already open. Then wait,
 and end your turn. No subagent, and no `sleep` in the foreground:
 
-- **In T3 Code** (the `watch_pull_request` tool is available): call it on the PR, with
-  `until: "merged"` when the merge is the agent's (the thread stays working until then). T3 wakes the thread when a check fails, when the
+- **In T3 Code** (the `watch_pull_request` tool is available): call it on the PR by its `url`
+  (or `repository` and `number`), with `until: "merged"` when the merge is the agent's (the thread stays working until then). T3 wakes the thread when a check fails, when the
   required checks pass, when every check has finished, when someone else comments or reviews
   (an edit to an earlier comment counts as a new one), and when the branch starts to conflict.
   Only comments posted after the call wake you, which is why the round is read first. When its
