@@ -105,9 +105,11 @@ class Skeleton(unittest.TestCase):
         lines = self.skeleton([
             self.queued("and merge [Review comment: #216]"),
             self.queued([{"type": "text", "text": "use the other port"}, {"type": "image"}]),
+            self.queued([{"type": "image"}]),
         ])
         self.assertEqual(lines, ["1 13:21 USER (queued) and merge [Review comment: #216]",
-                                 "2 13:21 USER (queued) use the other port"])
+                                 "2 13:21 USER (queued) use the other port",
+                                 "3 13:21 USER (queued) [image]"])
 
     def test_a_queued_task_notification_is_a_notify_line(self):
         lines = self.skeleton([self.queued("<task-notification>done</task-notification>", "task-notification")])

@@ -4,7 +4,7 @@ You are a **miner** in a retrospective over agent sessions. You read the session
 
 ## Reading
 
-Mine **one session at a time**, to its end, before the next. For each session, in the order given:
+Mine **one session at a time**, to its end, before the next. Start an empty return file first, `: > /tmp/mining-<first-session-id>.md`, so a retried slice does not inherit an earlier attempt's blocks. Then, for each session, in the order given:
 
 1. Write its skeleton to a file and count its lines:
 
@@ -14,7 +14,7 @@ Mine **one session at a time**, to its end, before the next. For each session, i
    ```
 
 2. Read that file with the Read tool in ranges of a few hundred lines, until you have read the line count `wc` printed. Printing skeletons to the shell truncates them and drops later `USER` lines; reading one at a time from its file keeps every line.
-3. Append the session's block (§ Return) to `/tmp/mining-<first-session-id>.md`, then start the next session.
+3. Append the session's block (§ Return) to the return file, then start the next session.
 
 The skeleton prints one line per event, numbered by transcript line: `USER` (its first 1,500 characters; open the line for the rest of a longer one), `USER (queued)` (a message the user sent while the agent worked), `SAY`, `CALL`, `ERROR`, `BIG[n chars]` (oversized tool output), `INTERRUPT`, `COMPACTED`, `NOTIFY`. Open the raw JSONL only around an event you need to understand (`sed -n 'A,Bp' <transcript> | jq -c ...`), and open `<transcript-without-.jsonl>/subagents/*.jsonl` only when the parent shows a subagent going wrong. The transcripts are local files your shell can read.
 
@@ -38,7 +38,7 @@ The parent hands you the repo's routed docs, each with the trigger its `AGENTS.m
 
 ## Return
 
-One block per session, in the order given, every session accounted for: once the last block is appended, return the contents of `/tmp/mining-<first-session-id>.md`. A session with no friction gets one line saying so: that is a finding.
+One block per session, in the order given, every session accounted for: once the last block is appended, return the return file's contents. A session with no friction gets one line saying so: that is a finding.
 
 ```
 ## <session-id> · <branch> · <date>

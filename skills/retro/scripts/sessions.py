@@ -199,7 +199,7 @@ def skeleton(path):
             content = msg.get("content")
             queued = r.get("attachment") or {}
             if r.get("type") == "attachment" and queued.get("type") == "queued_command":
-                t = text_of(queued.get("prompt"))
+                t = text_of(queued.get("prompt")) or ("[image]" if queued.get("prompt") else "")
                 if queued.get("commandMode") == "task-notification":
                     print(f"{n} {ts} NOTIFY {clip(t, 200)}")
                 elif t:
