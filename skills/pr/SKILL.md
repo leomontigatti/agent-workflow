@@ -111,7 +111,7 @@ Tier: full, reviewed 1a2b3c4
   count.
 - **Check the record before GitHub does**: run `python3 -I
   ~/.agents/workflow/skills/implement/scripts/review.py check --body <file>` (`--base <ref>` on a
-  stacked layer) on the body file before opening the PR and before every body edit, until it prints
+  stacked layer, `--head <branch>` for one not checked out) on the body file before opening the PR and before every body edit, until it prints
   `review record: ok`; each failure names the line it expects.
 
 ## PRD PRs

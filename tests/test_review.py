@@ -520,6 +520,26 @@ class CheckBody(Checkout):
         self.assertEqual(len(run.stderr.strip().splitlines()), 1, run.stderr)
         self.assertTrue(run.stderr.startswith("usage: "), run.stderr)
 
+    def test_a_head_ref_is_checked_without_its_checkout(self):
+        # bb382d9e switched branches to open each stacked layer.
+        layer = self.commit("src/layer.py")
+        self.git(self.work, "branch", "layer")
+        self.git(self.work, "reset", "-q", "--hard", "HEAD~1")
+        text = body("readback+correctness", "- readback (luna): ok", "- correctness (sol): ok").replace("abc1234", layer)
+        self.assertEqual(self.run_check(text).returncode, 1)
+        run = self.run_check(text, "--head", "layer")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        run = self.run_check(text, "--head", "nowhere")
+        self.assertEqual(run.returncode, 1)
+        self.assertNotIn("Traceback", run.stderr)
+
+    def test_outside_a_repo_it_says_where_to_run(self):
+        # 8c8ec1ca and a0457985 ran it from outside the checkout and got git's traceback.
+        run = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "skills/implement/scripts/review.py"), "tier"],
+                             cwd=self.tmp, capture_output=True, text=True, env=self.env)
+        self.assertEqual(run.returncode, 2)
+        self.assertNotIn("Traceback", run.stderr)
+        self.assertIn("inside the project's checkout", run.stderr)
 
 
 class StartCommand(Checkout):
