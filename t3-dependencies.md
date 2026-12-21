@@ -1466,6 +1466,12 @@ T3 source paths below are in pingdotgg/t3code.
   `skills/test-audit/SKILL.md` § Cadence, still as scheduled tasks. mirana's weekly npm update
   (its `docs/agents/dependency-updates.md`) runs as the workflow `~/.t3/workflows/mirana-deps.ts`
   since 2026-12-16; its "Weekly dependency updates" scheduled task is paused, not deleted.
+  ringmaster's (its `docs/agents/dependency-updates.md`) runs as the workflow
+  `~/.t3/workflows/ringmaster-deps.ts` since 2026-12-21 (ringmaster#8), installed from its
+  reviewed copy `docs/operations/t3-workflows/ringmaster-deps.ts.txt`, with the same hourly tick
+  and week claim (key `ringmaster/deps/claimed-week`, from Monday 10:00); it had no scheduled
+  task left to pause.
+  underthing's weekly dependency update is still a scheduled task (Thursday 09:00).
 - **Met in** 0.1.17-nightly.20261216.6316, by a pattern rather than by `daily`: a Labs workflow
   (`t3_workflow`, pingdotgg/t3code#38882; hidden from threads, reached through `t3 workflow …`)
   still skips a `daily` slot missed by more than 10 minutes, as `fixed_time` does. mirana's
