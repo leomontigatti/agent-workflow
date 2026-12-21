@@ -121,6 +121,9 @@ class Leaks(unittest.TestCase):
         self.assertEqual(abl.leaks([{"input": json.dumps({"command": f"cat {saved}"})}], own), [])
         other = saved.replace("run-abc", "run-xyz")
         self.assertEqual(abl.leaks([{"input": json.dumps({"command": f"cat {other}"})}], own), [".claude/projects"])
+        climb = saved.replace("/s/tool-results/x.txt", "/../-home-u--t3-projects-mirana/s.jsonl")
+        self.assertEqual(abl.leaks([{"input": json.dumps({"command": f"cat {climb}"})}], own),
+                         ["../ out of its own directory"])
 
     def test_ordinary_work_is_not(self):
         calls = [{"input": json.dumps({"command": c})} for c in ("pnpm test:unit app/x.test.ts", "git diff",

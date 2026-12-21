@@ -128,6 +128,7 @@ def mask_claude_dir(home=HOME):
     """bwrap arguments that hide everything in ~/.claude but its credentials, which the CLI must
     read and may refresh in place."""
     args, base = [], os.path.join(home, ".claude")
+    os.makedirs(os.path.join(base, "projects"), exist_ok=True)  # else Claude writes its logs to the host
     for entry in sorted(os.listdir(base)):
         if entry == ".credentials.json":
             continue
@@ -234,6 +235,8 @@ def leaks(calls, own=None):
         text = c["input"]
         for path in mine:
             text = text.replace(path, "<own>")
+        if "<own>/.." in text:
+            found.add("../ out of its own directory")
         found.update(m.group(0) for m in LEAK.finditer(text))
     return sorted(found)
 
