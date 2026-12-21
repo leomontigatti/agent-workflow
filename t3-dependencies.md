@@ -937,9 +937,12 @@ T3 source paths below are in pingdotgg/t3code.
   `head`, `ready`, `number` and `repository` from `tool_input`)
 - **Breaks if:** a tool is renamed or loses one of those fields, `pull_request_create` stops
   linking, `pull_request_merge` stops refusing a moved head, or the server's tool names stop
-  ending in `pull_request_create` and `pull_request_update`, so the hook no longer runs.
-  `pull_request_merge`'s `stack: true` is not used yet: stacks merge with `gh stack merge`
-  (`pr-stack-native` proposes the switch).
+  ending in `pull_request_create` and `pull_request_update`, so the hook no longer runs. For a
+  stack (`pr` § Stacked PRs, adopted 2026-12-21): `pull_request_create` stops linking a layer
+  whose base is an open PR's branch into that stack, or stops reporting a failed link as a `note`,
+  or `pull_request_merge`'s `stack: true` stops merging every layer below the given one in one
+  operation. Untried: whether `stack: true` refuses a non-linear stack as `gh stack merge` does,
+  and whether `gh stack link` on layers T3 already linked is a no-op.
 
 ### t3-ci-tools
 
@@ -1485,28 +1488,6 @@ T3 source paths below are in pingdotgg/t3code.
   and a workflow's `.ts` file lives in `~/.t3/workflows`, outside the repo, so the skill names
   the file and the procedure stays in the skill. If `daily` ever catches up a missed slot, the
   claim step shrinks to a weekday check (watch `apps/server/src/mcp/toolkits/workflow/tools.ts`).
-
-### pr-stack-native
-
-- **Workaround:** a stack is linked and merged with the `gh stack` extension, outside T3's PR
-  tools: `gh stack link <pr> <pr> ...` after the layers open, `gh stack merge <stack> --squash`
-  to land it.
-- **Used by:** `skills/pr/SKILL.md` § Stacked PRs; `skills/babysit-pr/SKILL.md` (a stack's layers
-  are never merged one by one); `t3-pr-tools` (Breaks if: `stack: true` not used).
-- **Met in** 0.1.17-nightly.20261216.6303 (pingdotgg/t3code#57042, merged 2026-12-15):
-  `pull_request_create` links a layer into a native GitHub stack by default when its base is
-  another open PR's branch, extending the stack the layer below tops or creating one, with the
-  endpoints and payloads of `gh stack link`'s own client (`githubStackLink.ts`); a link failure
-  leaves the PR open with a `note`, and the result reports `stack` (`number`, `url`, `numbers`).
-  `pull_request_merge` with `stack: true` and `expectedHeadSha` pins every layer's head, links a
-  plain chain first if needed, and merges the layers in one operation; the PR's author verified
-  both live on GitHub. Not yet tried here: whether `gh stack link` on layers T3 already linked is
-  a no-op, and whether `stack: true` refuses a non-linear stack as `gh stack merge` does.
-- **Adopting means:** `pr` § Stacked PRs opens each layer with `pull_request_create` (base = the
-  layer below) and drops the separate `gh stack link`, keeping it only for a chain opened outside
-  T3; the merge becomes `pull_request_merge` with `stack: true` and the top layer's
-  `expectedHeadSha`, so the hook and the review record see it like any other merge. `gh stack
-  rebase` and `gh stack push` stay for linearity. First try it on one real stack.
 
 ## Tools considered
 
