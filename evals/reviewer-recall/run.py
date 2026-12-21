@@ -67,7 +67,9 @@ JUDGE = ["claude", "-p", "--model", JUDGE_MODEL, "--effort", "low",
 def command(family, model, prompt, wt, out, effort):
     if family == "claude":
         return ["claude", "-p", "--model", model, "--effort", effort, "--output-format", "json",
-                "--allowedTools", CLAUDE_TOOLS, "--no-session-persistence", prompt]
+                "--tools", "Read,Grep,Glob,Bash", "--strict-mcp-config", "--setting-sources", "user",
+                "--allowedTools", CLAUDE_TOOLS,
+                "--no-session-persistence", prompt]
     return ["codex", "exec", "--json", "-m", model, "-c", f'model_reasoning_effort="{effort}"',
             "-s", "read-only", "--ephemeral", "-C", wt, "-o", out, prompt]
 
