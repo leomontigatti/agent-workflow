@@ -337,7 +337,7 @@ def grade(args):
                   f"<review>\n{text}\n</review>\n")
         try:
             run = subprocess.run(JUDGE + [prompt], capture_output=True, text=True, timeout=600,
-                                 stdin=subprocess.DEVNULL, env=JUDGE_ENV, cwd=tempfile.gettempdir())
+                                 stdin=subprocess.DEVNULL, env=JUDGE_ENV, cwd="/")
             verdict = json.loads(re.search(r"\{.*\}", run.stdout, re.S).group(0))
         except (subprocess.TimeoutExpired, AttributeError, ValueError):
             return name, "error"  # nothing saved: the next `grade` retries it
