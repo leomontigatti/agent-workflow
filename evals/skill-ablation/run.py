@@ -398,6 +398,8 @@ def check(args):
             try:
                 work = workspace(case, sha, run_dir)
                 shared = repos[case["repo"]]["shared"]
+                for path in shared:
+                    open(path, "a").close()
                 result[label], tail = grade_hidden(case, rules, work, grader(run_dir, shared))
             except (RuntimeError, subprocess.CalledProcessError) as e:
                 result[label], tail = None, str(e)
@@ -425,6 +427,16 @@ def copy_codex_auth(run_dir, home=HOME):
     return snapshot
 
 
+def is_login(raw):
+    """A Codex auth.json that holds a login: a JSON object whose `tokens` carry a refresh token."""
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return False
+    tokens = data.get("tokens") if isinstance(data, dict) else None
+    return isinstance(tokens, dict) and bool(tokens.get("refresh_token"))
+
+
 def sync_codex_auth(run_dir, snapshot, home=HOME):
     """A refresh inside a run rewrote the copied login: carry it back, or the next run, and the
     user's own Codex, start from a spent refresh token. Only when the user's file is still the one
@@ -435,10 +447,7 @@ def sync_codex_auth(run_dir, snapshot, home=HOME):
         return False
     with open(copied, "rb") as f:
         fresh = f.read()
-    try:
-        if fresh == snapshot or not isinstance(json.loads(fresh).get("tokens"), dict):
-            return False
-    except ValueError:
+    if fresh == snapshot or not is_login(fresh):
         return False
     with open(original + ".skill-ablation.lock", "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -509,8 +518,7 @@ def run(args):
         repo = repos[case["repo"]]
         record = run_one(key, case, arm, alias, models[alias], repo["tests"], repo["shared"], out)
         record["repeat"] = int(k)
-        dest = os.path.join(out, key + (".error.json" if "error" in record else ".json"))
-        json.dump(record, open(dest, "w", encoding="utf-8"), indent=2)
+        write_json(os.path.join(out, key + (".error.json" if "error" in record else ".json")), record)
         if "error" not in record and os.path.exists(os.path.join(out, key + ".error.json")):
             os.remove(os.path.join(out, key + ".error.json"))  # a retry that worked
         return key, record
@@ -520,6 +528,13 @@ def run(args):
             status = "error" if "error" in r else ("pass" if r.get("passed") else "fail")
             print(f"{status:5} {key} {r.get('wall_s', 0):.0f}s ${r.get('cost_usd') or 0:.2f} "
                   f"{tokens(r):,} tok{' LEAK ' + ','.join(r['leaks']) if r.get('leaks') else ''}", flush=True)
+
+
+def write_json(path, data):
+    """Write whole or not at all: a stopped run never leaves a truncated record."""
+    with open(path + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2)
+    os.replace(path + ".tmp", path)
 
 
 def regrade(args):
@@ -547,9 +562,13 @@ def regrade(args):
                 open(path, "a").close()
             grade_work(case, repo["tests"], work, grader(run_dir, repo["shared"]), record)
             record["regraded"] = True
-            json.dump(record, open(os.path.join(out, name), "w", encoding="utf-8"), indent=2)
+            write_json(os.path.join(out, name), record)
             return name, "pass" if record["passed"] else "fail"
         except (RuntimeError, subprocess.CalledProcessError, OSError) as e:
+            # The old grade must not stand beside the new ones: the run becomes an eval-side error.
+            record["error"] = f"regrade: {str(e)[-1500:]}"
+            write_json(os.path.join(out, name[:-5] + ".error.json"), record)
+            os.remove(os.path.join(out, name))
             return name, f"error {str(e)[-300:]}"
         finally:
             shutil.rmtree(run_dir, ignore_errors=True)
@@ -561,9 +580,11 @@ def regrade(args):
 
 # --- plan and report ----------------------------------------------------------------------------
 
-def records(out):
-    return [json.load(open(os.path.join(out, f))) for f in sorted(os.listdir(out))
-            if f.endswith(".json") and not f.endswith(".error.json") and f.count(".") == 4]
+def records(out, errors=False):
+    """The finished runs, or with `errors` the eval-side failures, of a directory."""
+    def wanted(f):
+        return f.endswith(".error.json") if errors else f.endswith(".json") and f.count(".") == 4
+    return [json.load(open(os.path.join(out, f))) for f in sorted(os.listdir(out)) if wanted(f)]
 
 
 def per_run_cost(recs, family):
@@ -592,11 +613,16 @@ def plan(args):
             print(f"  codex: {n} runs x {each / 1e6:.1f}M tokens = {n * each / 1e6:.0f}M tokens ({basis})")
 
 
-def arm_stats(recs):
-    """Pass rate, its per-repeat spread, and the means of what a run costs."""
-    graded = [dict(r, passed=r["passed"] and r.get("exit") != "timeout")
-              for r in recs if r.get("passed") is not None and not r.get("leaks")]
-    per_case = {}
+def counted(r):
+    """A run's pass as the rule counts it: a timeout fails, even one saved as a pass by an older grader."""
+    return bool(r["passed"]) and r.get("exit") != "timeout"
+
+
+def arm_stats(recs, expected=()):
+    """Pass rate, its per-repeat spread, and the means of what a run costs. `expected` names every
+    case the arm should hold, so a case whose runs all leaked or errored still counts as short."""
+    graded = [dict(r, passed=counted(r)) for r in recs if r.get("passed") is not None and not r.get("leaks")]
+    per_case = {c: 0 for c in expected}
     for r in graded:
         per_case[r["case"]] = per_case.get(r["case"], 0) + 1
     by_repeat = {}
@@ -661,6 +687,7 @@ def report(args):
     recs = records(out)
     errors = [f for f in os.listdir(out) if f.endswith(".error.json")
               and not os.path.exists(os.path.join(out, f[:-len(".error.json")] + ".json"))]
+    everything = recs + records(out, errors=True)
     models = sorted({r["model"] for r in recs})
     print("| skill | model | arm | pass | per-repeat pass rate | mean cost | mean tokens | mean wall | "
           "mean tool calls | added a test |")
@@ -668,8 +695,9 @@ def report(args):
     calls_by_skill = {}
     for skill in sorted({r["skill"] for r in recs}):
         for m in models:
-            stats = {a: arm_stats([r for r in recs if r["skill"] == skill and r["model"] == m and r["arm"] == a])
-                     for a in ARMS}
+            expected = {r["case"] for r in everything if r["skill"] == skill}
+            stats = {a: arm_stats([r for r in recs if r["skill"] == skill and r["model"] == m and r["arm"] == a],
+                                  expected) for a in ARMS}
             for a in ARMS:
                 s = stats[a]
                 cells = [f"{s['passed']}/{s['n']} ({pct(s['rate'])})", ", ".join(pct(x) for x in s["repeat_rates"]),
@@ -691,7 +719,7 @@ def report(args):
         for m in models:
             for a in ARMS:
                 rs = [r for r in recs if r["case"] == case and r["model"] == m and r["arm"] == a]
-                cells.append(f"{sum(bool(r.get('passed')) for r in rs if not r.get('leaks'))}/"
+                cells.append(f"{sum(counted(r) for r in rs if r.get('passed') is not None and not r.get('leaks'))}/"
                              f"{sum(1 for r in rs if r.get('passed') is not None and not r.get('leaks'))}")
         print(f"| {case} | " + " | ".join(cells) + " |")
     leaked = [f"{r['case']}.{r['arm']}.{r['model']}.{r['repeat']}" for r in recs if r.get("leaks")]

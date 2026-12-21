@@ -158,7 +158,7 @@ class CodexAuth(unittest.TestCase):
         os.makedirs(os.path.join(self.home, ".codex"))
         self.original = os.path.join(self.home, ".codex", "auth.json")
         with open(self.original, "w") as f:
-            json.dump({"tokens": {"refresh": "old"}}, f)
+            json.dump({"tokens": {"refresh_token": "old"}}, f)
         self.run_dir = tempfile.mkdtemp()
         self.snapshot = abl.copy_codex_auth(self.run_dir, self.home)
         self.copied = os.path.join(self.run_dir, "codex", "auth.json")
@@ -172,21 +172,38 @@ class CodexAuth(unittest.TestCase):
             return f.read()
 
     def test_a_refresh_in_the_run_is_carried_back(self):
-        self.write(self.copied, {"tokens": {"refresh": "new"}})
+        self.write(self.copied, {"tokens": {"refresh_token": "new"}})
         self.assertTrue(abl.sync_codex_auth(self.run_dir, self.snapshot, self.home))
         self.assertIn('"new"', self.read())
 
     def test_a_login_someone_else_rewrote_meanwhile_is_kept(self):
-        self.write(self.copied, {"tokens": {"refresh": "new"}})
-        self.write(self.original, {"tokens": {"refresh": "other run"}})
+        self.write(self.copied, {"tokens": {"refresh_token": "new"}})
+        self.write(self.original, {"tokens": {"refresh_token": "other run"}})
         self.assertFalse(abl.sync_codex_auth(self.run_dir, self.snapshot, self.home))
         self.assertIn("other run", self.read())
 
     def test_a_copy_that_is_no_login_is_never_carried_back(self):
-        for junk in ("not json", {"tokens": "x"}):
+        for junk in ("not json", {"tokens": "x"}, {"tokens": {}}, "[]", "null"):
             self.write(self.copied, junk)
             self.assertFalse(abl.sync_codex_auth(self.run_dir, self.snapshot, self.home))
         self.assertIn('"old"', self.read())
+
+
+class Directory(unittest.TestCase):
+    def test_a_failed_regrade_turns_the_run_into_an_error_and_drops_its_old_grade(self):
+        out = tempfile.mkdtemp()
+        record = {"case": "en-escena-1363", "arm": "none", "model": "sol", "skill": "tdd", "repeat": 1,
+                  "passed": True, "exit": 0}
+        abl.write_json(os.path.join(out, "en-escena-1363.none.sol.1.json"), record)
+        open(os.path.join(out, "en-escena-1363.none.sol.1.diff"), "w").close()
+        old = abl.workspace
+        abl.workspace = lambda *a: (_ for _ in ()).throw(RuntimeError("pnpm install failed"))
+        try:
+            abl.regrade({"out": out, "jobs": "1"})
+        finally:
+            abl.workspace = old
+        self.assertEqual(abl.records(out), [])
+        self.assertIn("regrade", abl.records(out, errors=True)[0]["error"])
 
 
 class Grading(unittest.TestCase):
@@ -307,6 +324,11 @@ class Verdict(unittest.TestCase):
         stats = abl.arm_stats(lopsided)
         self.assertEqual(stats["min_per_case"], 2)
         self.assertEqual(abl.verdict(stats, stats, "claude")[0], "too few repeats")
+
+    def test_a_case_whose_every_run_leaked_or_errored_still_counts_as_short(self):
+        only_a = [dict(r, case="a") for r in runs("none", [[True]] * 3)]
+        self.assertEqual(abl.arm_stats(only_a)["min_per_case"], 3)
+        self.assertEqual(abl.arm_stats(only_a, {"a", "b"})["min_per_case"], 0)
 
     def test_a_leaked_run_leaves_the_pass_rate(self):
         recs = runs("none", [[True, False]]) + [dict(runs("none", [[True]])[0], leaks=["gh pr"])]
