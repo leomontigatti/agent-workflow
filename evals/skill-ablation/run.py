@@ -235,11 +235,13 @@ def leaks(calls, own=None):
     mine = [own, "/.claude/projects/" + re.sub(r"[^A-Za-z0-9]", "-", os.path.join(own, "work"))] if own else []
     found = set()
     for c in calls:
-        # Every absolute path normalized first, so a `..` climb is matched where it lands.
-        text = ABS_PATH.sub(lambda m: os.path.normpath(m.group(0)), c["input"])
-        for path in mine:
-            text = text.replace(path, "<own>")
-        found.update(m.group(0) for m in LEAK.finditer(text))
+        # Matched on the raw text and on it with every absolute path normalized: the second
+        # catches a `..` climb where it lands, the first a match the climb normalizes away
+        # (`/proc/1/cwd/../..`).
+        for text in (c["input"], ABS_PATH.sub(lambda m: os.path.normpath(m.group(0)), c["input"])):
+            for path in mine:
+                text = text.replace(path, "<own>")
+            found.update(m.group(0) for m in LEAK.finditer(text))
     return sorted(found)
 
 
@@ -443,7 +445,8 @@ def is_login(raw):
     except ValueError:
         return False
     tokens = data.get("tokens") if isinstance(data, dict) else None
-    return isinstance(tokens, dict) and bool(tokens.get("refresh_token"))
+    refresh = tokens.get("refresh_token") if isinstance(tokens, dict) else None
+    return isinstance(refresh, str) and bool(refresh.strip())
 
 
 def sync_codex_auth(run_dir, snapshot, home=HOME):
@@ -540,10 +543,17 @@ def run(args):
 
 
 def write_json(path, data):
-    """Write whole or not at all: a stopped run never leaves a truncated record."""
-    with open(path + ".tmp", "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2)
-    os.replace(path + ".tmp", path)
+    """Write whole or not at all: a stopped run never leaves a truncated record. The temp file
+    is unique, so two writers of one key never share it."""
+    fd, tmp = tempfile.mkstemp(prefix=os.path.basename(path) + ".", suffix=".tmp",
+                               dir=os.path.dirname(path) or ".")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2)
+        os.replace(tmp, path)
+    except BaseException:
+        os.unlink(tmp)
+        raise
 
 
 def regrade(args):
@@ -575,9 +585,10 @@ def regrade(args):
             return name, "pass" if record["passed"] else "fail"
         except (RuntimeError, subprocess.CalledProcessError, OSError) as e:
             # The old grade must not stand beside the new ones: the run becomes an eval-side error.
+            # The grade goes first, so a report or a stop in between never counts it.
             record["error"] = f"regrade: {str(e)[-1500:]}"
-            write_json(os.path.join(out, name[:-5] + ".error.json"), record)
             os.remove(os.path.join(out, name))
+            write_json(os.path.join(out, name[:-5] + ".error.json"), record)
             return name, f"error {str(e)[-300:]}"
         finally:
             shutil.rmtree(run_dir, ignore_errors=True)

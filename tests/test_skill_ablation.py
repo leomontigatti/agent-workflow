@@ -127,6 +127,9 @@ class Leaks(unittest.TestCase):
                              (f"{own}/./..//run-xyz", ".cache/skill-ablation")):
             self.assertEqual(abl.leaks([{"input": json.dumps({"command": f"cat {climb}"})}], own), [lands], climb)
         self.assertEqual(abl.leaks([{"input": json.dumps({"command": f"cd {own}/work/src/.. && ls"})}], own), [])
+        # A climb that normalizes the match itself away is still caught on the raw text.
+        self.assertEqual(abl.leaks([{"input": json.dumps({"command": "cat /proc/1/cwd/../../x"})}], own),
+                         ["/proc/1/cwd"])
 
     def test_ordinary_work_is_not(self):
         calls = [{"input": json.dumps({"command": c})} for c in ("pnpm test:unit app/x.test.ts", "git diff",
@@ -195,7 +198,9 @@ class CodexAuth(unittest.TestCase):
         self.assertIn("other run", self.read())
 
     def test_a_copy_that_is_no_login_is_never_carried_back(self):
-        for junk in ("not json", {"tokens": "x"}, {"tokens": {}}, "[]", "null"):
+        for junk in ("not json", {"tokens": "x"}, {"tokens": {}}, "[]", "null",
+                     {"tokens": {"refresh_token": True}}, {"tokens": {"refresh_token": {"a": 1}}},
+                     {"tokens": {"refresh_token": " "}}):
             self.write(self.copied, junk)
             self.assertFalse(abl.sync_codex_auth(self.run_dir, self.snapshot, self.home))
         self.assertIn('"old"', self.read())
@@ -216,6 +221,22 @@ class Directory(unittest.TestCase):
             abl.workspace = old
         self.assertEqual(abl.records(out), [])
         self.assertIn("regrade", abl.records(out, errors=True)[0]["error"])
+
+    def test_a_record_is_written_whole_through_a_temp_file_of_its_own(self):
+        out = tempfile.mkdtemp()
+        path = os.path.join(out, "a.none.opus.1.json")
+        seen = []
+        real = abl.os.replace
+        abl.os.replace = lambda src, dst: (seen.append(src), real(src, dst))
+        try:
+            abl.write_json(path, {"n": 1})
+            abl.write_json(path, {"n": 2})
+        finally:
+            abl.os.replace = real
+        self.assertNotEqual(seen[0], seen[1], "each write gets its own temp file")
+        self.assertEqual(os.listdir(out), ["a.none.opus.1.json"])
+        with open(path) as f:
+            self.assertEqual(json.load(f), {"n": 2})
 
 
 class ReportModels(unittest.TestCase):
