@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 Break a plan, spec, or conversation into a set of **tickets**: tracer-bullet vertical slices, each declaring the tickets that **block** it.
 
-Read `docs/agents/issue-tracker.md` first: it says how this repo's tracker expresses specs, tickets, sub-issues, blocking and labels.
+Read `docs/agents/issue-tracker.md` first: it says how this repo's tracker expresses specs, tickets, sub-issues and blocking; `~/.agents/workflow/labels/README.md` gives the labels.
 
 ## Process
 
@@ -60,7 +60,7 @@ Iterate until the user approves the breakdown.
 
 ### 5. Publish the tickets to the configured tracker
 
-Publish the approved tickets, one issue per ticket, in dependency order (blockers first) so each ticket's blocking edges reference real numbers. Use the tracker's native blocking relationship, make each ticket a sub-issue of the PRD, and apply the label for work an agent may pick up: the steps are in `docs/agents/issue-tracker.md` § Ticket operations. Two tickets that each add a migration get a blocking edge between them: run in parallel, they would collide on the migration's number or chain. When the repository has no remote yet, show the tickets to the user instead of publishing them.
+Publish the approved tickets, one issue per ticket, in dependency order (blockers first) so each ticket's blocking edges reference real numbers. Use the tracker's native blocking relationship, make each ticket a sub-issue of the PRD, and give it the PRD's priority (or `needs-triage`) and type labels; assign one that needs hands-on work no agent can do to the user: the steps are in `docs/agents/issue-tracker.md` § Ticket operations. Two tickets that each add a migration get a blocking edge between them: run in parallel, they would collide on the migration's number or chain. When the repository has no remote yet, show the tickets to the user instead of publishing them.
 
 Work the **frontier**: any ticket whose blockers are all done. For a purely linear chain that means top to bottom.
 

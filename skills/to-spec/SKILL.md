@@ -8,7 +8,7 @@ Synthesize what you already know, without interviewing the user.
 
 A spec is for a build too big for one session, split across several: `to-tickets` cuts it into tickets and `implement-spec` builds them. Work one session can finish skips it and goes straight to the `implement` skill: there a spec buys nothing, and its synthesis is one more step where the model can drift from what the user said. When the conversation is about such work, say so and stop.
 
-Read `docs/agents/issue-tracker.md` first: it says how this repo's tracker expresses specs, tickets, sub-issues, blocking and labels.
+Read `docs/agents/issue-tracker.md` first: it says how this repo's tracker expresses specs, tickets, sub-issues and blocking; `~/.agents/workflow/labels/README.md` gives the labels.
 
 ## Process
 
@@ -18,7 +18,7 @@ Read `docs/agents/issue-tracker.md` first: it says how this repo's tracker expre
 
 Check with the user that these seams match their expectations.
 
-3. Write the spec using the template below, then publish it as `docs/agents/issue-tracker.md` § Ticket operations says for a PRD, with the label § Labels gives work an agent may pick up.
+3. Write the spec using the template below, then publish it as `docs/agents/issue-tracker.md` § Ticket operations says for a PRD, with a type label and the priority the user gave it, or `needs-triage` when the user gave none.
 
 <spec-template>
 
