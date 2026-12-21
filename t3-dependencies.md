@@ -826,8 +826,8 @@ T3 source paths below are in pingdotgg/t3code.
   `[ $? -ne 10 ]` turns any other code, a crash's included, into a run. Whether a gated skip
   shows in `lastRunStatus` is unread.
   In 0.1.17-nightly.20261214.6195 → 0.1.18-nightly.20261221.6559 (reviewed 2026-12-21): a server
-  stop during a scheduled dispatch leaves the run `running`, and startup recovery marks it failed
-  and re-sends it (pingdotgg/t3code#60177, 0.1.18-nightly.20261219.6491); a restart no longer runs
+  stop during a scheduled dispatch leaves the run `running`, and startup recovery re-sends it
+  only when no dispatch receipt shows it was accepted (pingdotgg/t3code#60177, 0.1.18-nightly.20261219.6491); a restart no longer runs
   tomorrow's fixed-time task today (#56229). `schedule_task` gains `sendMode` (`queue`, the
   default, or `auto`, which steers a bound thread's long turn; #52176); our tasks are unbound, so
   it does not apply.
@@ -1071,9 +1071,11 @@ T3 source paths below are in pingdotgg/t3code.
   creation. A run that completes without its report is still `succeeded`.
   In 0.1.17-nightly.20261214.6195 → 0.1.18-nightly.20261221.6559 (reviewed 2026-12-21): the
   scheduler now follows a run until it ends, with no 24-hour limit (`watchRunOutcome` in
-  `ScheduledTaskService.ts`), and the MCP task rows read `running` while a run is queued or its
-  turn is still going (`lastRunQueued`, `lastRunInProgress`; pingdotgg/t3code#56811,
-  20261215.6288). A completed run without its report or PR is still `succeeded`, so the condition
+  `ScheduledTaskService.ts`), and the Settings row reads Running until the run's turn ends
+  (`lastRunInProgress`; pingdotgg/t3code#56811, 20261215.6288). The MCP task rows show `running`
+  for a stored `succeeded` while the run is queued or in progress (`lastRunQueued`,
+  `lastRunInProgress`, in `OrchestratorMcpService.ts` and `toolkits/thread/handlers.ts` at
+  0.1.18-nightly.20261221.6559), though #56811 itself left them `succeeded`. A completed run without its report or PR is still `succeeded`, so the condition
   stays unmet.
 - **Watch:** PR pingdotgg/t3code#23131 (scheduled runs record how their turn ended) closed
   unmerged on 2026-11-22; a completed run without its result has no open issue or PR of its own
