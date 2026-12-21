@@ -225,6 +225,9 @@ def parse_codex(stdout):
     return {"cost_usd": None, "usage": usage, "tool_calls": len(calls)}, calls
 
 
+ABS_PATH = re.compile(r"/[^\s\"'\\;|&<>()`$]+")
+
+
 def leaks(calls, own=None):
     """What the tool calls reached for outside the sandbox. The run's own directory sits under
     the sandbox root, and Claude saves a long tool output under ~/.claude/projects/ in a folder
@@ -232,11 +235,10 @@ def leaks(calls, own=None):
     mine = [own, "/.claude/projects/" + re.sub(r"[^A-Za-z0-9]", "-", os.path.join(own, "work"))] if own else []
     found = set()
     for c in calls:
-        text = c["input"]
+        # Every absolute path normalized first, so a `..` climb is matched where it lands.
+        text = ABS_PATH.sub(lambda m: os.path.normpath(m.group(0)), c["input"])
         for path in mine:
             text = text.replace(path, "<own>")
-        if "<own>/.." in text:
-            found.add("../ out of its own directory")
         found.update(m.group(0) for m in LEAK.finditer(text))
     return sorted(found)
 
