@@ -9,7 +9,9 @@ later commit fixed. `run.py` checks out the commit before the fix and hands each
 `implement` step 5 gives a correctness reviewer: the reviewer brief, the diff and commit list, the
 PR title as the intent, and [`CORRECTNESS.md`](../../skills/code-review/CORRECTNESS.md)'s brief
 with the project's hotspots at that commit. A judge model then decides whether each review reports
-the case's bug.
+the case's bug. The judge runs with no tools and without the user's settings, hooks, skills,
+configured MCP servers or auto memory, outside any repo, so a change to that setup moves no grade;
+the reviewer under test runs with them, as deployed.
 
 ```sh
 python3 -I evals/reviewer-recall/run.py review --models opus,sol,luna --repeats 2
@@ -83,9 +85,9 @@ Every case is a bug the review caught anyway, so a consult moves a fix earlier a
   property of the model.
 - **The judge can be wrong.** Before acting on a surprising number, read the reviews behind it.
   Each one is `<case>.<model>.<run>.md` beside its verdict.
-- **A directory keeps one judge.** `grade` records the judge's model in `manifest.json` and refuses
-  a directory another judge graded: after the Sonnet line in `agents/models.md` changes, grade in
-  a new directory.
+- **A directory keeps one judge.** `grade` records the judge's model and setup in `manifest.json`
+  and refuses a directory another judge graded: after the Sonnet line in `agents/models.md`
+  changes, or for a directory graded before the judge ran isolated, grade in a new directory.
 - **The intent is the PR title only.** The PR body records the fix, so it would leak the answer.
 - **Time is wall seconds per review**, from launch to exit, so it moves with `--jobs` and the
   provider's load that day: compare models measured in one run.
