@@ -16,7 +16,8 @@ it, in one of two **arms**:
   `symptom`, a report of what goes wrong with no diagnosis, gets `diagnosing-bugs`.
 
 Both arms run on the implementer models of [`agents/models.md`](../../agents/models.md) (Opus and
-Sol) at the implementer's effort, medium.
+Sol) at the implementer's effort, medium. `--models` picks them, in `plan`, `run` and `report`
+alike: `report --models opus` leaves another model's runs on disk and out of the verdict.
 
 ```sh
 python3 -I evals/skill-ablation/run.py check                     # each case's grader: red on the parent, green on the fix
@@ -130,4 +131,51 @@ write `task` as the user would ask: the issue for `fix`, the symptom alone for `
 
 ## Results
 
-Not run yet.
+### Pilot, 2026-12-21: Opus only
+
+5 cases, 2 arms, 3 repeats: 30 Opus runs, `report --models opus`. **Sol was dropped from this
+pilot to save the Codex quota**; it can run later with the same harness (`run --models sol`). Its
+6 finished runs (en-escena-1363, both arms) stay in the directory, outside the verdict.
+
+| skill | arm | pass | per-repeat | mean cost | mean tokens | mean wall | mean tool calls | added a test |
+| -- | -- | -- | -- | -- | -- | -- | -- | -- |
+| `tdd` | none | 9/9 | 100%, 100%, 100% | $0.30 | 0.38M | 637s | 11 | 100% |
+| `tdd` | skill | 9/9 | 100%, 100%, 100% | $0.31 (+4%) | 0.37M | 410s | 10 | 100% |
+| `diagnosing-bugs` | none | 6/6 | 100%, 100%, 100% | $0.56 | 0.68M | 900s | 15 | 100% |
+| `diagnosing-bugs` | skill | 6/6 | 100%, 100%, 100% | $0.64 (+13%) | 0.82M | 615s | 18 | 100% |
+
+Every case passed 3 of 3 in both arms. No run timed out or touched the test harness, and every
+agent's own tests passed. Verdict by the rule: **inconclusive** for both. The pass rate sits at the
+ceiling, so no gap can clear a spread, and neither skill's cost rose past the 25% bar.
+
+- **`tdd`: keep for now.** It changed nothing measurable, at +4% cost. The no-skill arm already
+  wrote a regression test in every run, so the skill's main ask is something Opus does unprompted on
+  these issues.
+- **`diagnosing-bugs`: keep for now, a trim candidate.** It changed no pass, at +13% cost and +21%
+  tokens: under the bar, but the largest cost of the two.
+- **Wall time is not evidence.** The skill arms ran faster (410s against 637s, 615s against 900s),
+  but runs shared the laptop 3 at a time, so their load differed. Each arm's spread (64 to 812s)
+  dwarfs the gap.
+
+**What the pilot says about the eval**: these 5 cases are too easy for Opus to tell the arms
+apart. The `fix` issues name the file, the function and often the fix; even the two `symptom` cases
+fell every time. A verdict needs cases where the no-skill arm fails some of the time: larger fixes,
+symptom reports with no file named, bugs whose first plausible fix is wrong. Pick them with one
+no-skill repeat per candidate before spending 3 repeats on both arms.
+
+Spent: 30 Opus runs, $12.74 at list price, 15.7M tokens, 308 agent-minutes. Sol: 6 finished runs,
+8.5M tokens, plus whatever the runs killed in flight had used. One run
+(en-escena-990.none.opus.3) was first flagged as a leak and then cleared: it had read back a tool
+output that Claude saved under `~/.claude/projects/<its own run>/`, inside its own tmpfs. The
+detector now ignores that folder. The first 3 runs predate the final grader and were regraded from
+their diffs.
+
+### What relai's agent-eval-loop does that this does not
+
+It runs each attempt in a container ([Harbor](https://www.harborframework.com/)), not in
+bubblewrap. It has every eval checked before use, where wrong solutions must fail as well as the
+fix pass, and it freezes the eval after an independent reviewer signs off. A pass there also needs
+the existing tests to still pass. On top of the deterministic pass it scores "merge-ready" (build
+and lint clean, plus a code-review judge), "codebase fit" and "trustworthy" (the final report
+matches what the agent did) with LLM judges. This eval grades the hidden test alone: it runs
+neither the full suite nor lint, and no judge. Both treat a gap within run-to-run noise as none.

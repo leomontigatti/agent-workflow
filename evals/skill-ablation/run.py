@@ -226,10 +226,14 @@ def parse_codex(stdout):
 
 def leaks(calls, own=None):
     """What the tool calls reached for outside the sandbox. The run's own directory sits under
-    the sandbox root, so its path is taken out before matching."""
+    the sandbox root, and Claude saves a long tool output under ~/.claude/projects/ in a folder
+    named for that directory (inside the sandbox's tmpfs), so both are taken out before matching."""
+    mine = [own, "/.claude/projects/" + re.sub(r"[^A-Za-z0-9]", "-", os.path.join(own, "work"))] if own else []
     found = set()
     for c in calls:
-        text = c["input"].replace(own, "<work>") if own else c["input"]
+        text = c["input"]
+        for path in mine:
+            text = text.replace(path, "<own>")
         found.update(m.group(0) for m in LEAK.finditer(text))
     return sorted(found)
 
@@ -465,7 +469,7 @@ def sync_codex_auth(run_dir, snapshot, home=HOME):
 def run_one(key, case, arm, alias, spec, rules, shared, out):
     run_dir = tempfile.mkdtemp(prefix="run-", dir=SANDBOX)
     record = {"case": case["id"], "arm": arm, "model": alias, "skill": SKILL_FOR[case["kind"]],
-              "model_id": spec["model"], "effort": spec["effort"]}
+              "model_id": spec["model"], "effort": spec["effort"], "run_dir": run_dir}
     try:
         work = workspace(case, case["parent"], run_dir)
         snapshot = copy_codex_auth(run_dir) if spec["family"] == "codex" else None

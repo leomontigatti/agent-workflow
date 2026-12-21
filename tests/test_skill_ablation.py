@@ -117,6 +117,10 @@ class Leaks(unittest.TestCase):
                  {"input": json.dumps({"command": "ls /home/u/.cache/skill-ablation"})}]
         self.assertEqual(abl.leaks(calls, own), [".cache/skill-ablation"])
         self.assertEqual(abl.leaks(calls[:1], own), [])
+        saved = "/home/u/.claude/projects/-home-u--cache-skill-ablation-run-abc-work/s/tool-results/x.txt"
+        self.assertEqual(abl.leaks([{"input": json.dumps({"command": f"cat {saved}"})}], own), [])
+        other = saved.replace("run-abc", "run-xyz")
+        self.assertEqual(abl.leaks([{"input": json.dumps({"command": f"cat {other}"})}], own), [".claude/projects"])
 
     def test_ordinary_work_is_not(self):
         calls = [{"input": json.dumps({"command": c})} for c in ("pnpm test:unit app/x.test.ts", "git diff",
