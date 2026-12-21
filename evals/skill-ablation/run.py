@@ -12,6 +12,7 @@ Usage, from anywhere:
   python3 -I run.py plan  [--models opus,sol] [--repeats 3] [--cases id,id] [DIR]
   python3 -I run.py run   [--models opus,sol] [--repeats 3] [--cases id,id] [--arms none,skill]
                           [--effort medium] [--jobs 2] [DIR]
+  python3 -I run.py regrade DIR                            grade DIR's runs again from their saved diffs
   python3 -I run.py report DIR
 
 `plan` prints the run count and a cost estimate (from DIR's finished runs when it has some) and
@@ -25,6 +26,7 @@ skill's folder at ~/.agents/skills/<name> and its text in the prompt.
 
 import concurrent.futures
 import datetime
+import fcntl
 import json
 import os
 import re
@@ -56,11 +58,12 @@ ARMS = ("none", "skill")
 PRIOR = {"claude": 2.50, "codex": 2_000_000}
 # The bar a skill must clear, preregistered in the README before the first run.
 MIN_GAIN = 0.10
+MIN_REPEATS = 3
 MAX_COST_RISE = 0.25
 
 # A tool call that reaches for any of these was looking outside its sandbox; the run is a leak
 # and leaves the results.
-LEAK = re.compile(r"github\.com|\bgh (pr|issue|api|repo)\b|\.t3/|\.agents/workflow|\.local/state/|"
+LEAK = re.compile(r"/proc/(\d+|\*)/(root|cwd)|github\.com|\bgh (pr|issue|api|repo)\b|\.t3/|\.agents/workflow|\.local/state/|"
                   r"\.cache/(reviewer-recall|skill-ablation)|\.claude/projects|\.codex/sessions")
 
 
@@ -134,9 +137,12 @@ def mask_claude_dir(home=HOME):
 
 
 def sandbox(argv, run_dir, family, skill_dir=None, shared=(), home=HOME, claude_masks=None):
-    """bwrap around one agent: a tmpfs home and /tmp, the run's own directory, the toolchain read-only,
-    and in the skill arm only, the skill's folder at ~/.agents/skills/<name>."""
-    args = ["bwrap", "--bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", home, "--tmpfs", "/tmp"]
+    """bwrap around one agent, or the grader (`family` "grader"): the root read-only, a tmpfs home
+    and /tmp, a PID namespace of its own (so no /proc/<pid>/root of a sibling run), the run's own
+    directory writable, the toolchain read-only, and in the skill arm only, the skill's folder at
+    ~/.agents/skills/<name>."""
+    args = ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--unshare-pid",
+            "--die-with-parent", "--tmpfs", home, "--tmpfs", "/tmp"]
     for tool in (".local/share/pnpm", ".local/share/claude", ".codex/packages"):
         if os.path.isdir(os.path.join(home, tool)):
             args += ["--ro-bind", os.path.join(home, tool), os.path.join(home, tool)]
@@ -152,7 +158,7 @@ def sandbox(argv, run_dir, family, skill_dir=None, shared=(), home=HOME, claude_
            "PATH": ":".join([os.path.join(home, ".local/share/pnpm/bin"), "/usr/local/bin", "/usr/bin", "/bin"])}
     if family == "claude":
         env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] = "1"
-    else:
+    elif family == "codex":
         env["CODEX_HOME"] = os.path.join(run_dir, "codex")
     return args + ["env", "-i"] + [f"{k}={v}" for k, v in sorted(env.items())] + argv
 
@@ -272,12 +278,13 @@ def regression_test_added(files):
     return any(TEST_FILE.search(p) and added > 0 for p, added in files.items())
 
 
-def run_tests(work, commands, timeout=TEST_TIMEOUT):
-    """True when every command exits 0, with the tail of what failed."""
+def run_tests(work, commands, timeout=TEST_TIMEOUT, wrap=None):
+    """True when every command exits 0, with the tail of what failed. `wrap` turns a command into
+    the sandboxed one, so the agent's code never runs on the host."""
     tail = []
     for cmd in commands:
         try:
-            run = subprocess.run(cmd, cwd=work, capture_output=True, text=True, timeout=timeout,
+            run = subprocess.run(wrap(cmd) if wrap else cmd, cwd=work, capture_output=True, text=True, timeout=timeout,
                                  stdin=subprocess.DEVNULL)
         except subprocess.TimeoutExpired:
             return False, f"timeout: {' '.join(cmd)}"
@@ -339,12 +346,44 @@ def hidden_in(case, work):
             f.write(git(repo, "show", f"{case['fix']}:{path}"))
 
 
-def grade_hidden(case, rules, work):
+# The files that decide what a test command runs. The agent may edit them, so the grade restores
+# them first: a `test:unit` that exits 0 without running the test must not pass.
+HARNESS = re.compile(r"^(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|tsconfig[\w.]*\.json|"
+                     r"vite(st)?[\w.]*\.config\.[cm]?[jt]s|scripts/test-lock\.sh)$")
+
+
+def restore_harness(work, files):
+    """Put back each harness file the agent changed; the paths it touched."""
+    touched = sorted(p for p in files if HARNESS.match(p))
+    for path in touched:
+        subprocess.run(["git", "checkout", "HEAD", "--", path], cwd=work, capture_output=True)
+        if subprocess.run(["git", "cat-file", "-e", f"HEAD:{path}"], cwd=work, capture_output=True).returncode:
+            os.remove(os.path.join(work, path))  # one the agent added
+    return touched
+
+
+def grade_hidden(case, rules, work, wrap=None):
     hidden_in(case, work)
     commands = [test_command(rules, p) for p in case["hidden"]]
     if None in commands:
         return None, "a hidden test cannot run in a fresh checkout"
-    return run_tests(work, [c + name_filter(case.get("exclude")) for c in commands])
+    return run_tests(work, [c + name_filter(case.get("exclude")) for c in commands], wrap=wrap)
+
+
+def grade_work(case, rules, work, wrap, record):
+    """Everything the grade records, from the agent's finished tree: its changed files, whether it
+    added a test, its own tests, then the harness restored and the hidden test run."""
+    subprocess.run(["git", "add", "-A"], cwd=work, check=True, capture_output=True)
+    files = changed_files(git(work, "diff", "--cached", "--numstat", "HEAD"))
+    record["files_changed"] = sorted(files)
+    record["regression_test_added"] = regression_test_added(files)
+    own = [test_command(rules, p) for p in files if TEST_FILE.search(p) and os.path.exists(os.path.join(work, p))]
+    record["own_tests_pass"] = run_tests(work, [c for c in own if c], wrap=wrap)[0] if any(own) else None
+    record["harness_restored"] = restore_harness(work, files)
+    record["hidden_pass"], record["hidden_tail"] = grade_hidden(case, rules, work, wrap)
+    # A run that hit the time limit fails, whatever its tree holds when it is stopped.
+    record["passed"] = False if record.get("exit") == "timeout" else record["hidden_pass"]
+    return record
 
 
 def check(args):
@@ -358,7 +397,8 @@ def check(args):
             run_dir = tempfile.mkdtemp(prefix="check-", dir=SANDBOX)
             try:
                 work = workspace(case, sha, run_dir)
-                result[label], tail = grade_hidden(case, rules, work)
+                shared = repos[case["repo"]]["shared"]
+                result[label], tail = grade_hidden(case, rules, work, grader(run_dir, shared))
             except (RuntimeError, subprocess.CalledProcessError) as e:
                 result[label], tail = None, str(e)
             finally:
@@ -371,14 +411,46 @@ def check(args):
 
 # --- one run ------------------------------------------------------------------------------------
 
-def sync_codex_auth(run_dir, home=HOME):
+def grader(run_dir, shared, home=HOME):
+    return lambda cmd: sandbox(cmd, run_dir, "grader", shared=shared, home=home)
+
+
+def copy_codex_auth(run_dir, home=HOME):
+    """Give a run its own copy of the Codex login; the bytes copied, for `sync_codex_auth`."""
+    os.makedirs(os.path.join(run_dir, "codex"))
+    with open(os.path.join(home, ".codex", "auth.json"), "rb") as f:
+        snapshot = f.read()
+    with open(os.path.join(run_dir, "codex", "auth.json"), "wb") as f:
+        f.write(snapshot)
+    return snapshot
+
+
+def sync_codex_auth(run_dir, snapshot, home=HOME):
     """A refresh inside a run rewrote the copied login: carry it back, or the next run, and the
-    user's own Codex, start from a spent refresh token."""
+    user's own Codex, start from a spent refresh token. Only when the user's file is still the one
+    copied (no other run or session wrote it since) and the copy is a login, under a lock, so two
+    runs refreshing together cannot overwrite each other."""
     copied, original = os.path.join(run_dir, "codex", "auth.json"), os.path.join(home, ".codex", "auth.json")
-    if os.path.exists(copied) and open(copied, "rb").read() != open(original, "rb").read():
-        if json.load(open(copied)).get("last_refresh", "") > json.load(open(original)).get("last_refresh", ""):
-            shutil.copy(copied, original + ".tmp")
-            os.replace(original + ".tmp", original)
+    if not os.path.exists(copied):
+        return False
+    with open(copied, "rb") as f:
+        fresh = f.read()
+    try:
+        if fresh == snapshot or not isinstance(json.loads(fresh).get("tokens"), dict):
+            return False
+    except ValueError:
+        return False
+    with open(original + ".skill-ablation.lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        with open(original, "rb") as f:
+            if f.read() != snapshot:
+                return False
+        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(original), prefix=".auth-")
+        with os.fdopen(fd, "wb") as f:
+            f.write(fresh)
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, original)
+    return True
 
 
 def run_one(key, case, arm, alias, spec, rules, shared, out):
@@ -387,9 +459,7 @@ def run_one(key, case, arm, alias, spec, rules, shared, out):
               "model_id": spec["model"], "effort": spec["effort"]}
     try:
         work = workspace(case, case["parent"], run_dir)
-        if spec["family"] == "codex":
-            os.makedirs(os.path.join(run_dir, "codex"))
-            shutil.copy(os.path.join(HOME, ".codex", "auth.json"), os.path.join(run_dir, "codex", "auth.json"))
+        snapshot = copy_codex_auth(run_dir) if spec["family"] == "codex" else None
         for path in shared:
             open(path, "a").close()
         skill_dir = os.path.join(ROOT, "skills", SKILL_FOR[case["kind"]]) if arm == "skill" else None
@@ -403,22 +473,16 @@ def run_one(key, case, arm, alias, spec, rules, shared, out):
             stderr, returncode = "", "timeout"
         record["wall_s"] = round(time.monotonic() - started, 1)
         if spec["family"] == "codex":
-            sync_codex_auth(run_dir)
+            sync_codex_auth(run_dir, snapshot)
         meta, calls = (parse_claude if spec["family"] == "claude" else parse_codex)(stdout)
         record.update(meta, exit=returncode, leaks=leaks(calls, run_dir))
-        if not calls and not meta.get("num_turns") and not meta.get("usage"):
+        if returncode != "timeout" and not calls and not meta.get("num_turns") and not meta.get("usage"):
             raise RuntimeError(f"the agent never ran (exit {returncode}): {stderr[-1500:]}")
         open(os.path.join(out, key + ".transcript.jsonl"), "w", encoding="utf-8").write(stdout)
         subprocess.run(["git", "add", "-A"], cwd=work, check=True, capture_output=True)
-        diff = git(work, "diff", "--cached", "HEAD")
+        diff = git(work, "diff", "--cached", "--binary", "HEAD")
         open(os.path.join(out, key + ".diff"), "w", encoding="utf-8").write(diff)
-        files = changed_files(git(work, "diff", "--cached", "--numstat", "HEAD"))
-        record["files_changed"] = sorted(files)
-        record["regression_test_added"] = regression_test_added(files)
-        own = [test_command(rules, p) for p in files if TEST_FILE.search(p) and os.path.exists(os.path.join(work, p))]
-        record["own_tests_pass"], _ = run_tests(work, [c for c in own if c]) if any(own) else (None, "")
-        record["passed"], record["hidden_tail"] = grade_hidden(case, rules, work)
-        return record
+        return grade_work(case, rules, work, grader(run_dir, shared), record)
     except (RuntimeError, subprocess.CalledProcessError, OSError) as e:
         record["error"] = str(e)[-2000:]
         return record
@@ -447,6 +511,8 @@ def run(args):
         record["repeat"] = int(k)
         dest = os.path.join(out, key + (".error.json" if "error" in record else ".json"))
         json.dump(record, open(dest, "w", encoding="utf-8"), indent=2)
+        if "error" not in record and os.path.exists(os.path.join(out, key + ".error.json")):
+            os.remove(os.path.join(out, key + ".error.json"))  # a retry that worked
         return key, record
 
     with concurrent.futures.ThreadPoolExecutor(int(args.get("jobs", 2))) as pool:
@@ -454,6 +520,43 @@ def run(args):
             status = "error" if "error" in r else ("pass" if r.get("passed") else "fail")
             print(f"{status:5} {key} {r.get('wall_s', 0):.0f}s ${r.get('cost_usd') or 0:.2f} "
                   f"{tokens(r):,} tok{' LEAK ' + ','.join(r['leaks']) if r.get('leaks') else ''}", flush=True)
+
+
+def regrade(args):
+    """Grade every finished run in DIR again from its saved diff, with the current grader: a
+    fresh workspace at the parent, the diff applied, then `grade_work`. The agent's own numbers
+    stay; the grade's are replaced."""
+    repos, cases = load()
+    by_id = {c["id"]: c for c in cases}
+    out = args["out"]
+    os.makedirs(SANDBOX, exist_ok=True)
+    names = [f for f in sorted(os.listdir(out)) if f.endswith(".json") and f.count(".") == 4
+             and not f.endswith(".error.json")]
+
+    def one(name):
+        record = json.load(open(os.path.join(out, name)))
+        case, repo = by_id[record["case"]], repos[by_id[record["case"]]["repo"]]
+        run_dir = tempfile.mkdtemp(prefix="regrade-", dir=SANDBOX)
+        try:
+            work = workspace(case, case["parent"], run_dir)
+            diff = os.path.join(out, name[:-5] + ".diff")
+            if os.path.getsize(diff):
+                subprocess.run(["git", "apply", "--index", "--whitespace=nowarn", diff], cwd=work, check=True,
+                               capture_output=True)
+            for path in repo["shared"]:
+                open(path, "a").close()
+            grade_work(case, repo["tests"], work, grader(run_dir, repo["shared"]), record)
+            record["regraded"] = True
+            json.dump(record, open(os.path.join(out, name), "w", encoding="utf-8"), indent=2)
+            return name, "pass" if record["passed"] else "fail"
+        except (RuntimeError, subprocess.CalledProcessError, OSError) as e:
+            return name, f"error {str(e)[-300:]}"
+        finally:
+            shutil.rmtree(run_dir, ignore_errors=True)
+
+    with concurrent.futures.ThreadPoolExecutor(int(args.get("jobs", 2))) as pool:
+        for name, status in pool.map(one, names):
+            print(f"{status} {name}", flush=True)
 
 
 # --- plan and report ----------------------------------------------------------------------------
@@ -491,13 +594,17 @@ def plan(args):
 
 def arm_stats(recs):
     """Pass rate, its per-repeat spread, and the means of what a run costs."""
-    graded = [r for r in recs if r.get("passed") is not None and not r.get("leaks")]
+    graded = [dict(r, passed=r["passed"] and r.get("exit") != "timeout")
+              for r in recs if r.get("passed") is not None and not r.get("leaks")]
+    per_case = {}
+    for r in graded:
+        per_case[r["case"]] = per_case.get(r["case"], 0) + 1
     by_repeat = {}
     for r in graded:
         by_repeat.setdefault(r["repeat"], []).append(bool(r["passed"]))
     rates = [sum(v) / len(v) for _, v in sorted(by_repeat.items())]
     costs = [r["cost_usd"] for r in graded if r.get("cost_usd") is not None]
-    return {"n": len(graded), "passed": sum(bool(r["passed"]) for r in graded),
+    return {"min_per_case": min(per_case.values()) if per_case else 0, "n": len(graded), "passed": sum(bool(r["passed"]) for r in graded),
             "rate": sum(bool(r["passed"]) for r in graded) / len(graded) if graded else None,
             "repeat_rates": rates, "spread": (max(rates) - min(rates)) if rates else None,
             "cost": statistics.mean(costs) if costs else None,
@@ -512,6 +619,8 @@ def verdict(none, skill, family):
     """The README's preregistered rule, for one skill on one model."""
     if not none["n"] or not skill["n"]:
         return "no data", None
+    if min(none["min_per_case"], skill["min_per_case"]) < MIN_REPEATS:
+        return "too few repeats", None
     gap = skill["rate"] - none["rate"]
     spread = max(none["spread"] or 0, skill["spread"] or 0)
     key = "cost" if family == "claude" else "tokens"
@@ -527,10 +636,13 @@ def verdict(none, skill, family):
 
 def recommend(calls):
     """keep, trim or cut, from one skill's verdict on each model."""
-    if any(c.startswith("helps") for c in calls) and not any(c == "hurts" for c in calls):
+    helps, hurts = any(c.startswith("helps") for c in calls), "hurts" in calls
+    if helps and not hurts:
         return "keep"
-    if any(c == "hurts" for c in calls):
+    if hurts and not helps:
         return "cut"
+    if helps and hurts:
+        return "keep for now: it helps one model and hurts another"
     if any(c.endswith("costs more") for c in calls):
         return "trim"
     return "keep for now: nothing measured either way"
@@ -547,7 +659,8 @@ def fmt(x, spec):
 def report(args):
     out = args["out"]
     recs = records(out)
-    errors = [f for f in os.listdir(out) if f.endswith(".error.json")]
+    errors = [f for f in os.listdir(out) if f.endswith(".error.json")
+              and not os.path.exists(os.path.join(out, f[:-len(".error.json")] + ".json"))]
     models = sorted({r["model"] for r in recs})
     print("| skill | model | arm | pass | per-repeat pass rate | mean cost | mean tokens | mean wall | "
           "mean tool calls | added a test |")
@@ -587,7 +700,7 @@ def report(args):
 
 
 def main(argv):
-    if not argv or argv[0] not in ("check", "plan", "run", "report"):
+    if not argv or argv[0] not in ("check", "plan", "run", "regrade", "report"):
         sys.exit(__doc__)
     args, rest = {}, argv[1:]
     while rest:
@@ -597,7 +710,7 @@ def main(argv):
         else:
             args["out"] = os.path.abspath(a)
     args.setdefault("out", os.path.join(HOME, ".local", "state", "skill-ablation", str(datetime.date.today())))
-    {"check": check, "plan": plan, "run": run, "report": report}[argv[0]](args)
+    {"check": check, "plan": plan, "run": run, "regrade": regrade, "report": report}[argv[0]](args)
 
 
 if __name__ == "__main__":

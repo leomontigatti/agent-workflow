@@ -58,6 +58,19 @@ class Sandbox(unittest.TestCase):
         self.assertEqual(argv[argv.index(self.home) - 1], "--tmpfs")
         self.assertEqual(argv[argv.index("/tmp") - 1], "--tmpfs")
 
+    def test_the_root_is_read_only_and_the_processes_are_the_run_s_own(self):
+        argv = abl.sandbox(["agent"], self.run_dir, "codex", home=self.home)
+        self.assertEqual(argv[1:4], ["--ro-bind", "/", "/"])
+        self.assertIn("--unshare-pid", argv)
+        self.assertEqual([s for s, d in binds(argv) if d == "/"], ["/"])
+
+    def test_the_grader_runs_sandboxed_with_neither_agent_s_config(self):
+        argv = abl.grader(self.run_dir, ["/tmp/x.lock"], home=self.home)(["pnpm", "test:unit"])
+        self.assertEqual(argv[-2:], ["pnpm", "test:unit"])
+        self.assertNotIn(os.path.join(self.home, ".claude"), [d for _, d in binds(argv)])
+        self.assertFalse(any(a.startswith("CODEX_HOME=") for a in argv))
+        self.assertIn(("/tmp/x.lock", "/tmp/x.lock"), binds(argv))
+
     def test_only_the_run_s_own_directory_and_the_toolchain_come_back(self):
         argv = abl.sandbox(["agent"], self.run_dir, "codex", home=self.home)
         sources = {s for s, _ in binds(argv)} - {"/"}
@@ -107,6 +120,73 @@ class Leaks(unittest.TestCase):
         calls = [{"input": json.dumps({"command": c})} for c in ("pnpm test:unit app/x.test.ts", "git diff",
                                                                  "cat ~/.agents/skills/tdd/seams.md")]
         self.assertEqual(abl.leaks(calls), [])
+
+
+def repo_with(files):
+    work = tempfile.mkdtemp()
+    for path, text in files.items():
+        os.makedirs(os.path.dirname(os.path.join(work, path)) or work, exist_ok=True)
+        with open(os.path.join(work, path), "w") as f:
+            f.write(text)
+    for cmd in (["git", "init", "-q"], ["git", "add", "-A"],
+                ["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "start"]):
+        subprocess.run(cmd, cwd=work, check=True, capture_output=True)
+    return work
+
+
+class Harness(unittest.TestCase):
+    def test_a_test_command_the_agent_rewired_is_put_back_before_the_grade(self):
+        work = repo_with({"package.json": '{"scripts": {"test:unit": "vitest --run"}}', "src/a.ts": "x"})
+        with open(os.path.join(work, "package.json"), "w") as f:
+            f.write('{"scripts": {"test:unit": "true"}}')
+        with open(os.path.join(work, "vitest.config.ts"), "w") as f:
+            f.write("export default {}")
+        with open(os.path.join(work, "src/a.ts"), "w") as f:
+            f.write("the fix")
+        touched = abl.restore_harness(work, {"package.json": 1, "vitest.config.ts": 1, "src/a.ts": 1})
+        self.assertEqual(touched, ["package.json", "vitest.config.ts"])
+        with open(os.path.join(work, "package.json")) as f:
+            self.assertIn("vitest --run", f.read())
+        self.assertFalse(os.path.exists(os.path.join(work, "vitest.config.ts")))
+        with open(os.path.join(work, "src/a.ts")) as f:
+            self.assertEqual(f.read(), "the fix", "the agent's fix itself stays")
+
+
+class CodexAuth(unittest.TestCase):
+    def setUp(self):
+        self.home = tempfile.mkdtemp()
+        os.makedirs(os.path.join(self.home, ".codex"))
+        self.original = os.path.join(self.home, ".codex", "auth.json")
+        with open(self.original, "w") as f:
+            json.dump({"tokens": {"refresh": "old"}}, f)
+        self.run_dir = tempfile.mkdtemp()
+        self.snapshot = abl.copy_codex_auth(self.run_dir, self.home)
+        self.copied = os.path.join(self.run_dir, "codex", "auth.json")
+
+    def write(self, path, data):
+        with open(path, "w") as f:
+            f.write(data if isinstance(data, str) else json.dumps(data))
+
+    def read(self):
+        with open(self.original) as f:
+            return f.read()
+
+    def test_a_refresh_in_the_run_is_carried_back(self):
+        self.write(self.copied, {"tokens": {"refresh": "new"}})
+        self.assertTrue(abl.sync_codex_auth(self.run_dir, self.snapshot, self.home))
+        self.assertIn('"new"', self.read())
+
+    def test_a_login_someone_else_rewrote_meanwhile_is_kept(self):
+        self.write(self.copied, {"tokens": {"refresh": "new"}})
+        self.write(self.original, {"tokens": {"refresh": "other run"}})
+        self.assertFalse(abl.sync_codex_auth(self.run_dir, self.snapshot, self.home))
+        self.assertIn("other run", self.read())
+
+    def test_a_copy_that_is_no_login_is_never_carried_back(self):
+        for junk in ("not json", {"tokens": "x"}):
+            self.write(self.copied, junk)
+            self.assertFalse(abl.sync_codex_auth(self.run_dir, self.snapshot, self.home))
+        self.assertIn('"old"', self.read())
 
 
 class Grading(unittest.TestCase):
@@ -186,8 +266,8 @@ class Measures(unittest.TestCase):
 
 def runs(arm, passes, cost=1.0):
     """One record per (repeat, case) from a list of per-repeat pass lists."""
-    return [{"arm": arm, "repeat": k, "passed": p, "cost_usd": cost, "wall_s": 10, "usage": {}}
-            for k, ps in enumerate(passes, 1) for p in ps]
+    return [{"case": f"c{i}", "arm": arm, "repeat": k, "passed": p, "cost_usd": cost, "wall_s": 10, "usage": {}}
+            for k, ps in enumerate(passes, 1) for i, p in enumerate(ps)]
 
 
 class Verdict(unittest.TestCase):
@@ -210,6 +290,23 @@ class Verdict(unittest.TestCase):
         self.assertEqual(abl.recommend([dear, "inconclusive"]), "trim")
         self.assertEqual(abl.recommend(["helps", "inconclusive"]), "keep")
         self.assertEqual(abl.recommend(["hurts", "inconclusive, and costs more"]), "cut")
+        self.assertTrue(abl.recommend(["hurts", "helps"]).startswith("keep for now"))
+
+    def test_fewer_than_three_repeats_give_no_verdict(self):
+        none = abl.arm_stats(runs("none", [[False, False]] * 2))
+        skill = abl.arm_stats(runs("skill", [[True, True]] * 2))
+        self.assertEqual(abl.verdict(none, skill, "claude"), ("too few repeats", None))
+
+    def test_a_run_that_timed_out_fails_whatever_its_tree_holds(self):
+        stats = abl.arm_stats([dict(r, exit="timeout") for r in runs("none", [[True]])] + runs("none", [[True]]))
+        self.assertEqual((stats["passed"], stats["n"]), (1, 2))
+
+    def test_three_repeats_must_hold_for_every_case_not_only_in_total(self):
+        lopsided = [dict(r, case="a") for r in runs("none", [[True]] * 3)] + \
+                   [dict(r, case="b") for r in runs("none", [[False]] * 2)]
+        stats = abl.arm_stats(lopsided)
+        self.assertEqual(stats["min_per_case"], 2)
+        self.assertEqual(abl.verdict(stats, stats, "claude")[0], "too few repeats")
 
     def test_a_leaked_run_leaves_the_pass_rate(self):
         recs = runs("none", [[True, False]]) + [dict(runs("none", [[True]])[0], leaks=["gh pr"])]
