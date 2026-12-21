@@ -4,9 +4,9 @@
 Usage: python3 -I ~/.agents/workflow/labels/sync.py [--repo owner/name] [--dry-run | --names]
 
 The shared set is labels.json beside this script. The project's extras are its
-`.github/labels.json`, in the same shape: read from the checkout the current directory is in, or,
-with `--repo`, from that repo's default branch. The sync creates what the repo lacks, updates a
-colour, description or name case that differs, and deletes every other label except the ones
+`.github/labels.json`, in the same shape: read from the checkout the current directory is in,
+or, with `--repo` (or `GH_REPO`), from that repo's default branch. The sync creates what the repo
+lacks, updates a colour, description or name case that differs, and deletes every other label except the ones
 Dependabot puts on its PRs. Deleting a label strips it from every issue that carries it, so
 `--dry-run` prints the plan and changes nothing. `--names` prints every managed label name, one
 per line, and changes nothing: a project's label check reads it.
@@ -64,7 +64,7 @@ def extras_text(repo):
             return None
         raise subprocess.CalledProcessError(found.returncode, found.args, stderr=found.stderr)
     root = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True,
-                          text=True).stdout.strip() or os.getcwd()
+                          text=True).stdout.rstrip("\n") or os.getcwd()
     path = os.path.join(root, EXTRAS)
     if not os.path.exists(path):
         return None
@@ -97,7 +97,7 @@ def desired(repo):
 def dependabot(label):
     """Whether Dependabot made the label: it describes each so, and recreates it on its next PR."""
     return label["name"] in ("dependencies", "security") or (
-        label.get("description") or "").startswith("Pull requests that ")
+        label.get("description") or "").startswith("Pull requests that update ")
 
 
 def plan(want, live):
@@ -117,8 +117,12 @@ def plan(want, live):
                     if label["name"].lower() not in names and not dependabot(label)]
 
 
-def apply(steps, gh):
+def apply(steps, gh, dry_run):
     for verb, current, label in steps:
+        rename = f" (renamed from {current})" if current != label["name"] else ""
+        print(f"{'would ' if dry_run else ''}{verb} {label['name']}{rename}", flush=True)
+        if dry_run:
+            continue
         if verb == "delete":
             gh("label", "delete", "--yes", "--", current)  # a live name may start with -
             continue
@@ -134,6 +138,8 @@ def main(argv):
     mode.add_argument("--dry-run", action="store_true", help="print the plan, change nothing")
     mode.add_argument("--names", action="store_true", help="print every managed label name")
     args = parser.parse_args(argv)
+    if args.repo is None:
+        args.repo = os.environ.get("GH_REPO") or None  # gh obeys it; the extras must come from it too
     if args.repo is not None and not re.match(r"^[\w.-]+/[\w.-]+$", args.repo):
         parser.error(f"--repo must be owner/name, got {args.repo!r}")
     want = desired(args.repo)
@@ -154,13 +160,9 @@ def main(argv):
             raise
         live = []  # gh fails, rather than print [], on a repo with no labels
     steps = plan(want, live)
-    for verb, current, label in steps:
-        rename = f" (renamed from {current})" if current != label["name"] else ""
-        print(f"{'would ' if args.dry_run else ''}{verb} {label['name']}{rename}")
+    apply(steps, gh, args.dry_run)
     if not steps:
         print("The repo's labels already match.")
-    elif not args.dry_run:
-        apply(steps, gh)
     return 0
 
 
@@ -170,4 +172,4 @@ if __name__ == "__main__":
     except subprocess.CalledProcessError as e:
         sys.exit(f"{' '.join(e.cmd)} failed:\n{e.stderr}")
     except FileNotFoundError as e:
-        sys.exit(f"{e.filename} not found: the sync needs gh on PATH")
+        sys.exit(f"{e.filename}: not found")

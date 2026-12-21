@@ -110,7 +110,7 @@ class Sync(unittest.TestCase):
         self.state = os.path.join(self.dir, "state.json")
         self.log = os.path.join(self.dir, "log")
         write(self.log, "")
-        self.env = dict(os.environ, PATH=bin_dir + os.pathsep + os.environ["PATH"],
+        self.env = dict({k: v for k, v in os.environ.items() if k != "GH_REPO"}, PATH=bin_dir + os.pathsep + os.environ["PATH"],
                         GH_STATE=self.state, GH_LOG=self.log,
                         GH_REMOTE_EXTRAS=os.path.join(self.dir, "remote-extras.json"))
 
@@ -196,6 +196,13 @@ class Sync(unittest.TestCase):
         self.assertEqual({c[1] for c in label_calls}, {"list", "create", "edit", "delete"})
         for call in label_calls:
             self.assertEqual(call[2:4], ["--repo", "o/r"], call)
+
+    def test_gh_repo_in_the_environment_counts_as_repo(self):
+        self.extras([{"name": "source:local", "color": "000000", "description": "Here only"}])
+        write(self.env["GH_REMOTE_EXTRAS"], label_file([EXTRA]))
+        self.env["GH_REPO"] = "o/r"
+        result = self.run_sync("--names")
+        self.assertEqual(sorted(result.stdout.split()), sorted([l["name"] for l in SHARED] + ["source:app"]))
 
     def test_repo_without_an_extras_file_manages_the_shared_set_alone(self):
         self.extras([EXTRA])

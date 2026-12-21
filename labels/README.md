@@ -43,7 +43,8 @@ The work an agent session may take next is the open `priority:urgent` issues, th
 `docs/agents/issue-tracker.md` gives):
 
 ```sh
-gh issue list --search "label:priority:urgent,priority:next no:assignee -label:question"
+gh issue list --label priority:urgent --search "no:assignee -label:question" --limit 200
+gh issue list --label priority:next --search "no:assignee -label:question" --limit 200
 ```
 
 Add `no:parent-issue` to the search for the PRD-level view. No label starts a run: a session picks
