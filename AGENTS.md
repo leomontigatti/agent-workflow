@@ -16,6 +16,9 @@ moment it is tagged, so each change goes through a PR and nothing is committed t
   [`parts.py`](lib/parts.py) cuts a review script's output into parts that each fit one Read,
   [`model_ids.py`](lib/model_ids.py) reads the `model-ids` block, [`chart.py`](lib/chart.py)
   draws an eval report's bars for `html_render`.
+- `labels/`: the labels every project's GitHub repo carries ([`labels.json`](labels/labels.json)),
+  what they mean and how triage uses them ([README](labels/README.md)), and the
+  [`sync.py`](labels/sync.py) that applies them plus a project's extras to a repo.
 - `upstreams/`: the watched upstream repos, their watermarks, and every verdict on an idea from
   them ([`decisions.md`](upstreams/decisions.md)). Upstream URLs live there and in `NOTICE`
   only.
