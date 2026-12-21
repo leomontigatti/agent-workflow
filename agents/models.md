@@ -76,7 +76,7 @@ Why each effort:
 
 Why correctness runs on both families in the full tier: on 15 known bugs
 ([reviewer-recall](../evals/reviewer-recall/README.md), 2026-10-27), Opus caught 63% of its
-reviews' bugs and Sol 40% (on `gpt-6.1-sol`; 6.2 is unmeasured), each finding bugs the other missed, and the two together caught 14
+reviews' bugs and Sol 40% (Opus 5.5, Sol 6.1; newer unmeasured), each finding bugs the other missed, and the two together caught 14
 of 15. A diff outside the full tier keeps one reviewer, to spare the quota.
 
 ## Reaching each model
@@ -93,8 +93,8 @@ This block is the one place a role's id is written; `review.py tier` reads it, o
 Sol: openai/gpt-6.2-sol
 Terra: openai/gpt-6.1-terra
 Luna: openai/gpt-6-luna
-Opus: anthropic/claude-opus-5-5
-Sonnet: anthropic/claude-sonnet-5-5
+Opus: anthropic/claude-opus-5-6
+Sonnet: anthropic/claude-sonnet-5-6
 Fable: anthropic/claude-fable-5-2
 ```
 

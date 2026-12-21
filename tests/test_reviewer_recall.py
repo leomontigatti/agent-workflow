@@ -127,9 +127,9 @@ class Manifest(unittest.TestCase):
 
     def test_a_directory_refuses_another_effort_for_a_model(self):
         out = tempfile.mkdtemp()
-        recall.claim(out, {"opus": {"model": "claude-opus-5-5", "effort": "medium"}}, {"c": "h"}, ["c.opus.1"])
+        recall.claim(out, {"opus": {"model": "claude-opus-5-6", "effort": "medium"}}, {"c": "h"}, ["c.opus.1"])
         with self.assertRaises(SystemExit):
-            recall.claim(out, {"opus": {"model": "claude-opus-5-5", "effort": "low"}}, {"c": "h"}, ["c.opus.1"])
+            recall.claim(out, {"opus": {"model": "claude-opus-5-6", "effort": "low"}}, {"c": "h"}, ["c.opus.1"])
         recall.claim(out, {"fable": {"model": "claude-fable-5-2", "effort": "low"}}, {"c": "h"}, ["c.fable.1"])
         manifest = json.load(open(os.path.join(out, "manifest.json")))
         self.assertEqual(sorted(manifest["models"]), ["fable", "opus"])
@@ -138,7 +138,7 @@ class Manifest(unittest.TestCase):
     def test_a_directory_of_reviews_refuses_a_consult(self):
         # `grade` picks its judge prompt by the directory's kind: mixed, it would grade one as the other.
         out = tempfile.mkdtemp()
-        recall.claim(out, {"opus": {"model": "claude-opus-5-5", "effort": "medium"}}, {"c": "h"}, ["c.opus.1"])
+        recall.claim(out, {"opus": {"model": "claude-opus-5-6", "effort": "medium"}}, {"c": "h"}, ["c.opus.1"])
         with self.assertRaises(SystemExit):
             recall.claim(out, {"sol": {"model": "gpt-6.2-sol", "effort": "medium"}}, {"d": "h"}, ["d.sol.1"], "consult")
 
@@ -146,7 +146,7 @@ class Manifest(unittest.TestCase):
     def test_a_directory_refuses_another_brief_or_cases_file(self):
         # One directory's recall is one brief on one case set: mixed, the report would average both.
         out = tempfile.mkdtemp()
-        opus = {"opus": {"model": "claude-opus-5-5", "effort": "medium"}}
+        opus = {"opus": {"model": "claude-opus-5-6", "effort": "medium"}}
         recall.claim(out, opus, {"c": "h"}, ["c.opus.1"], setup={"brief": "briefs/lifetime.md", "cases": "cases.json"})
         for setup in ({"brief": "CORRECTNESS.md", "cases": "cases.json"},
                       {"brief": "briefs/lifetime.md", "cases": "cases-lifetime.json"}):
@@ -157,7 +157,7 @@ class Manifest(unittest.TestCase):
 
     def test_a_directory_refuses_an_edited_brief_under_the_same_name(self):
         out = tempfile.mkdtemp()
-        opus = {"opus": {"model": "claude-opus-5-5", "effort": "medium"}}
+        opus = {"opus": {"model": "claude-opus-5-6", "effort": "medium"}}
         setup = {"brief": "briefs/lifetime.md", "cases": "cases.json"}
         recall.claim(out, opus, {"a": "h"}, ["a.opus.1"], setup=dict(setup, brief_sha="1"))
         with self.assertRaises(SystemExit):
@@ -254,7 +254,7 @@ class Report(unittest.TestCase):
         case = recall.load_cases(None)[0]["id"]
         runs = [f"{case}.fable.1", f"{case}.fable.2", f"{case}.opus.1", f"{case}.opus.2"]
         json.dump({"models": {"fable": {"model": "claude-fable-5-2", "effort": "low"},
-                              "opus": {"model": "claude-opus-5-5", "effort": "medium"}},
+                              "opus": {"model": "claude-opus-5-6", "effort": "medium"}},
                    "prompts": {case: "h"}, "runs": runs}, open(os.path.join(out, "manifest.json"), "w"))
         for run, found, wall, cost in zip(runs, (True, False, True, True), (10, 30, 100, 200), (1.0, 3.0, 0.5, None)):
             json.dump({"found": found}, open(os.path.join(out, run + ".json"), "w"))
