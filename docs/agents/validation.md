@@ -24,6 +24,7 @@ script's test with the shellcheck and a syntax check, as CI's `scripts` job does
 | `lib/parts.py`                                  | `python3 -I tests/test_parts.py` and its importers' tests |
 | `lib/chart.py`                                  | `python3 -I tests/test_chart.py` and `tests/test_reviewer_recall.py` |
 | `evals/reviewer-recall/`                        | `python3 -I tests/test_reviewer_recall.py`               |
+| `evals/skill-ablation/`                         | `python3 -I tests/test_skill_ablation.py`                |
 | `skills/retro/scripts/`                         | `python3 -I tests/test_retro_sessions.py`                |
 | `skills/domain-modeling/scripts/`               | `python3 -I tests/test_anchors.py`                       |
 | `hooks/`, `lib/commands.py`                     | `tests/test_hooks.sh`                                    |

@@ -21,7 +21,9 @@ moment it is tagged, so each change goes through a PR and nothing is committed t
   only.
 - `evals/`: measurements of the agents themselves, run by hand when a model changes;
   [`reviewer-recall`](evals/reviewer-recall/README.md) replays known bugs through each reviewer,
-  [`ask-triage`](evals/ask-triage/README.md) the user's past rulings on found races and edge cases.
+  [`ask-triage`](evals/ask-triage/README.md) the user's past rulings on found races and edge cases,
+  [`skill-ablation`](evals/skill-ablation/README.md) whether a process skill helps an implementer
+  fix real bugs.
 - [`install.sh`](install.sh): run on the laptop, by the user. It links this repo at the stable path
   `~/.agents/workflow`, which is how a skill names a file here; each skill at
   `~/.agents/skills/<name>` (Codex) and `~/.claude/skills/<name>` (Claude Code); the harness
