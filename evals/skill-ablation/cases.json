@@ -1,0 +1,80 @@
+{
+  "repos": {
+    "mirana": {
+      "tests": [
+        {"match": "\\.workers\\.test\\.tsx?$", "run": ["pnpm", "test:workers"]},
+        {"match": "\\.test\\.tsx?$", "run": ["pnpm", "test:unit"]}
+      ],
+      "shared": ["/tmp/mirana-vitest.lock"]
+    },
+    "en-escena": {
+      "tests": [
+        {"match": "\\.db\\.test\\.tsx?$", "run": null},
+        {"match": "\\.test\\.tsx?$", "run": ["pnpm", "test:unit"]}
+      ],
+      "shared": []
+    }
+  },
+  "cases": [
+    {
+      "id": "en-escena-1363",
+      "repo": "en-escena",
+      "pr": 1363,
+      "issue": 1064,
+      "parent": "9f7375d90713a274546a333b75575ec036460be7",
+      "fix": "2b4d26d27bcd220efc3c5327ef23e9fdf5a69cf6",
+      "kind": "fix",
+      "size": "+17/-7, 2 files",
+      "hidden": ["app/features/portal/payments/list/view.test.tsx"],
+      "task": "Portal payments search does not find a payment by the number it displays.\n\nThe portal payments list filters the reference column on the raw number:\n\n```ts\n// app/features/portal/payments/list/view.tsx:56\nfilterValue: (row) => `${row.reference ?? \"\"} ${row.paymentNumber}`,\n```\n\nThe number is displayed zero-padded, and the admin list already matches the padded form (`app/features/admin/payments/list/server.ts:212`, `lpad(cast(paymentNumber as text), eventSequenceNumberDigits, '0')`). An academy that pastes the number it sees (`00042`) into its own search box finds nothing; only `42` matches.\n\nWhat to build: the portal filter matches the padded rendering (and keeps matching the raw number), using the same digits constant and formatter the display uses, not a second copy of the padding rule.\n\nAcceptance criteria:\n- Searching the portal payments list for a payment's displayed number finds it, covered by a test that fails today\n- Searching by the unpadded number still finds it"
+    },
+    {
+      "id": "en-escena-990",
+      "repo": "en-escena",
+      "pr": 990,
+      "issue": 988,
+      "parent": "11efb4e23efff19092be58d3a036bb2f442cb9e8",
+      "fix": "e3745772d2e2852d820b760c5824a1f34ef08b98",
+      "kind": "fix",
+      "size": "+155/-8, 2 files",
+      "hidden": ["app/root.error-boundary.test.ts"],
+      "exclude": ["never prints the developer text of an internal 404"],
+      "task": "Root error boundary: show the message a thrown Response carries, instead of the generic text.\n\nThe root `ErrorBoundary` in `app/root.tsx` ignores the message that loaders and actions put in a thrown `Response`, so every 404 and 403 in the app shows the same generic text.\n\nToday about 60 sites throw `new Response(\"No encontramos esa academia.\", { status: 404 })` or a message constant, plus the 403 from `throwForbidden()` in `app/lib/auth/internal-access.server.ts`. React Router turns that into an error response whose body is in `error.data` and whose `statusText` is empty. The boundary reads only `error.statusText`, so it falls back to \"La aplicación no pudo completar la solicitud.\"\n\nChange, in `ErrorBoundary` only:\n- For `isRouteErrorResponse(error)`, the description is `error.data` when it is a non-empty string, then `error.statusText` if non-empty, then the current generic text. Never render a non-string `error.data`: a JSON body must not print `[object Object]`.\n- Keep the titles as they are (\"Página no encontrada\" for 404, `Error ${status}` otherwise).\n- Leave the `error instanceof Error` branch alone.\n- Do not change the throw sites.\n\nExtract the message choice into a small pure function exported from `app/root.tsx`, `getErrorBoundaryCopy(error)`, returning `{ title, description }`, so it is unit-testable without rendering the router.\n\nAcceptance criteria:\n- A loader throwing `new Response(\"No encontramos esa academia.\", { status: 404 })` renders \"Página no encontrada\" with \"No encontramos esa academia.\" as the description\n- A thrown 403 with a message renders `Error 403` and that message\n- A thrown response with an empty body, or a non-string `data`, renders the generic description\n- Unit tests cover the three cases above plus an `Error` instance, in a test file next to `root.tsx`\n- `pnpm typecheck`, `pnpm lint` and `pnpm test:unit` pass"
+    },
+    {
+      "id": "mirana-341",
+      "repo": "mirana",
+      "pr": 341,
+      "issue": 340,
+      "parent": "32d28241153154e15229342fc9ad0dcad6069dec",
+      "fix": "1253df1a07ce15abb055d8cf3fe3b4fc87770ce3",
+      "kind": "fix",
+      "size": "+51/-7, 2 files",
+      "hidden": ["src/organization/appointments.workers.test.ts"],
+      "task": "Read a patient's history with more than 100 appointments.\n\nA patient's change history (`getPatientHistory`) reads the appointments its entries are about through an id array: `src/organization/patient-history.ts` (`appointmentContext`, `inArray(appointment.id, ids)`). It binds one parameter per appointment the patient's history mentions, so past about 100 the object's SQLite limit makes the query throw and the history page fails.\n\nThis is the likeliest real hit of the class: a regular patient reaches it on their own, say weekly therapy for two years.\n\nRead the appointments with a condition that binds no list, such as the patient's own id or a subquery over the audit entries, in place of `appointmentIds`. The practitioner, medical service and room lists in the same function are bounded by the organization's size and can stay.\n\nAcceptance criteria:\n- A patient whose history names more than 100 appointments gets their history, with each appointment entry's title and zones as today.\n- A test seeds past the limit, fails with \"too many SQL variables\" before the fix, and passes after it."
+    },
+    {
+      "id": "en-escena-1386",
+      "repo": "en-escena",
+      "pr": 1386,
+      "issue": 1383,
+      "parent": "fb0d027a4c6b4fed50b537dede6be9794542db47",
+      "fix": "8a33b4f9ba4fae62edc295c9b2cd10226d4e7143",
+      "kind": "symptom",
+      "size": "+44/-21, 3 files",
+      "hidden": ["app/components/shared/confirmation-dialog.test.tsx"],
+      "task": "Admin dancer and professor confirmations post nothing in a real browser.\n\nOn a dancer who isn't taking part in the event, `Archivar` → `¿Archivar al bailarín?` → `Archivar` closes the dialog, sends no request, and the dancer stays active. The professor detail page does the same. The jsdom tests pass, so CI doesn't catch it. Every page that confirms through the shared confirmation dialog should post.\n\nSteps to reproduce:\n1. Run `pnpm db:seed`, then sign in as `admin@enescena.local`.\n2. Open the detail page of a dancer who has no inscription in the active event.\n3. Open `⋯` → `Archivar`, then press `Archivar` in the confirmation.\n4. No POST appears in the network panel, and the dancer isn't archived.\n\nFix it, with a regression test that fails without the fix."
+    },
+    {
+      "id": "en-escena-1460",
+      "repo": "en-escena",
+      "pr": 1460,
+      "parent": "d474ecc2c834b5d35243f99dc337c849d8d3c54d",
+      "fix": "94e94f9fc188bbf9f55134d10dfdeddd61f41c48",
+      "kind": "symptom",
+      "size": "+130/-19, 2 files",
+      "hidden": ["app/components/shared/data-table.test.tsx"],
+      "task": "On the server-paginated admin lists (Coreografías, Bailarines, Profesores, Pagos, Comprobantes, Usuarios), picking or removing a filter makes its chip vanish and come back for as long as the list's loader takes to answer. It is visible in production: with the list's data requests slowed to 2 s, the chip is gone from about 150 ms to 1.8 s after the click.\n\nFix it, with a regression test that fails without the fix."
+    }
+  ]
+}
