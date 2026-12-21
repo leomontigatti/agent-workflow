@@ -60,8 +60,15 @@ MODEL_IDS = {name: id_.partition("/")[2] for name, id_ in
              model_ids.read(open(os.path.join(ROOT, "agents", "models.md"), encoding="utf-8").read()).items()}
 FAMILY = {"opus": "claude", "sonnet": "claude", "fable": "claude", "sol": "codex", "terra": "codex", "luna": "codex"}
 JUDGE_MODEL = MODEL_IDS["sonnet"]
-JUDGE = ["claude", "-p", "--model", JUDGE_MODEL, "--effort", "low",
-         "--no-session-persistence"]
+# The judge only reads its prompt and prints JSON: no tools, and none of the user's settings, hooks,
+# skills, MCP servers or auto memory, run outside any repo, so a change to the user's setup moves no
+# grade. The reviewer under test keeps the user's setup, as deployed. A manifest records JUDGE_ID,
+# never the bare model, so a grader from before the isolation refuses a directory this one graded.
+JUDGE_ID = f"{JUDGE_MODEL}, isolated"
+JUDGE_ENV = dict(os.environ, CLAUDE_CODE_DISABLE_AUTO_MEMORY="1")
+JUDGE = ["claude", "-p", "--model", JUDGE_MODEL, "--effort", "low", "--no-session-persistence",
+         "--setting-sources", "", "--strict-mcp-config", "--disable-slash-commands", "--tools", "",
+         "--"]  # --tools takes several values: the prompt grade() appends comes after --
 
 
 def command(family, model, prompt, wt, out, effort):
@@ -305,8 +312,8 @@ def grade(args):
     with open(os.path.join(out, ".lock"), "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         manifest = json.load(open(manifest_path))
-        if manifest.setdefault("judge", JUDGE_MODEL) != JUDGE_MODEL:
-            sys.exit(f"{out} was graded by {manifest['judge']}, the judge now is {JUDGE_MODEL}: use a new directory")
+        if manifest.setdefault("judge", JUDGE_ID) != JUDGE_ID:  # a bare model ran with the user's setup
+            sys.exit(f"{out} was graded by {manifest['judge']}, the judge now is {JUDGE_ID}: use a new directory")
         json.dump(manifest, open(manifest_path, "w"), indent=2)
     cases = {c["id"]: c for c in load_cases(None, setup_of(manifest)["cases"])}
     consult = manifest.get("kind") == "consult"
@@ -330,7 +337,7 @@ def grade(args):
                   f"<review>\n{text}\n</review>\n")
         try:
             run = subprocess.run(JUDGE + [prompt], capture_output=True, text=True, timeout=600,
-                                 stdin=subprocess.DEVNULL)
+                                 stdin=subprocess.DEVNULL, env=JUDGE_ENV, cwd=tempfile.gettempdir())
             verdict = json.loads(re.search(r"\{.*\}", run.stdout, re.S).group(0))
         except (subprocess.TimeoutExpired, AttributeError, ValueError):
             return name, "error"  # nothing saved: the next `grade` retries it
