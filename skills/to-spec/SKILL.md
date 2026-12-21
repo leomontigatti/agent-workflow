@@ -18,7 +18,7 @@ Read `docs/agents/issue-tracker.md` first: it says how this repo's tracker expre
 
 Check with the user that these seams match their expectations.
 
-3. Write the spec using the template below, then publish it as `docs/agents/issue-tracker.md` § Ticket operations says for a PRD, with a type label and the priority the user gave it (triaged means ready), or `needs-triage` when the user gave none.
+3. Write the spec using the template below, then publish it as `docs/agents/issue-tracker.md` § Ticket operations says for a PRD, with a type label and the priority the user gave it, or `needs-triage` when the user gave none.
 
 <spec-template>
 

@@ -15,40 +15,67 @@ SYNC = os.path.join(ROOT, "labels", "sync.py")
 with open(os.path.join(ROOT, "labels", "labels.json"), encoding="utf-8") as f:
     SHARED = [label for group in json.load(f)["groups"].values() for label in group]
 
-# The stub answers the four label commands the sync may run, on the labels in $GH_STATE, and
-# appends each call's argv to $GH_LOG.
+# The stub keeps the repo's labels in $GH_STATE and appends each call's argv to $GH_LOG. Like the
+# real gh, `label list` fails on a repo with no labels, and `api` answers 404 for a file the repo
+# lacks ($GH_REMOTE_EXTRAS holds the one it has). $GH_FAIL_CREATE names a label whose create fails.
 STUB = textwrap.dedent("""\
     #!/usr/bin/env python3
     import json, os, sys
     args = sys.argv[1:]
-    open(os.environ["GH_LOG"], "a").write(json.dumps(args) + "\\n")
-    state = json.load(open(os.environ["GH_STATE"]))
-    def opt(flag):
-        return args[args.index(flag) + 1] if flag in args else None
+    with open(os.environ["GH_LOG"], "a") as f:
+        f.write(json.dumps(args) + "\\n")
+    if args[0] == "api":
+        path = os.environ.get("GH_REMOTE_EXTRAS", "")
+        if not os.path.exists(path):
+            sys.exit("gh: Not Found (HTTP 404)")
+        print(open(path).read())
+        sys.exit(0)
+    with open(os.environ["GH_STATE"]) as f:
+        state = json.load(f)
+    group, verb, rest = args[0], args[1], args[2:]
+    if "--repo" in rest:
+        i = rest.index("--repo")
+        del rest[i:i + 2]
+    flags, positional, i = {}, [], 0
+    while i < len(rest):
+        if rest[i] == "--":
+            positional += rest[i + 1:]
+            break
+        if rest[i] in ("--name", "--color", "--description", "--limit", "--json"):
+            flags[rest[i]] = rest[i + 1]
+            i += 2
+            continue
+        if not rest[i].startswith("-"):
+            positional.append(rest[i])
+        i += 1
     def find(name):
         return next(l for l in state if l["name"].lower() == name.lower())
-    if args[:2] == ["label", "list"]:
+    if verb == "list":
+        if not state:
+            sys.exit("no labels found in o/r")
         print(json.dumps(state))
         sys.exit(0)
-    if args[:2] == ["label", "create"]:
-        if any(l["name"].lower() == args[2].lower() for l in state):
-            sys.exit("already exists")
-        state.append({"name": args[2], "color": opt("--color"), "description": opt("--description")})
-    elif args[:2] == ["label", "edit"]:
-        label = find(args[2])
-        label.update(name=opt("--name") or label["name"], color=opt("--color"), description=opt("--description"))
-    elif args[:2] == ["label", "delete"]:
-        state.remove(find(args[2]))
+    if verb == "create":
+        if positional[0] == os.environ.get("GH_FAIL_CREATE") or any(l["name"].lower() == positional[0].lower() for l in state):
+            sys.exit("could not create")
+        state.append({"name": positional[0], "color": flags["--color"], "description": flags["--description"]})
+    elif verb == "edit":
+        find(positional[0]).update(name=flags["--name"], color=flags["--color"], description=flags["--description"])
+    elif verb == "delete":
+        state.remove(find(positional[0]))
     else:
         sys.exit(f"unexpected: {args}")
-    json.dump(state, open(os.environ["GH_STATE"], "w"))
+    with open(os.environ["GH_STATE"], "w") as f:
+        json.dump(state, f)
 """)
 
 DEPENDABOT = [
     {"name": "dependencies", "color": "0366d6", "description": "Pull requests that update a dependency file"},
     {"name": "python:uv", "color": "2b67c6", "description": "Pull requests that update python:uv code"},
+    {"name": "security", "color": "ee0701", "description": "Pull requests that address a security vulnerability"},
 ]
 EXTRA = {"name": "source:app", "color": "006b75", "description": "Opened by the app"}
+WONTFIX = {"name": "wontfix", "color": "ffffff", "description": "This will not be worked on"}
 
 
 def write(path, text):
@@ -61,6 +88,14 @@ def lines(path):
         return f.read().splitlines()
 
 
+def label_file(labels):
+    return json.dumps({"groups": {"mine": labels}})
+
+
+def triples(labels):
+    return sorted((l["name"], l["color"].lower(), l["description"]) for l in labels)
+
+
 class Sync(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp()
@@ -71,24 +106,26 @@ class Sync(unittest.TestCase):
         os.chmod(gh, os.stat(gh).st_mode | stat.S_IEXEC)
         self.project = os.path.join(self.dir, "project")
         os.makedirs(os.path.join(self.project, ".github"))
+        subprocess.run(["git", "init", "-q", self.project], check=True)
         self.state = os.path.join(self.dir, "state.json")
         self.log = os.path.join(self.dir, "log")
         write(self.log, "")
         self.env = dict(os.environ, PATH=bin_dir + os.pathsep + os.environ["PATH"],
-                        GH_STATE=self.state, GH_LOG=self.log)
+                        GH_STATE=self.state, GH_LOG=self.log,
+                        GH_REMOTE_EXTRAS=os.path.join(self.dir, "remote-extras.json"))
 
     def live(self, labels):
         write(self.state, json.dumps(labels))
 
     def extras(self, labels):
-        write(os.path.join(self.project, ".github", "labels.json"), json.dumps({"groups": {"mine": labels}}))
+        write(os.path.join(self.project, ".github", "labels.json"), label_file(labels))
 
-    def run_sync(self, *args):
-        return subprocess.run(["python3", "-I", SYNC, *args], cwd=self.project, env=self.env,
+    def run_sync(self, *args, cwd=None):
+        return subprocess.run(["python3", "-I", SYNC, *args], cwd=cwd or self.project, env=self.env,
                               capture_output=True, text=True)
 
     def repo(self):
-        return sorted((l["name"], l["color"].lower(), l["description"]) for l in json.loads("\n".join(lines(self.state))))
+        return triples(json.loads("\n".join(lines(self.state))))
 
     def calls(self):
         return [json.loads(line) for line in lines(self.log)]
@@ -106,8 +143,13 @@ class Sync(unittest.TestCase):
         self.extras([EXTRA])
         result = self.run_sync()
         self.assertEqual(result.returncode, 0, result.stderr)
-        want = sorted((l["name"], l["color"], l["description"]) for l in [*SHARED, EXTRA, *DEPENDABOT])
-        self.assertEqual(self.repo(), want)
+        self.assertEqual(self.repo(), triples([*SHARED, EXTRA, *DEPENDABOT]))
+
+    def test_an_empty_repo_gets_the_whole_set(self):
+        self.live([])
+        result = self.run_sync()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.repo(), triples(SHARED))
 
     def test_a_label_differing_only_in_case_is_renamed_not_deleted(self):
         # A delete would strip the label from every issue that carries it.
@@ -116,42 +158,78 @@ class Sync(unittest.TestCase):
         self.assertNotIn("delete", [c[1] for c in self.mutations()])
         self.assertIn(("bug", "d73a4a", "Wrong behaviour today"), self.repo())
 
-    def test_dry_run_prints_the_plan_and_changes_nothing(self):
-        before = [{"name": "wontfix", "color": "ffffff", "description": "This will not be worked on"}]
-        self.live(before)
+    def test_a_label_whose_name_starts_with_a_dash_is_deleted(self):
+        self.live([*SHARED, {"name": "-old", "color": "ffffff", "description": "x"}])
+        result = self.run_sync()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.repo(), triples(SHARED))
+
+    def test_a_failed_create_leaves_every_label_it_would_delete(self):
+        self.live([WONTFIX])
+        self.env["GH_FAIL_CREATE"] = "bug"
+        self.assertNotEqual(self.run_sync().returncode, 0)
+        self.assertIn(triples([WONTFIX])[0], self.repo())
+
+    def test_dry_run_prints_each_create_and_delete_and_changes_nothing(self):
+        self.live([WONTFIX])
         result = self.run_sync("--dry-run")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.mutations(), [])
-        lines = result.stdout.splitlines()
-        self.assertIn("would delete wontfix", lines)
-        self.assertEqual(len([line for line in lines if line.startswith("would create ")]), len(SHARED))
+        self.assertEqual(self.repo(), triples([WONTFIX]))
+        want = sorted([f"would create {l['name']}" for l in SHARED] + ["would delete wontfix"])
+        self.assertEqual(sorted(result.stdout.splitlines()), want)
 
     def test_a_matching_repo_gets_no_change(self):
         self.live([*SHARED, *DEPENDABOT])
         self.assertEqual(self.run_sync().returncode, 0)
         self.assertEqual(self.mutations(), [])
 
-    def test_every_gh_call_names_the_repo_given(self):
-        self.live([{"name": "invalid", "color": "e4e669", "description": "This doesn't seem right"}])
-        self.assertEqual(self.run_sync("--repo", "o/r").returncode, 0)
-        self.assertTrue(self.calls())
-        for call in self.calls():
-            self.assertEqual(call[-2:], ["--repo", "o/r"], call)
+    def test_repo_names_every_label_call_and_takes_that_repos_extras(self):
+        # The checkout's own extras would delete the target's source:app and create source:local.
+        self.extras([{"name": "source:local", "color": "000000", "description": "Here only"}])
+        write(self.env["GH_REMOTE_EXTRAS"], label_file([EXTRA]))
+        self.live([EXTRA, {"name": "bug", "color": "000000", "description": "old"}, WONTFIX])
+        result = self.run_sync("--repo", "o/r")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.repo(), triples([*SHARED, EXTRA]))
+        label_calls = [c for c in self.calls() if c[0] == "label"]
+        self.assertEqual({c[1] for c in label_calls}, {"list", "create", "edit", "delete"})
+        for call in label_calls:
+            self.assertEqual(call[2:4], ["--repo", "o/r"], call)
+
+    def test_repo_without_an_extras_file_manages_the_shared_set_alone(self):
+        self.extras([EXTRA])
+        result = self.run_sync("--repo", "o/r", "--names")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(sorted(result.stdout.split()), sorted(l["name"] for l in SHARED))
+
+    def test_an_empty_repo_argument_is_refused_before_any_gh_call(self):
+        self.live([WONTFIX])
+        self.assertNotEqual(self.run_sync("--repo", "").returncode, 0)
+        self.assertEqual(self.calls(), [])
+        self.assertEqual(self.repo(), triples([WONTFIX]))
+
+    def test_a_run_from_a_subdirectory_reads_the_checkouts_extras(self):
+        os.mkdir(os.path.join(self.project, "sub"))
+        self.extras([EXTRA])
+        result = self.run_sync("--names", cwd=os.path.join(self.project, "sub"))
+        self.assertIn("source:app", result.stdout.split())
 
     def test_an_extra_reusing_a_shared_name_is_refused_before_any_gh_call(self):
-        self.live([])
+        self.live([WONTFIX])
         self.extras([EXTRA, {"name": "BUG", "color": "000000", "description": "Mine"}])
         result = self.run_sync()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("BUG is a shared label", result.stderr)
         self.assertEqual(self.calls(), [])
-        self.assertEqual(self.repo(), [])
+        self.assertEqual(self.repo(), triples([WONTFIX]))
 
     def test_an_extra_with_a_bad_colour_is_refused_before_any_gh_call(self):
-        self.live([])
+        self.live([WONTFIX])
         self.extras([{"name": "source:app", "color": "#006b75", "description": "Opened by the app"}])
         self.assertNotEqual(self.run_sync().returncode, 0)
         self.assertEqual(self.calls(), [])
+        self.assertEqual(self.repo(), triples([WONTFIX]))
 
     def test_names_lists_the_shared_set_and_the_extras_without_gh(self):
         self.extras([EXTRA])
@@ -160,17 +238,10 @@ class Sync(unittest.TestCase):
         self.assertEqual(sorted(result.stdout.split()), sorted([l["name"] for l in SHARED] + ["source:app"]))
         self.assertEqual(self.calls(), [])
 
-    def test_without_extras_the_shared_set_alone_is_managed(self):
-        self.live([{"name": "source:app", "color": "006b75", "description": "Opened by the app"}])
+    def test_a_label_the_extras_drop_is_deleted(self):
+        self.live([*SHARED, EXTRA])
         self.assertEqual(self.run_sync().returncode, 0)
-        self.assertNotIn("source:app", [name for name, _, _ in self.repo()])
-
-
-class SharedFile(unittest.TestCase):
-    def test_the_shared_file_passes_the_syncs_own_checks(self):
-        result = subprocess.run(["python3", "-I", SYNC, "--names"], cwd=tempfile.mkdtemp(),
-                                capture_output=True, text=True)
-        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.repo(), triples(SHARED))
 
 
 if __name__ == "__main__":
