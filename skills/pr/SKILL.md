@@ -134,10 +134,10 @@ A change too big for one review ships as a stack: each layer a PR whose base is 
 the bottom one on the default branch, linked on GitHub so CI evaluates every layer as if it
 targeted the default branch and its checks count. Open the layers bottom up with
 `pull_request_create`, `base` the layer below: T3 links each layer above the bottom into the
-stack. A layer whose result has no `stack` (its `note` says it is "not in a native stack"), or a
-chain opened outside T3, is linked with `gh stack link <pr> <pr> ...`, bottom to top. Each
-layer's body is written as above, for that layer alone, with one line on top naming its place
-(`Layer 2 of 3, on #<n>`).
+stack. A layer above the bottom whose result has no `stack` (its `note` says it is "not in a
+native stack"), or a chain opened outside T3, is linked with `gh stack link <pr> <pr> ...`,
+bottom to top. Each layer's body is written as above, for that layer alone, with one line on top
+naming its place (`Layer 2 of 3, on #<n>`).
 
 - **Merge** a stack in one operation: `pull_request_merge` on the top layer with `stack: true`,
   `method: "squash"` and its `expectedHeadSha` merges every layer below it too; outside T3, `gh
