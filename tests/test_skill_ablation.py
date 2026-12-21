@@ -1,7 +1,9 @@
 """Unit tests for evals/skill-ablation/run.py: what each arm can reach, and how a run is graded
 and judged against the README's preregistered rule."""
 
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import re
@@ -204,6 +206,25 @@ class Directory(unittest.TestCase):
             abl.workspace = old
         self.assertEqual(abl.records(out), [])
         self.assertIn("regrade", abl.records(out, errors=True)[0]["error"])
+
+
+class ReportModels(unittest.TestCase):
+    def test_a_model_left_out_reaches_neither_the_verdict_nor_the_expected_cases(self):
+        out = tempfile.mkdtemp()
+        for k in (1, 2, 3):
+            for arm in abl.ARMS:
+                abl.write_json(os.path.join(out, f"a.{arm}.opus.{k}.json"),
+                               {"case": "a", "arm": arm, "model": "opus", "skill": "tdd", "repeat": k,
+                                "passed": arm == "skill", "cost_usd": 1.0, "wall_s": 1, "usage": {}})
+        abl.write_json(os.path.join(out, "b.none.sol.1.error.json"),
+                       {"case": "b", "arm": "none", "model": "sol", "skill": "tdd", "error": "quota"})
+        printed = io.StringIO()
+        with contextlib.redirect_stdout(printed):
+            abl.report({"out": out, "models": "opus"})
+        self.assertIn("**verdict** | helps", printed.getvalue())
+        self.assertNotIn("sol", printed.getvalue().split("not in the verdict")[0])
+        with self.assertRaises(SystemExit):
+            abl.report({"out": out, "models": "sol"})
 
 
 class Grading(unittest.TestCase):

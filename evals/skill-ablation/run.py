@@ -685,13 +685,16 @@ def fmt(x, spec):
 def report(args):
     out = args["out"]
     # --models picks whose runs the verdict reads; the others stay on disk, counted only below.
-    keep = set(args["models"].split(",")) if args.get("models") else None
-    recs = [r for r in records(out) if keep is None or r["model"] in keep]
-    outside = len(records(out)) - len(recs)
+    keep = set(parse_models(args["models"], "medium")) if args.get("models") else None
+    finished = records(out)
+    recs = [r for r in finished if keep is None or r["model"] in keep]
+    outside = len(finished) - len(recs)
+    if finished and not recs:
+        sys.exit(f"no run in {out} is by --models {args['models']}")
     errors = [f for f in os.listdir(out) if f.endswith(".error.json")
               and not os.path.exists(os.path.join(out, f[:-len(".error.json")] + ".json"))
               and (keep is None or f.split(".")[2] in keep)]
-    everything = recs + records(out, errors=True)
+    everything = recs + [e for e in records(out, errors=True) if keep is None or e["model"] in keep]
     models = sorted({r["model"] for r in recs})
     print("| skill | model | arm | pass | per-repeat pass rate | mean cost | mean tokens | mean wall | "
           "mean tool calls | added a test |")
