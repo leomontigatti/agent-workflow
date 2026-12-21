@@ -131,13 +131,18 @@ the repository to track it.
 ## Stacked PRs
 
 A change too big for one review ships as a stack: each layer a PR whose base is the layer below,
-the bottom one on the default branch. Link the chain, bottom to top, with the `gh stack`
-extension (`gh stack link <pr> <pr> ...`), so CI evaluates every layer as if it targeted the
-default branch and its checks count. Each layer's body is written as above, for that layer
-alone, with one line on top naming its place (`Layer 2 of 3, on #<n>`).
+the bottom one on the default branch, linked on GitHub so CI evaluates every layer as if it
+targeted the default branch and its checks count. Open the layers bottom up with
+`pull_request_create`, `base` the layer below: T3 links each layer above the bottom into the
+stack. A layer above the bottom whose result has no `stack` (its `note` says it is "not in a
+native stack"), or a chain opened outside T3, is linked with `gh stack link <pr> <pr> ...`,
+bottom to top. Each layer's body is written as above, for that layer alone, with one line on top
+naming its place (`Layer 2 of 3, on #<n>`).
 
-- **Merge** a stack with `gh stack merge <stack> --squash`, bottom up, in one operation. It
-  refuses unless every layer is green and the stack is linear.
+- **Merge** a stack in one operation: `pull_request_merge` on the top layer with `stack: true`,
+  `method: "squash"` and its `expectedHeadSha` merges every layer below it too; outside T3, `gh
+  stack merge <stack> --squash`, which refuses unless every layer is green and the stack is
+  linear. Bring the stack to that state before either: `stack: true` is untried on a non-linear one.
 - **Linearity** breaks when the base moves or a lower layer gets a commit after the layer above
   branched. `gh stack rebase` and `gh stack push` restore it; the push force-pushes every rebased
   branch, so it waits for the user's sign-off. Never merge a branch into a layer by hand: a merge

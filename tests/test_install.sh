@@ -81,5 +81,10 @@ if [ -z "$out" ]; then ok "install hook is silent after install"; else bad "inst
 rm -r "$copy/skills/new-skill"
 out="$("$hook")"
 if grep -q "new-skill" <<<"$out"; then ok "install hook reports a removed skill"; else bad "install hook reports a removed skill"; fi
+# update.sh runs install.sh after a release drops a skill: one run removes both harnesses' links.
+"$copy/install.sh" >/dev/null
+if [ ! -L "$HOME/.agents/skills/new-skill" ] && [ ! -L "$HOME/.claude/skills/new-skill" ]; then ok "install removes a removed skill's links"; else bad "install removes a removed skill's links"; fi
+out="$("$hook")"
+if [ -z "$out" ]; then ok "install hook is silent after the removal"; else bad "install hook is silent after the removal: $out"; fi
 
 exit "$fail"

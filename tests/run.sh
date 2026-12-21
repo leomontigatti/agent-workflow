@@ -13,7 +13,7 @@ echo "== shellcheck"
 shellcheck install.sh update.sh hooks/*.sh tests/*.sh skills/*/scripts/*.sh
 
 echo "== python syntax"
-python3 -m py_compile skills/*/scripts/*.py lib/*.py tests/*.py evals/*/*.py
+python3 -m py_compile skills/*/scripts/*.py labels/*.py lib/*.py tests/*.py evals/*/*.py
 
 for t in tests/test_*.py; do
   echo "== $t"

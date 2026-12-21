@@ -93,17 +93,24 @@ class GradeJudge(unittest.TestCase):
 
     def test_the_first_grading_records_the_judge(self):
         manifest = self.graded({"models": {}, "prompts": {}, "runs": []})
-        self.assertEqual(manifest["judge"], recall.MODEL_IDS["sonnet"])
+        self.assertEqual(manifest["judge"], recall.MODEL_IDS["sonnet"] + ", isolated")
 
     def test_verdicts_without_a_recorded_judge_are_taken_as_the_current_judges(self):
         manifest = self.graded({"models": {}, "prompts": {}, "runs": []}, files=["c.opus.1.md", "c.opus.1.json"])
-        self.assertEqual(manifest["judge"], recall.MODEL_IDS["sonnet"])
+        self.assertEqual(manifest["judge"], recall.MODEL_IDS["sonnet"] + ", isolated")
 
     def test_a_different_judge_is_refused_and_named(self):
         with self.assertRaises(SystemExit) as cm:
             self.graded({"models": {}, "prompts": {}, "runs": [], "judge": "claude-sonnet-1"})
         self.assertIn("claude-sonnet-1", str(cm.exception))
         self.assertIn(recall.MODEL_IDS["sonnet"], str(cm.exception))
+
+    def test_a_directory_graded_with_the_users_setup_is_refused(self):
+        # Before the judge ran isolated, `grade` recorded its model alone.
+        before = {"models": {}, "prompts": {}, "runs": [], "judge": recall.MODEL_IDS["sonnet"]}
+        with self.assertRaises(SystemExit) as cm:
+            self.graded(before)
+        self.assertIn(recall.MODEL_IDS["sonnet"] + ", isolated", str(cm.exception))
 
 
 class Manifest(unittest.TestCase):

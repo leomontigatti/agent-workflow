@@ -6,9 +6,9 @@ disable-model-invocation: true
 
 # Implement a spec
 
-The argument is a PRD issue number whose sub-issues `/to-tickets` filed. The goal is every
-sub-issue built, merged onto this thread's branch, which is the **integration branch**, and one
-PR that closes the chain, reviewed and babysat once.
+The argument is a PRD issue number whose sub-issues the `to-tickets` skill filed. The goal is
+every sub-issue built, merged onto this thread's branch, which is the **integration branch**, and
+one PR that closes the chain, reviewed and babysat once.
 
 The sub-issues are a **task graph**, not a list: their blocking edges decide what can start, and
 the **frontier** is every open ticket whose blockers have all merged onto the integration branch.

@@ -1,0 +1,74 @@
+{
+  "groups": {
+    "triage": [
+      {
+        "name": "needs-triage",
+        "color": "aaaaaa",
+        "description": "Not looked at yet: triage gives it a priority and a type"
+      },
+      {
+        "name": "question",
+        "color": "d876e3",
+        "description": "A decision the maintainer owes before work can go on"
+      }
+    ],
+    "priority": [
+      {
+        "name": "priority:urgent",
+        "color": "b60205",
+        "description": "Drop what you are doing for it; the project's issue tracker doc says what counts"
+      },
+      {
+        "name": "priority:next",
+        "color": "d93f0b",
+        "description": "The short list to pull from next (keep to ~15)"
+      },
+      {
+        "name": "priority:later",
+        "color": "fbca04",
+        "description": "Worth doing, no blocker, not scheduled"
+      },
+      {
+        "name": "priority:parked",
+        "color": "c5def5",
+        "description": "Deliberately not now; the issue names its wake-up trigger"
+      }
+    ],
+    "type": [
+      {
+        "name": "bug",
+        "color": "d73a4a",
+        "description": "Wrong behaviour today"
+      },
+      {
+        "name": "enhancement",
+        "color": "a2eeef",
+        "description": "New capability or UX"
+      },
+      {
+        "name": "refactor",
+        "color": "5319e7",
+        "description": "Internal structure, no behaviour change"
+      },
+      {
+        "name": "chore",
+        "color": "bfd4f2",
+        "description": "Dependencies, tooling, CI, docs or operations"
+      }
+    ],
+    "gates": [
+      {
+        "name": "allow-test-edits",
+        "color": "b60205",
+        "description": "Maintainer only: lets this PR delete or weaken tests on main"
+      }
+    ],
+    "source": [
+      {
+        "name": "source:architecture-review",
+        "color": "c2e0c6",
+        "description": "A PRD the scheduled architecture review filed"
+      }
+    ]
+  }
+}

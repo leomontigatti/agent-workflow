@@ -6,8 +6,8 @@
       "branch": "main",
       "paths": ["pstack/**"],
       "license": "MIT, Copyright (c) 2026 Lauren Tan (pstack/LICENSE)",
-      "reviewed": "0a7e681e52d45436846fd182ca728e7d5b5f7435",
-      "reviewedAt": "2026-12-14"
+      "reviewed": "6e5454d3122958dd6a90e7299668a37cf2440ec3",
+      "reviewedAt": "2026-12-21"
     },
     {
       "id": "mattpocock-skills",
@@ -15,8 +15,8 @@
       "branch": "main",
       "paths": ["skills/**"],
       "license": "MIT, Copyright (c) 2026 Matt Pocock (LICENSE)",
-      "reviewed": "dc4eb4d7e5e8c7a6720fb10d7823984ad11b49bf",
-      "reviewedAt": "2026-12-14"
+      "reviewed": "6634aff3416b6cd9cc6ac825ab68349096ff35eb",
+      "reviewedAt": "2026-12-21"
     },
     {
       "id": "mattpocock-docs",
@@ -24,8 +24,8 @@
       "branch": "main",
       "paths": ["docs/**"],
       "license": "MIT, Copyright (c) 2026 Matt Pocock (LICENSE)",
-      "reviewed": "dc4eb4d7e5e8c7a6720fb10d7823984ad11b49bf",
-      "reviewedAt": "2026-12-14"
+      "reviewed": "6634aff3416b6cd9cc6ac825ab68349096ff35eb",
+      "reviewedAt": "2026-12-21"
     },
     {
       "id": "gentle-ai",
@@ -33,8 +33,8 @@
       "branch": "main",
       "paths": ["skills/**", "docs/trigger-rules.md", "docs/usage.md", "docs/review-integration.md", "docs/work-continuity.md", "internal/assets/skills/_shared/**", "internal/assets/opencode/agents/**"],
       "license": "MIT, Copyright (c) 2025 Gentleman Programming (LICENSE)",
-      "reviewed": "16285a75b0058a8adbd56e2a3d1b26292ead7a04",
-      "reviewedAt": "2026-12-14"
+      "reviewed": "ea03701d1b352667ffb129846b79c7a2354f8f34",
+      "reviewedAt": "2026-12-21"
     },
     {
       "id": "engram",
@@ -42,8 +42,8 @@
       "branch": "main",
       "paths": ["skills/**", "docs/AGENT-SETUP.md"],
       "license": "MIT, Copyright (c) 2026 Alan Buscaglia (LICENSE)",
-      "reviewed": "b5356a1b067972a932628d686f9b0f6cfd3b1294",
-      "reviewedAt": "2026-12-14"
+      "reviewed": "f575a0bbf96fb61a01fa94e8f59642d67cdc544c",
+      "reviewedAt": "2026-12-21"
     },
     {
       "id": "tstack",
@@ -60,8 +60,8 @@
       "branch": "main",
       "paths": [".oxlintrc.json", "CODING_STANDARDS.md", "docs/FRONTEND_STATE.md", "scripts/check-*.ts", ".husky/pre-commit"],
       "license": "none (no LICENSE file): ideas in our own words only, no text carried over",
-      "reviewed": "1ebc75cf805d598ae5cceb5abdcf7c9db8e0dbb4",
-      "reviewedAt": "2026-12-14"
+      "reviewed": "1b147aa5d1901f878f5e5d92f014842ddb90301b",
+      "reviewedAt": "2026-12-21"
     },
     {
       "id": "agent-browser",
@@ -69,8 +69,8 @@
       "branch": "main",
       "paths": ["CHANGELOG.md", "docs/content/docs/network.mdx", "skills/**"],
       "license": "Apache-2.0, Copyright 2025 Vercel Inc. (LICENSE; no NOTICE file)",
-      "reviewed": "d0f06133e8e30f699c6ac7d435e4dd04c899beea",
-      "reviewedAt": "2026-12-14"
+      "reviewed": "04a1760c08d130cb8d2da1073d1f9cb5a7b6503d",
+      "reviewedAt": "2026-12-21"
     },
     {
       "id": "research-sources",
@@ -80,8 +80,8 @@
       "license": "MIT, Copyright (c) 2026 Samuel Zhang (LICENSE)",
       "tool": "rsrc",
       "pin": "e8d2b62820f7ce3b137705cf0ac1f47b52b02395",
-      "reviewed": "6f4291e43ce9df1e860dd84a26e578b02fa2f7ff",
-      "reviewedAt": "2026-12-14"
+      "reviewed": "2394fc608b956dcd0251022fa181a072172d422c",
+      "reviewedAt": "2026-12-21"
     },
     {
       "id": "addy-skills",
@@ -89,8 +89,8 @@
       "branch": "main",
       "paths": ["skills/**", "evals/README.md"],
       "license": "MIT, Copyright (c) 2025 Addy Osmani (LICENSE)",
-      "reviewed": "57d90c8b288b6d87787e6451f24af6e095ef4488",
-      "reviewedAt": "2026-12-05"
+      "reviewed": "6d9652ef3c1d10676d2bd61284e66c86cd3c6b41",
+      "reviewedAt": "2026-12-21"
     }
   ]
 }

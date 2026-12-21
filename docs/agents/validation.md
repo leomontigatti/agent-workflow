@@ -23,6 +23,7 @@ script's test with the shellcheck and a syntax check, as CI's `scripts` job does
 | `skills/t3-update-review/scripts/`              | `python3 -I tests/test_t3_changes.py`                    |
 | `lib/parts.py`                                  | `python3 -I tests/test_parts.py` and its importers' tests |
 | `lib/chart.py`                                  | `python3 -I tests/test_chart.py` and `tests/test_reviewer_recall.py` |
+| `labels/`                                       | `python3 -I tests/test_labels.py`                        |
 | `evals/reviewer-recall/`                        | `python3 -I tests/test_reviewer_recall.py`               |
 | `evals/skill-ablation/`                         | `python3 -I tests/test_skill_ablation.py`                |
 | `skills/retro/scripts/`                         | `python3 -I tests/test_retro_sessions.py`                |
