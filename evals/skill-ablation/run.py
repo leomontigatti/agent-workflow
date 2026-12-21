@@ -13,7 +13,7 @@ Usage, from anywhere:
   python3 -I run.py run   [--models opus,sol] [--repeats 3] [--cases id,id] [--arms none,skill]
                           [--effort medium] [--jobs 2] [DIR]
   python3 -I run.py regrade DIR                            grade DIR's runs again from their saved diffs
-  python3 -I run.py report DIR
+  python3 -I run.py report [--models opus] DIR             only these models' runs reach the verdict
 
 `plan` prints the run count and a cost estimate (from DIR's finished runs when it has some) and
 runs nothing. `run` skips a run already on disk, so a stopped run resumes. DIR defaults to
@@ -684,9 +684,13 @@ def fmt(x, spec):
 
 def report(args):
     out = args["out"]
-    recs = records(out)
+    # --models picks whose runs the verdict reads; the others stay on disk, counted only below.
+    keep = set(args["models"].split(",")) if args.get("models") else None
+    recs = [r for r in records(out) if keep is None or r["model"] in keep]
+    outside = len(records(out)) - len(recs)
     errors = [f for f in os.listdir(out) if f.endswith(".error.json")
-              and not os.path.exists(os.path.join(out, f[:-len(".error.json")] + ".json"))]
+              and not os.path.exists(os.path.join(out, f[:-len(".error.json")] + ".json"))
+              and (keep is None or f.split(".")[2] in keep)]
     everything = recs + records(out, errors=True)
     models = sorted({r["model"] for r in recs})
     print("| skill | model | arm | pass | per-repeat pass rate | mean cost | mean tokens | mean wall | "
@@ -723,6 +727,8 @@ def report(args):
                              f"{sum(1 for r in rs if r.get('passed') is not None and not r.get('leaks'))}")
         print(f"| {case} | " + " | ".join(cells) + " |")
     leaked = [f"{r['case']}.{r['arm']}.{r['model']}.{r['repeat']}" for r in recs if r.get("leaks")]
+    if outside:
+        print(f"\nnot in the verdict: {outside} runs of models outside --models {args['models']}")
     if leaked or errors:
         print(f"\nleft out: {len(leaked)} leaked ({', '.join(leaked)}), {len(errors)} infrastructure errors")
 
