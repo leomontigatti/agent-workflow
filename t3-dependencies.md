@@ -164,6 +164,16 @@ T3 source paths below are in pingdotgg/t3code.
   (#53508, 0.1.16-nightly.20261211.6068), and a large worktree no longer fails with "Git output
   exceeded 1000000 bytes" (#52078, 20261212.6091). The merge rule still needs
   `baseRef === defaultBranch` (`storage-cleanup-stack-layers`).
+  In 0.1.17-nightly.20261214.6195 → 0.1.18-nightly.20261221.6559 (reviewed 2026-12-21): a worktree
+  whose branch ref was deleted (HEAD left unborn) is kept with "branch ref is missing" instead of
+  failing every run (pingdotgg/t3code#58037, 20261217.6360); `git branch -d`, which THREADS.md
+  uses, refuses a checked-out branch, so our flow never gets there. A manual `/compact` on a
+  thread whose worktree was removed no longer recreates it: the run fails until a message is sent
+  (#57791, #58922; `ProviderTurnStartService.ts`), and a normal message still recreates it from
+  the branch (`restoreMissingWorktree.ts`, unchanged). Manual removal refuses a checkout a live or
+  archived thread still uses (#59129; automatic cleanup keeps its rules), a task folder whose PR
+  merged in a tracked repository is removed (#57513), and a nested bare-repository fixture tracked
+  in the checkout no longer blocks removal (#58525).
 - **Used by:** `skills/implement/THREADS.md` ("Leaving a worktree behind is fine");
   `skills/implement-spec/SKILL.md` § 3 step 4 (the optional removal)
   Since 2026-10-16 the user also runs `worktreeAfterDays: 5`, `worktreeSettledAfterDays: 5`,
@@ -307,6 +317,12 @@ T3 source paths below are in pingdotgg/t3code.
   included. Since #48739 the thread settles on merge only when "Auto-settle merged threads"
   (`sidebarAutoSettleOnMerge`, default on) is on; the laptop keeps it `false` on purpose (the user,
   2026-12-07), so a merged PR does not settle its thread here.
+  In 0.1.17-nightly.20261214.6195 → 0.1.18-nightly.20261221.6559 (reviewed 2026-12-21): merging an
+  unrelated PR no longer settles a thread: only PRs created in the thread, linked by the user, or
+  matched to the checkout by PR identity settle it (pingdotgg/t3code#55550, 20261214.6214);
+  relinking an already-linked PR refreshes its state on a settled thread (#59244), and snoozed
+  threads settle when their PR merges or closes (#58669). Auto-settle stays off here, so nothing
+  changes today.
 - **Used by:** `skills/implement/THREADS.md` ("One thread, one branch, one PR");
   `skills/implement/FINISH.md` § 7; `skills/implement-spec/SKILL.md` § 3 step 3
 - **Breaks if:** the tool is renamed or removed, stops taking a URL, or stops showing status or
@@ -356,6 +372,12 @@ T3 source paths below are in pingdotgg/t3code.
   a `t3_thread_send` to it fails `thread_not_sendable`; since #52085 (20261210.5992) a send to a
   thread waiting on a question is refused with the request id to answer through
   `t3_pending_request`. Threads also gain `waitingForInput` and `pendingQuestionRequestIds`.
+  In 0.1.17-nightly.20261214.6195 → 0.1.18-nightly.20261221.6559 (reviewed 2026-12-21): a
+  `t3_thread_list` page stops before 30,000 bytes of JSON and `nextCursor` points at the first
+  thread left out, so a page can hold fewer than `limit` rows (pingdotgg/t3code#58240,
+  20261217.6373); THREADS.md reads only `currentThreadId`, and en-escena's sweep already follows `nextCursor`. The list takes `archived: true`
+  (rows then carry `archivedAt`; #61511, 0.1.18-nightly.20261221.6559) and `clientRequestId` to
+  find one's own launch (#57518, 20261218.6418).
 - **Used by:** `skills/implement/THREADS.md` ("A lost context is recovered from T3", "One thread,
   one branch, one PR")
 - **Breaks if:** `currentThreadId` is dropped from the list result, a thread's timeline stops
@@ -451,6 +473,11 @@ T3 source paths below are in pingdotgg/t3code.
   keep-awake holds while a watch waits on running checks, so a laptop no longer sleeps through
   them (#53574, 0.1.16-nightly.20261211.6068); `unwatch_pull_request` returns `snoozedUntil` and
   a `next` hint when the thread stays snoozed (#52266, 20261210.6004).
+  In 0.1.17-nightly.20261214.6195 → 0.1.18-nightly.20261221.6559 (reviewed 2026-12-21): for 30 s
+  after a push a watch that still sees the previous commit keeps waiting instead of waking on its
+  stale result (pingdotgg/t3code#57390, 20261216.6329). when Stop ends the thread's PR watches, the next turn is now told which ones (#57713, 20261216.6339; `stoppedPullRequestWatchesNote` in
+  `ProviderTurnStartService.ts`). Watch dispatch is serialized and settle-after-run checks new watches atomically
+  (#59534, #59553).
 - **Used by:** `skills/babysit-pr/SKILL.md` § 2 and § 5; `skills/implement/FINISH.md` § 7;
   `skills/implement/THREADS.md` ("A launched thread reports to its own inbox");
   `skills/fan-out/SKILL.md` § 4
@@ -590,6 +617,15 @@ T3 source paths below are in pingdotgg/t3code.
   never read is delivered again (#51994, 20261210.5992). For a task on a linked environment
   `latestTerminalSummary` is null, the answer only in `summary` (#54321), and the result carries
   its `options` (#53983).
+  In 0.1.17-nightly.20261214.6195 → 0.1.18-nightly.20261221.6559 (reviewed 2026-12-21): T3's
+  injected rule no longer forbids `t3_thread_send` for re-checks: "Start a new `delegate_task` by
+  default for reviews and re-checks", and a reviewer may be continued with `t3_thread_send` when
+  the user wants to keep it (pingdotgg/t3code#54356, 20261218.6431;
+  `orchestrationInstructions.ts`). The default matches `skills/implement/REVIEW.md`'s new reviewer
+  per fix round, which stays. A Claude child's task now waits for its wake after a background
+  Agent ends, so `summary` is the final report, not an interim one (#57071, 20261216.6303), and a
+  completion wake that fails before delivery is retried instead of leaving the parent waiting
+  (#59705, 20261218.6444).
 - **Used by:** `agents/models.md` § Reaching each model; `skills/code-review/SKILL.md` § Spawning
   a reviewer; `skills/lifetime-audit/SKILL.md` steps 3 and 5 (one judge per slice, one prover per
   ask); `agents/reviewer.md`;
@@ -789,6 +825,12 @@ T3 source paths below are in pingdotgg/t3code.
   (skips when no source changed a watched path). Each script exits 10 for a skip, and
   `[ $? -ne 10 ]` turns any other code, a crash's included, into a run. Whether a gated skip
   shows in `lastRunStatus` is unread.
+  In 0.1.17-nightly.20261214.6195 → 0.1.18-nightly.20261221.6559 (reviewed 2026-12-21): a server
+  stop during a scheduled dispatch leaves the run `running`, and startup recovery re-sends it
+  only when no dispatch receipt shows it was accepted (pingdotgg/t3code#60177, 0.1.18-nightly.20261219.6491); a restart no longer runs
+  tomorrow's fixed-time task today (#56229). `schedule_task` gains `sendMode` (`queue`, the
+  default, or `auto`, which steers a bound thread's long turn; #52176); our tasks are unbound, so
+  it does not apply.
 - **Used by:** `skills/upstream-review/SKILL.md` § Cadence; `skills/t3-update-review/SKILL.md`
   § Cadence; `skills/test-audit/SKILL.md` § Cadence
 - **Would improve if:** T3 deletes a `once` task after it runs, or deletes a thread's bound tasks
@@ -878,6 +920,16 @@ T3 source paths below are in pingdotgg/t3code.
   on a merge-queue branch, enqueues the PR (#53898, 0.1.16-nightly.20261212.6091). The PR and CI
   tools work in a thread whose project has no recognised remote, through the thread's linked PR
   (#55398, 0.1.17-nightly.20261214.6195); `pull_request_read` comments carry `editedAt` (#54708).
+  In 0.1.17-nightly.20261214.6195 → 0.1.18-nightly.20261221.6559 (reviewed 2026-12-21):
+  `pull_request_create` links a layer into a native GitHub stack by default when its base is
+  another open PR's branch, with the same stacks endpoints `gh stack link` calls; `stack: false`
+  opts out, and the result carries `stack` (`number`, `url`, `numbers` bottom to top)
+  (pingdotgg/t3code#57042, 20261216.6303). `pull_request_merge stack: true` links a plain chain
+  first, then merges every layer in one call. `pull_request_read`'s `checks.passed` counts only
+  `success`; `skipped` and `neutral` come apart when nonzero (#60199,
+  0.1.18-nightly.20261219.6478). `watch_pull_request`, `unwatch_pull_request` and
+  `unlink_pull_request` take a bare PR number (#56341). A push stopped by a pre-push hook says so
+  (`push_hook_failed`; #56389).
 - **Used by:** `skills/implement/FINISH.md` § 7; `skills/pr/SKILL.md`;
   `skills/implement-spec/SKILL.md` § 3 step 3 and § 4 step 6; `skills/babysit-pr/SKILL.md` §§ 2,
   4 and 4c and `triage.md`; `hooks/check-review-record.sh` and `install.sh` (the PreToolUse
@@ -886,8 +938,8 @@ T3 source paths below are in pingdotgg/t3code.
 - **Breaks if:** a tool is renamed or loses one of those fields, `pull_request_create` stops
   linking, `pull_request_merge` stops refusing a moved head, or the server's tool names stop
   ending in `pull_request_create` and `pull_request_update`, so the hook no longer runs.
-  `pull_request_merge`'s `stack: true` is not used: whether it sees a `gh stack` stack as
-  `native` is unverified, so stacks merge with `gh stack merge`.
+  `pull_request_merge`'s `stack: true` is not used yet: stacks merge with `gh stack merge`
+  (`pr-stack-native` proposes the switch).
 
 ### t3-ci-tools
 
@@ -916,6 +968,11 @@ T3 source paths below are in pingdotgg/t3code.
 - **Relies on:** `t3_environment_read` returns `machine.pressure` with `memory`, `cpu`, `io` and
   `disk`: "`none` is fine even when busy; `elevated` slows agents; `severe` stalls or fails them"
   (`apps/server/src/mcp/toolkits/environment/tools.ts`, a sibling of pingdotgg/t3code#45175).
+  In 0.1.17-nightly.20261214.6195 → 0.1.18-nightly.20261221.6559 (reviewed 2026-12-21): `cpu`
+  follows CPU pressure only and `io` disk waits; on Linux a mild memory stall no longer counts
+  while the host has at least 10% RAM available and agents use under 90% of their limit
+  (pingdotgg/t3code#58649, 20261217.6386). "Severe warnings … unchanged"; the field and its levels
+  are unchanged.
 - **Used by:** `skills/implement-spec/SKILL.md` § 2 (holds the frontier while memory is
   `severe`)
 - **Breaks if:** the field moves or its levels change; unmeasured whether `severe` is reached
@@ -935,6 +992,11 @@ T3 source paths below are in pingdotgg/t3code.
   coordinator ends its turn after launching and reads `output` on each wake. The wake is best
   effort: nothing is stored, so a restart or a lost link drops it, it gives up after 24 hours,
   and an archived caller is not woken; fan-out reads every child before its last report.
+  In 0.1.17-nightly.20261214.6195 → 0.1.18-nightly.20261221.6559 (reviewed 2026-12-21): with
+  `notifyOnCompletion`, the notice is steered into a caller that stays in its turn when the
+  provider can take it (Claude and Codex), instead of waiting for the turn to end
+  (pingdotgg/t3code#60353, 0.1.18-nightly.20261219.6491); it carries `launchedThreadId` in its
+  source.
 - **Used by:** `skills/fan-out/SKILL.md` §§ 2, 3 and 4
 - **Breaks if:** `outputSchema` or `untilOutput` is dropped, or `t3_submit_output` is renamed;
   then fan-out reads the child's reply with `t3_thread_read`. `notifyOnCompletion` is dropped or
@@ -1007,6 +1069,14 @@ T3 source paths below are in pingdotgg/t3code.
   started run failed, and the scheduled tasks a thread read lists carry `lastRunError`;
   `list_scheduled_tasks` takes a `scheduledTaskId` (#27716) and returns a webhook URL only on
   creation. A run that completes without its report is still `succeeded`.
+  In 0.1.17-nightly.20261214.6195 → 0.1.18-nightly.20261221.6559 (reviewed 2026-12-21): the
+  scheduler now follows a run until it ends, with no 24-hour limit (`watchRunOutcome` in
+  `ScheduledTaskService.ts`), and the Settings row reads Running until the run's turn ends
+  (`lastRunInProgress`; pingdotgg/t3code#56811, 20261215.6288). The MCP task rows show `running`
+  for a stored `succeeded` while the run is queued or in progress (`lastRunQueued`,
+  `lastRunInProgress`, in `OrchestratorMcpService.ts` and `toolkits/thread/handlers.ts` at
+  0.1.18-nightly.20261221.6559), though #56811 itself left them `succeeded`. A completed run without its report or PR is still `succeeded`, so the condition
+  stays unmet.
 - **Watch:** PR pingdotgg/t3code#23131 (scheduled runs record how their turn ended) closed
   unmerged on 2026-11-22; a completed run without its result has no open issue or PR of its own
 
@@ -1416,6 +1486,28 @@ T3 source paths below are in pingdotgg/t3code.
   the file and the procedure stays in the skill. If `daily` ever catches up a missed slot, the
   claim step shrinks to a weekday check (watch `apps/server/src/mcp/toolkits/workflow/tools.ts`).
 
+### pr-stack-native
+
+- **Workaround:** a stack is linked and merged with the `gh stack` extension, outside T3's PR
+  tools: `gh stack link <pr> <pr> ...` after the layers open, `gh stack merge <stack> --squash`
+  to land it.
+- **Used by:** `skills/pr/SKILL.md` § Stacked PRs; `skills/babysit-pr/SKILL.md` (a stack's layers
+  are never merged one by one); `t3-pr-tools` (Breaks if: `stack: true` not used).
+- **Met in** 0.1.17-nightly.20261216.6303 (pingdotgg/t3code#57042, merged 2026-12-15):
+  `pull_request_create` links a layer into a native GitHub stack by default when its base is
+  another open PR's branch, extending the stack the layer below tops or creating one, with the
+  endpoints and payloads of `gh stack link`'s own client (`githubStackLink.ts`); a link failure
+  leaves the PR open with a `note`, and the result reports `stack` (`number`, `url`, `numbers`).
+  `pull_request_merge` with `stack: true` and `expectedHeadSha` pins every layer's head, links a
+  plain chain first if needed, and merges the layers in one operation; the PR's author verified
+  both live on GitHub. Not yet tried here: whether `gh stack link` on layers T3 already linked is
+  a no-op, and whether `stack: true` refuses a non-linear stack as `gh stack merge` does.
+- **Adopting means:** `pr` § Stacked PRs opens each layer with `pull_request_create` (base = the
+  layer below) and drops the separate `gh stack link`, keeping it only for a chain opened outside
+  T3; the merge becomes `pull_request_merge` with `stack: true` and the top layer's
+  `expectedHeadSha`, so the hook and the review record see it like any other merge. `gh stack
+  rebase` and `gh stack push` stay for linearity. First try it on one real stack.
+
 ## Tools considered
 
 T3 tools no skill uses, each judged once by the update review (step 7): the reason it stays
@@ -1452,3 +1544,5 @@ unused. A tool listed here leaves `unused-tools.md`; reopen one by deleting its 
   2026-12-14; each project's `docs/agents/issue-tracker.md` names its tracker's commands, and
   `gh` also does the sub-issues, blockers, body edits and close reasons these lack.
 - `unlink_issue`, `unlink_pull_request`: no skill undoes a link.
+- `t3_widget_set`, `t3_widget_list`, `t3_widget_delete`: the user's phone Home Screen widget
+  (new in 0.1.18, behind the `home_widgets` flag); no workflow shows anything there.
