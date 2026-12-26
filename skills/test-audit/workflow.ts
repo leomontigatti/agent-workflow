@@ -9,7 +9,7 @@
 import { execFile } from "node:child_process";
 import { homedir } from "node:os";
 
-const { workflow, step, agent, skip, title, tags, every, store, Tick } = T3;
+const { workflow, step, agent, skip, sleep, title, tags, every, store, Tick } = T3;
 
 const HOME = homedir();
 const WINDOW = `${HOME}/.agents/workflow/skills/test-audit/scripts/window.py`;
@@ -24,7 +24,7 @@ const PROJECTS = [
 const claimed = store.entry("test-audit/claimed-week", Schema.String);
 
 const Window = Schema.Struct({
-  due: Schema.Boolean,
+  due: Schema.NullOr(Schema.Boolean), // null: the gate could not answer
   lines: Schema.NullOr(Schema.Number),
   why: Schema.String,
 });
@@ -33,8 +33,8 @@ const Audit = Schema.Struct({ prUrl: Schema.NullOr(Schema.String), summary: Sche
 
 // Local-time ISO week and whether its slot (Monday 11:00) has passed. The days are counted in UTC,
 // so a daylight-saving change cannot put two Mondays in one week.
-const weekOf = (iso: string) => {
-  const at = new Date(iso);
+const weekOf = (now: number) => {
+  const at = new Date(now);
   const day = at.getDay() === 0 ? 7 : at.getDay(); // Monday 1 … Sunday 7
   const thursday = Date.UTC(at.getFullYear(), at.getMonth(), at.getDate() + 4 - day);
   const year = new Date(thursday).getUTCFullYear();
@@ -45,7 +45,6 @@ const weekOf = (iso: string) => {
   };
 };
 
-// A gate that cannot answer lets the audit run: the audit finds an empty window by itself.
 const readWindow = (path: string, minLines: number) =>
   Effect.promise(
     () =>
@@ -53,7 +52,7 @@ const readWindow = (path: string, minLines: number) =>
         const args = ["-I", WINDOW, "--project", path, "--min-lines", String(minLines)];
         execFile("python3", args, { timeout: 60_000 }, (error, stdout, stderr) => {
           if (error === null) return resolve(JSON.parse(stdout));
-          resolve({ due: true, lines: null, why: `window.py failed: ${stderr || error.message}` });
+          resolve({ due: null, lines: null, why: `window.py failed: ${stderr || error.message}` });
         });
       }),
   );
@@ -61,12 +60,14 @@ const readWindow = (path: string, minLines: number) =>
 workflow(
   "test-audit",
   { version: 1, payload: Tick, triggers: [every("1 hour")], concurrency: 1 },
-  Effect.fn(function* (tick) {
+  Effect.fn(function* () {
     const claim = yield* step(
       "claim",
       { returns: Schema.Struct({ week: Schema.String, mine: Schema.Boolean }) },
       Effect.gen(function* () {
-        const { week, due } = weekOf(tick.scheduledAt);
+        // The clock, not the tick's `scheduledAt`: a tick caught up on after a sleep carries the
+        // hour it was due, which can lie in the week before.
+        const { week, due } = weekOf(Date.now());
         if (!due) return { week, mine: false };
         return yield* store.transaction(
           Effect.gen(function* () {
@@ -87,7 +88,13 @@ workflow(
     const report: Array<{ project: string; prUrl: string | null; note: string }> = [];
     for (const { name, minLines } of PROJECTS) {
       const path = `${HOME}/.t3/projects/${name}`;
-      const window = yield* step(`window-${name}`, { returns: Window }, readWindow(path, minLines));
+      let window = yield* step(`window-${name}`, { returns: Window }, readWindow(path, minLines));
+      // A laptop just awake may have no network yet. With none after the retries there is no
+      // audit, and the lines count towards next week's.
+      for (let retry = 1; window.due === null && retry <= 2; retry++) {
+        yield* sleep(`retry-${name}-${retry}`, "5 minutes");
+        window = yield* step(`window-${name}-${retry}`, { returns: Window }, readWindow(path, minLines));
+      }
       if (!window.due) {
         report.push({ project: name, prUrl: null, note: `no audit: ${window.why}` });
         continue;

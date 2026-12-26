@@ -56,6 +56,12 @@ class Window(unittest.TestCase):
         self.assertTrue(self.window(6)["due"])
         self.assertFalse(self.window(7)["due"])
 
+    def test_a_renamed_test_file_counts_only_the_lines_it_gained(self):
+        self.audited(self.commit("old", {"src/a.test.ts": 50}))
+        self.git(self.origin, "mv", "src/a.test.ts", "src/b.test.ts")
+        self.commit("move", {"src/b.test.ts": 2, "src/c.test.ts": 4})
+        self.assertEqual(self.window(1)["lines"], 6)
+
     def test_a_watermark_outside_the_history_is_due(self):
         self.audited("0" * 40)
         self.assertTrue(self.window(1500)["due"])

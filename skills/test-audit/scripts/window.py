@@ -33,10 +33,14 @@ def git(project, *args, check=True):
 
 
 def added_lines(numstat):
-    """Lines added to test files in `git diff --numstat -z --no-renames` output."""
+    """Lines added to test files in `git diff --numstat -z -M` output."""
     total = 0
-    for row in filter(None, numstat.split("\0")):
+    fields = iter(numstat.split("\0"))
+    for row in filter(None, fields):
         added, _, path = row.split("\t", 2)
+        if not path:  # a rename: its old and new paths are the next two fields
+            next(fields)
+            path = next(fields)
         if added != "-" and TEST_FILE.search(path):
             total += int(added)
     return total
@@ -53,7 +57,7 @@ def window(project, min_lines):
     reviewed = json.loads(file.read_text(encoding="utf-8"))["reviewed"]
     if git(project, "merge-base", "--is-ancestor", reviewed, head, check=False).returncode != 0:
         return {"due": True, "lines": None, "why": f"watermark {reviewed[:7]} is not in {head}"}
-    lines = added_lines(git(project, "diff", "--numstat", "-z", "--no-renames", reviewed, head).stdout)
+    lines = added_lines(git(project, "diff", "--numstat", "-z", "-M", reviewed, head).stdout)
     return {"due": lines >= min_lines, "lines": lines,
             "why": f"{lines} test lines added since {reviewed[:7]}, audited from {min_lines}"}
 

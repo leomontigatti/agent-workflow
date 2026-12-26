@@ -34,6 +34,7 @@ const run = async (gen) => {
 };
 const kept = new Map();
 let audits = [];
+let slept = 0;
 let failing = null;
 let body;
 class Skipped extends Error {}
@@ -53,6 +54,7 @@ globalThis.T3 = {
       : { outcome: "done", value: { prUrl: `pr/${name}`, summary: "1 deleted" } };
   }) },
   skip: (why) => effect(() => { throw new Skipped(why); }),
+  sleep: () => effect(() => { slept += 1; }),
   title: () => effect(() => {}),
   tags: () => effect(() => {}),
   every: (interval) => interval,
@@ -66,7 +68,13 @@ globalThis.T3 = {
 };
 
 await import(pathToFileURL(process.argv[2]).href);
-const tick = (scheduledAt) => { audits = []; return body({ scheduledAt }); };
+// The clock is what counts: a tick T3 catches up on carries the hour it was due.
+const tick = (now) => {
+  audits = [];
+  slept = 0;
+  Date.now = () => Date.parse(now);
+  return body({ scheduledAt: "2026-12-27T20:00:00Z" });
+};
 const skipped = (at) => assert.rejects(tick(at), Skipped);
 
 await skipped("2026-12-28T13:59:00Z"); // Monday 10:59 in Córdoba
@@ -74,8 +82,10 @@ assert.equal(kept.size, 0);
 
 const first = await tick("2026-12-28T14:00:00Z"); // Monday 11:00
 assert.equal(first.week, "2026-W53");
-assert.deepEqual(audits, ["mirana", "underthing"]);
+assert.deepEqual(audits, ["mirana"]);
 assert.match(first.report[1].note, /^no audit: 7 lines/);
+assert.match(first.report[2].note, /^no audit: window.py failed: no network/);
+assert.equal(slept, 2); // underthing's gate got its retries
 assert.equal(first.report[0].prUrl, "pr/audit-mirana");
 
 await skipped("2026-12-28T15:00:00Z"); // the same week again
@@ -85,7 +95,7 @@ failing = "audit-mirana";
 const late = await tick("2027-01-07T01:00:00Z"); // the laptop slept until Wednesday
 assert.equal(late.week, "2027-W01");
 assert.match(late.report[0].note, /^audit failed: timeout/);
-assert.equal(late.report[2].prUrl, "pr/audit-underthing");
+assert.equal(late.report.length, 3);
 console.log("ok   the test-audit workflow claims its week once and audits what is due");
 JS
 
