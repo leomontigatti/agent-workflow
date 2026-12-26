@@ -12,7 +12,8 @@ condition. Any other PR, and one you doubt, ends at READY for the user.
 - **Docs**: it changes only files under `docs/`.
 - **The dependency update** the project's dependency-update doc describes, inside the limits that
   doc and `AGENTS.md` put on its merge. One that moves any version by a major is the user's to
-  merge; on `0.x`, a minor counts as a major.
+  merge, and so is one whose stack sync takes in a release that moved a shared version by a major;
+  on `0.x`, a minor counts as a major.
 - **Low risk**: every line holds.
   - The `## Review` record's tier is not `full`, and the change stays out of every area
     `docs/agents/review.md` § Full review and § Always ask describe. Read their prose: the
