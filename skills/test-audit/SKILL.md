@@ -28,7 +28,10 @@ when it covers an area in `docs/agents/review.md` § Full review or § Always as
 edits a protected test beyond renaming it, and lists a low-signal one as an ask.
 
 A test is a **shared copy** when the project's docs say its file is copied from another repo, where
-a check fails on an edited one. The audit leaves shared copies out: it judges and edits none. A
+a check fails on an edited one, and the file exists in that repo at the commit the project pins.
+Check each file, since a folder can hold copies beside the project's own tests: for
+github.com/leomontigatti/stack, whose commit the workflow files pin, a copy of `<path>` is its
+`files/<path>`. The audit leaves shared copies out: it judges and edits none. A
 low-signal one it comes across while judging its neighbours is an ask, naming the repo that owns it.
 
 ## Steps
