@@ -758,9 +758,8 @@ T3 source paths below are in pingdotgg/t3code.
   that points at a skill here (since pingdotgg/t3code#25423, 0.1.3-nightly.20261027.3748,
   `schedule_task` with a `scheduledTaskId` also updates a task; `update_scheduled_task` is gone): "T3 update review" on Mondays at 10:00
   (`skills/t3-update-review/SKILL.md`), and "Weekly upstream review" on Mondays at 10:30
-  (`skills/upstream-review/SKILL.md`). Each opens its bookkeeping PR from that thread. "Weekly
-  test audit" (`skills/test-audit/SKILL.md`) is the same kind of task made on each project that
-  wants it, Mondays at 11:00, and opens its PR on that project. A `fixed_time` slot missed by more than
+  (`skills/upstream-review/SKILL.md`). Each opens its bookkeeping PR from that thread. The
+  test audit left this for a Labs workflow (`labs-workflows`). A `fixed_time` slot missed by more than
   10 minutes (the laptop asleep, or T3 not running) is skipped, never caught up: `MISSED_FIXED_TIME_GRACE_MS = 10 *
   MINUTE_MS` in `apps/server/src/scheduledTasks/Schedule.ts`, recorded as "Missed a scheduled run because the server
   was not running at that time." (pingdotgg/t3code#48502 and #49417 only stop a missed slot from skipping a later
@@ -832,7 +831,7 @@ T3 source paths below are in pingdotgg/t3code.
   default, or `auto`, which steers a bound thread's long turn; #52176); our tasks are unbound, so
   it does not apply.
 - **Used by:** `skills/upstream-review/SKILL.md` § Cadence; `skills/t3-update-review/SKILL.md`
-  § Cadence; `skills/test-audit/SKILL.md` § Cadence
+  § Cadence
 - **Would improve if:** T3 deletes a `once` task after it runs, or deletes a thread's bound tasks
   when the thread is settled or archived. The first half is met for a run that completes
   (pingdotgg/t3code#37991, above); what that changes is under `pr-watch-unreported-checks`.
@@ -1055,7 +1054,7 @@ T3 source paths below are in pingdotgg/t3code.
   (0.1.7-nightly.20261101.4016), and the service stopped re-wrapping it since
   pingdotgg/t3code#29620 (0.1.7-nightly.20261104.4151).
 - **Used by:** `skills/upstream-review/SKILL.md` § Cadence; `skills/t3-update-review/SKILL.md`
-  § Cadence; `skills/test-audit/SKILL.md` § Cadence
+  § Cadence
 - **Would improve if:** a run that fails or ends without its result is recorded as failed.
 - **Partly met in:** 0.1.10-nightly.20261112.4580 (pingdotgg/t3code#34815; closes #30844, and
   #17889 closed with it). After a dispatch T3 follows the run for up to 24 hours, and a run that
@@ -1465,8 +1464,11 @@ T3 source paths below are in pingdotgg/t3code.
 - **Workaround:** the weekly reviews run as scheduled tasks, and a run's thread is its record
   (`scheduled-run-status`); implement-spec's ticket loop runs in a thread, since its routing and
   merges need judgment.
-- **Used by:** `skills/t3-update-review/SKILL.md`, `skills/upstream-review/SKILL.md` and
-  `skills/test-audit/SKILL.md` § Cadence, still as scheduled tasks. mirana's weekly npm update
+- **Used by:** `skills/t3-update-review/SKILL.md` and `skills/upstream-review/SKILL.md` § Cadence,
+  still as scheduled tasks. The test audit of every project runs as one workflow,
+  `skills/test-audit/workflow.ts`, linked into `~/.t3/workflows` by `install.sh`. It imports Node's
+  `child_process` to run its gate script in a step, which T3's workflow docs do not promise.
+  mirana's weekly npm update
   (its `docs/agents/dependency-updates.md`) runs as the workflow `~/.t3/workflows/mirana-deps.ts`
   since 2026-12-16; its "Weekly dependency updates" scheduled task is paused, not deleted.
   ringmaster's (its `docs/agents/dependency-updates.md`) runs as the workflow
@@ -1488,7 +1490,7 @@ T3 source paths below are in pingdotgg/t3code.
   each in its own worktree under a `within` pool (limit 1), opened #629 and parked another major
   with an issue comment. The worktree workspace ran `t3.json`'s setup script. An `agent` step
   with `returns` turns a run that ends without its result into a paused run under Needs you.
-- **Adopting means:** each weekly review (`t3-update-review`, `upstream-review`, `test-audit`)
+- **Adopting means:** each weekly review left (`t3-update-review`, `upstream-review`)
   gets a workflow with the hourly tick and a week claim under its own store key, an `agent` step
   whose `returns` is `{reportPath, prUrl}`, and its scheduled task paused. Labs is off by default,
   and a workflow's `.ts` file lives in `~/.t3/workflows`, outside the repo, so the skill names
@@ -1522,7 +1524,7 @@ unused. A tool listed here leaves `unused-tools.md`; reopen one by deleting its 
 - `t3_thread_force_stop`: for external MCP clients; refused inside a thread.
 - `t3_thread_interrupt`: `task_cancel` stops a delegate.
 - `t3_thread_organize`: T3 settles a thread when its PR merges; settling another is the user's call.
-- `t3_workflow_stop`: no shared skill runs a workflow yet (`labs-workflows`); mirana's ends its
+- `t3_workflow_stop`: a run is stopped from T3's own screen (`labs-workflows`); mirana's ends its
   own runs with `stop` and `skip`.
 - `t3_worktree_status`: `git` in the worktree gives the same branch and state.
 - `tool_search`: T3's deferred-tool loader for providers that defer MCP tools (pingdotgg/t3code#50365:

@@ -67,7 +67,7 @@ while it is clean and on that branch.
   round, and end the turn on the watch already running.
 - **Merging is the user's**, or the repo's grant. Merge a PR only when the user asks for that
   merge in this thread, or when the repo's root `AGENTS.md` on its default branch grants the
-  agent merges of that PR's kind in so many words (the `babysit-pr` skill). Turn on auto-merge
+  agent merges of that PR's kind in so many words, or adopts the shared grant (the `babysit-pr` skill). Turn on auto-merge
   only when the user asks.
 - **Issues live where the project's `docs/agents/issue-tracker.md` puts them**: read and write
   them only the way that file says.
