@@ -13,18 +13,19 @@ condition. Any other PR, and one you doubt, ends at READY for the user.
 - **The dependency update** the project's dependency-update doc describes, inside the limits that
   doc and `AGENTS.md` put on its merge. It never holds a major: a higher first number, or, on
   `0.x`, a higher second one.
-- **A major's own PR**, one package (with the packages that must move with it), when every line
-  holds. One that fails a line ends at READY, and you say which line.
+- **A major's own PR**, opened by the steps the dependency-update doc gives for one: one package,
+  with the packages that must move with it, when every line holds. One that fails a line ends at
+  READY, and you say which line.
   - The release notes leave nothing to decide. The PR body's `## Release notes` reads them against
     the repo, and shows no breaking change that touches it, or only ones fixed mechanically: no
     design choice, no ADR.
   - The project's full validation passed, its browser tests included.
   - It changes no check: beyond the files § Conditions names, no setting of a linter, a type check
     or a test runner.
-  - The package is not kept for the user. The dependency-update doc's § Kept for the owner lists
-    the packages that are: what runs in production, and the stack the project's ADRs chose. In a
-    project with no such list every major is kept. So is every version the shared stack holds,
-    which moves only by a release of it.
+  - No package it moves by a major is kept for the user, the ones that move with it included. The
+    dependency-update doc's § Kept for the owner lists the kept ones: what runs in production, and
+    the stack the project's ADRs chose. In a project with no such list every major is kept. So is
+    every version the shared stack holds, which moves only by a release of it.
 - **Low risk**: every line holds.
   - The `## Review` record's tier is not `full`, and the change stays out of every area
     `docs/agents/review.md` § Full review and § Always ask describe. Read their prose: the
