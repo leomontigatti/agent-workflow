@@ -173,8 +173,8 @@ their diffs.
 
 ### Harder candidates, 2026-12-26: one of five kept
 
-Five mirana fixes that had needed several review rounds, written as a user would report them, one
-no-skill Opus run each. A candidate is kept only when that run fails. Each grader was red on the
+Five mirana fixes picked for looking hard (races, lost answers, stale pages), written as a user would
+report them, one no-skill Opus run each. A candidate is kept only when that run fails. Each grader was red on the
 parent and green on the fix.
 
 | candidate | bug | Opus, no skill |
@@ -190,8 +190,8 @@ parent and green on the fix.
   code each had written was graded: it passed the hidden tests. One of mirana-624's own tests failed.
 - **mirana-433 fails on one test of 21**: the request asks for the line the directive starts on, and
   the run returned the line its comment opens on. A detail of the request missed, not a hard bug.
-- **What it says**: a bug that took a person and reviewers several rounds is not hard for Opus once
-  the report says what goes wrong. One failing case gives no verdict on `tdd`, so nothing in § Pilot
+- **What it says**: a merged fix that looks hard is not hard for Opus once the report says what goes
+  wrong. One failing case gives no verdict on `tdd`, so nothing in § Pilot
   changes. Do not try these four again on this model; look for failures in sessions' own history
   (`retro`), where the request was vague or the agent stopped early, rather than in merged fixes.
 
