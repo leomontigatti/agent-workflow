@@ -28,9 +28,10 @@ condition. Any other PR, and one you doubt, ends at READY for the user.
   dependency update that fixes one of the project's own check scripts. In a workflow file the
   dependency update may make these two edits:
   - the version and checksum of a tool the file itself installs, where its doc says to;
-  - the pinned commit of the shared stack (github.com/leomontigatti/stack), when every release after the old pin, up to the
-    new one, changed only `versions.json` and moved no shared version by a major. Any other sync
-    with stack is the user's to merge: a release can carry new check scripts and CI.
+  - the pinned commit of the shared stack (github.com/leomontigatti/stack), when every release
+    after the old pin, up to the new one, changed only `versions.json` and moved no shared version
+    by a major; on `0.x`, a minor counts as a major. Any other sync with stack is the user's to
+    merge: a release can carry new check scripts and CI.
 - **Every check reported on the head commit has passed or was skipped by its own condition**, the
   ones the branch does not require included. A repo with no branch protection refuses nothing, so
   this read is the only gate there: compare the list with the workflows that run on a PR, and wait
