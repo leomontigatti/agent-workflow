@@ -10,15 +10,16 @@ HOME="$(mktemp -d)"
 export HOME TZ=America/Argentina/Cordoba
 trap 'rm -rf "$HOME"' EXIT
 
-# The stand-in gate: mirana is due, clockwerk is not, underthing's gate crashes.
+# The stand-in gate: mirana is due, clockwerk only once CLOCKWERK_DUE is set, underthing's gate
+# crashes.
 scripts="$HOME/.agents/workflow/skills/test-audit/scripts"
 mkdir -p "$scripts"
 cat >"$scripts/window.py" <<'PY'
-import json, sys
+import json, os, sys
 name = sys.argv[sys.argv.index("--project") + 1].rsplit("/", 1)[1]
 if name == "underthing":
     sys.exit("no network")
-print(json.dumps({"due": name == "mirana", "lines": 7, "why": "7 lines"}))
+print(json.dumps({"due": name == "mirana" or "CLOCKWERK_DUE" in os.environ, "lines": 7, "why": "7 lines"}))
 PY
 
 cat >"$HOME/run.mjs" <<'JS'
@@ -92,10 +93,12 @@ await skipped("2026-12-28T15:00:00Z"); // the same week again
 await skipped("2027-01-03T20:00:00Z"); // its Sunday
 
 failing = "audit-mirana";
+process.env.CLOCKWERK_DUE = "1";
 const late = await tick("2027-01-07T01:00:00Z"); // the laptop slept until Wednesday
 assert.equal(late.week, "2027-W01");
 assert.match(late.report[0].note, /^audit failed: timeout/);
-assert.equal(late.report.length, 3);
+assert.deepEqual(audits, ["mirana", "clockwerk"]);
+assert.equal(late.report[1].prUrl, "pr/audit-clockwerk"); // a failed audit stops no other
 console.log("ok   the test-audit workflow claims its week once and audits what is due");
 JS
 
