@@ -18,6 +18,8 @@
 #                                      there is a link into ~/.agents/skills
 #   ~/.claude/agents/<name>.md      -> agents/claude/   Claude Code's user subagents
 #   ~/.codex/agents/<name>.toml     -> agents/codex/    Codex's personal agents
+#   ~/.t3/workflows/<skill>.ts      -> skills/<skill>/workflow.ts, a skill's T3 Labs workflow, when
+#                                      T3 Code is on this machine
 #   ~/.claude/settings.json hooks   the hooks/ scripts, merged into its "hooks" block
 #   ~/.codex/hooks.json hooks       the same, in Codex's user hooks file
 #
@@ -32,6 +34,7 @@ agents_skills="$HOME/.agents/skills"
 claude_skills="$HOME/.claude/skills"
 claude_agents="$HOME/.claude/agents"
 codex_agents="$HOME/.codex/agents"
+t3_workflows="$HOME/.t3/workflows"
 claude_settings="$HOME/.claude/settings.json"
 codex_hooks="$HOME/.codex/hooks.json"
 
@@ -153,8 +156,16 @@ done
 for file in "$repo"/agents/codex/*.toml; do
   link "$root_link/agents/codex/$(basename "$file")" "$codex_agents/$(basename "$file")"
 done
+if [ -d "$HOME/.t3" ]; then
+  for file in "$repo"/skills/*/workflow.ts; do
+    [ -e "$file" ] || continue
+    name="$(basename "$(dirname "$file")")"
+    link "$root_link/skills/$name/workflow.ts" "$t3_workflows/$name.ts"
+  done
+fi
 prune "$claude_agents"
 prune "$codex_agents"
+prune "$t3_workflows"
 
 wire_hooks "$claude_settings"
 wire_hooks "$codex_hooks"

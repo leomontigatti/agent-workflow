@@ -27,6 +27,7 @@ script's test with the shellcheck and a syntax check, as CI's `scripts` job does
 | `evals/reviewer-recall/`                        | `python3 -I tests/test_reviewer_recall.py`               |
 | `evals/skill-ablation/`                         | `python3 -I tests/test_skill_ablation.py`                |
 | `skills/retro/scripts/`                         | `python3 -I tests/test_retro_sessions.py`                |
+| `skills/test-audit/`                             | `python3 -I tests/test_test_audit_window.py`, `tests/test_test_audit_workflow.sh` (Node) and `tests/test_install.sh` |
 | `skills/domain-modeling/scripts/`               | `python3 -I tests/test_anchors.py`                       |
 | `hooks/`, `lib/commands.py`                     | `tests/test_hooks.sh`                                    |
 | `install.sh`, a skill, brief or hook added or removed | `tests/test_install.sh` (a throwaway `HOME`)       |
