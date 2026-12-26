@@ -27,6 +27,10 @@ and the test is not protected. A test is **protected**
 when it covers an area in `docs/agents/review.md` § Full review or § Always ask: the audit never
 edits a protected test beyond renaming it, and lists a low-signal one as an ask.
 
+A test is a **shared copy** when the project's docs say its file is copied from another repo, where
+a check fails on an edited one. The audit leaves shared copies out: it judges and edits none. A
+low-signal one it comes across while judging its neighbours is an ask, naming the repo that owns it.
+
 ## Steps
 
 1. **Window.** The watermark is the default-branch commit the last audit reached, in
@@ -35,7 +39,7 @@ edits a protected test beyond renaming it, and lists a low-signal one as an ask.
    (`git rev-list -1 --before="30 days ago" origin/<default>`), or at the empty tree
    (`git hash-object -t tree /dev/null`) when the repo is younger than that. The window is
    `git diff <watermark> origin/<default>` over the test files, as the tests layout `AGENTS.md`
-   routes to names them. The `origin/<default>` commit you diff against is the new watermark.
+   routes to names them, shared copies left out. The `origin/<default>` commit you diff against is the new watermark.
    - No test case added or grown → write the new watermark, reply with one line ("test audit:
      nothing new since <short sha>") and stop.
 
