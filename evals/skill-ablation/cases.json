@@ -75,6 +75,17 @@
       "size": "+130/-19, 2 files",
       "hidden": ["app/components/shared/data-table.test.tsx"],
       "task": "On the server-paginated admin lists (Coreografías, Bailarines, Profesores, Pagos, Comprobantes, Usuarios), picking or removing a filter makes its chip vanish and come back for as long as the list's loader takes to answer. It is visible in production: with the list's data requests slowed to 2 s, the chip is gone from about 150 ms to 1.8 s after the click.\n\nFix it, with a regression test that fails without the fix."
+    },
+    {
+      "id": "mirana-433",
+      "repo": "mirana",
+      "pr": 433,
+      "parent": "b4dde4b48155c964ec3c9ec443d6dfb7d5a87af1",
+      "fix": "c7e69a5e34a20ed02ee856ca8cbf0b80a4b2a262",
+      "kind": "fix",
+      "size": "+98/-19, 5 files",
+      "hidden": ["scripts/check-type-assertions.test.ts"],
+      "task": "The type-assertion ratchet misses some disable comments.\n\n`scripts/check-type-assertions.ts` counts type assertions and also fails on any comment that would silence the lint rule, since a silenced assertion is not counted. `findDisableComments` reads the source a line at a time, so a block comment that names `typescript/consistent-type-assertions` on a later line than its `eslint-disable` passes the ratchet while the linter honours it, and a new cast gets in unseen.\n\nWhat to build: `findDisableComments(source: string, filename: string): number[]` finds every comment the linter would honour as silencing the rule, and nothing else, in `.ts` and `.tsx` files. It returns the 1-based line each directive starts on. Text that only looks like a directive, or names the rule outside the comment, is not one. Cover it with tests."
     }
   ]
 }
