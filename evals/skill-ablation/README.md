@@ -181,19 +181,21 @@ parent and green on the fix.
 | -- | -- | -- |
 | mirana-503 | aftercare sent twice when attended is undone and marked again mid-send | pass, 426s, $1.03 |
 | mirana-502 | a late reply shown as not delivered when Meta's answer is lost | pass, 510s, $1.86 |
-| mirana-404 | Whisper's made-up credit lines stored as the patient's words | pass (cut short) |
-| mirana-624 | search results and notifications go stale | pass (cut short) |
+| mirana-404 | Whisper's made-up credit lines stored as the patient's words | interrupted; its saved patch passed |
+| mirana-624 | search results and notifications go stale | interrupted; its saved patch passed |
 | mirana-433 | the type-assertion ratchet misses multi-line disable comments | **fail**, 259s, $0.90 |
 
-- **Cut short**: the laptop ran out of memory and both runs hit the 30-minute limit. The harness
-  counts a timed-out run as a fail, but the question here was whether the case is too easy, so the
-  code each had written was graded: it passed the hidden tests. One of mirana-624's own tests failed.
-- **mirana-433 fails on one test of 21**: the request asks for the line the directive starts on, and
-  the run returned the line its comment opens on. A detail of the request missed, not a hard bug.
-- **What it says**: a merged fix that looks hard is not hard for Opus once the report says what goes
-  wrong. One failing case gives no verdict on `tdd`, so nothing in § Pilot
-  changes. Do not try these four again on this model; look for failures in sessions' own history
-  (`retro`), where the request was vague or the agent stopped early, rather than in merged fixes.
+- **Interrupted**: both runs were stopped at the 30-minute limit (each transcript was saved 30
+  minutes after its first event), on a laptop so short of memory that the kernel was killing
+  processes. The harness counts such a run as a fail. The question here was only whether the case is
+  too easy, so each saved patch was graded alone: both passed the hidden tests, and one of
+  mirana-624's own tests failed. Neither is a completed pass.
+- **mirana-433 fails on one test of 21**, on a completed run: the request asks for the line the
+  directive starts on, and the run returned the line its comment opens on.
+- **What it says**: one run per case, so no pass rate and no cause. One failing case gives no verdict
+  on `tdd`, and nothing in § Pilot changes. Four more merged fixes gave no failing patch, so before
+  trying more of them, try another source: sessions in our own history (`retro`) where the request
+  was vague or the agent stopped early.
 
 ### What relai's agent-eval-loop does that this does not
 
