@@ -23,8 +23,10 @@ condition. Any other PR, and one you doubt, ends at READY for the user.
 ## Conditions
 
 - **The gates stay as they were.** The PR changes no `AGENTS.md`, `CLAUDE.md`,
-  `docs/agents/review.md`, workflow, hook or check script: these decide what you may merge, so a
-  change to one is the user's to merge, a docs PR included.
+  `docs/agents/review.md`, dependency-update doc, workflow, hook or check script: these decide
+  what you may merge, so a change to one is the user's to merge, a docs PR included. One
+  exception: the dependency update may bump the versions and checksums its doc tells it to bump
+  in a workflow file, and nothing else there.
 - **Every check reported on the head commit has passed or was skipped by its own condition**, the
   ones the branch does not require included. A repo with no branch protection refuses nothing, so
   this read is the only gate there: compare the list with the workflows that run on a PR, and wait
