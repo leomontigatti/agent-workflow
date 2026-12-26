@@ -138,6 +138,21 @@ class Skeleton(unittest.TestCase):
         lines = self.skeleton(shell("a", "pnpm test", "13:00:00", "13:02:00", error=True))
         self.assertEqual(lines[1:], ["2 13:02 SLOW[120 s] pnpm test", "2 13:02 ERROR out"])
 
+    def test_a_result_that_does_not_time_the_command_is_no_slow_line(self):
+        lost, refused, stopped = (shell(i, i, "13:00:00", "13:05:00", error=True) for i in ("lost", "refused", "stopped"))
+        lost[1].update(toolDenialKind="interrupted", toolCallEnded="end_unknown")
+        refused[1].update(toolDenialKind="user-rejected")
+        stopped[1].update(toolDenialKind="user-rejected", toolCallEnded="stopped_during_run")
+        asleep = shell("asleep", "asleep", "14:00:00", "23:00:00")
+        lines = self.skeleton([*lost, *refused, *stopped, *asleep])
+        self.assertEqual([l for l in lines if "SLOW" in l], ["6 13:05 SLOW[300 s] stopped"])
+        self.assertEqual(len([l for l in lines if "ERROR" in l]), 3)
+
+    def test_history_a_fork_copied_is_timed_in_its_parent_only(self):
+        copied = [dict(r, forkedFrom={"sessionId": "parent"}) for r in shell("a", "copied", "13:00:00", "13:01:00")]
+        lines = self.skeleton([*copied, *shell("b", "own", "13:02:00", "13:03:00")])
+        self.assertEqual([l for l in lines if "SLOW" in l], ["4 13:03 SLOW[60 s] own"])
+
 
 class SlowColumns(Home):
     def table(self):

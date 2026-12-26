@@ -41,6 +41,7 @@ STATE_DIR = HOME / ".local" / "state" / "retro"
 MARKER = re.compile(r"retro-window: (?:(\S+) )?(\d{4}-\d\d-\d\dT[\d:.]+Z?)\.\.(\d{4}-\d\d-\d\dT[\d:.]+Z?)")
 BIG_OUTPUT = 20_000  # characters in one tool result
 SLOW_SECONDS = 30  # one shell command, from its call to its result
+MAX_SECONDS = 660  # Claude stops waiting at 600 s; a longer gap is the laptop asleep
 
 
 def git(repo, *args):
@@ -84,13 +85,17 @@ class SlowCalls:
         if c.get("name") == "Bash" and ts:
             self.open[c.get("id")] = (ts, (c.get("input") or {}).get("command", ""))
 
-    def result(self, c, ts):
-        """(seconds, command) when this result ends a slow command, else None."""
+    def result(self, c, r):
+        """(seconds, command) when this result, in transcript row r, ends a slow command, else None."""
         start, command = self.open.pop(c.get("tool_use_id"), (None, ""))
-        if not start or not ts:
+        ts = r.get("timestamp")
+        if not start or not ts or r.get("forkedFrom"):  # a fork's copied history is timed in its parent
+            return None
+        # A denied call never ran, or was closed when a lost session resumed: only a stop mid-run times it.
+        if r.get("toolDenialKind") and r.get("toolCallEnded") != "stopped_during_run":
             return None
         seconds = (parse_ts(ts) - parse_ts(start)).total_seconds()
-        return (seconds, command) if seconds >= SLOW_SECONDS else None
+        return (seconds, command) if SLOW_SECONDS <= seconds <= MAX_SECONDS else None
 
 
 def text_of(content):
@@ -137,7 +142,7 @@ def scan_claude(path):
                         if c.get("type") == "tool_result":
                             s["errors"] += bool(c.get("is_error"))
                             s["big"] += len(json.dumps(c.get("content"))) > BIG_OUTPUT
-                            if slow := timer.result(c, ts):
+                            if slow := timer.result(c, r):
                                 s["slow"] += 1
                                 s["slow_min"] += slow[0] / 60
                     continue
@@ -253,7 +258,7 @@ def skeleton(path):
             elif r.get("type") == "user" and not r.get("isMeta"):
                 if isinstance(content, list) and any(c.get("type") == "tool_result" for c in content):
                     for c in content:
-                        if slow := timer.result(c, r.get("timestamp")):
+                        if slow := timer.result(c, r):
                             print(f"{n} {ts} SLOW[{slow[0]:.0f} s] {clip(slow[1], 200)}")
                         size = len(json.dumps(c.get("content")))
                         if c.get("type") == "tool_result" and (c.get("is_error") or size > BIG_OUTPUT):
