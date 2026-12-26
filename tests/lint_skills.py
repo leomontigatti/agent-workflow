@@ -27,7 +27,8 @@ implement route `contract.md` requires, a list item or paragraph that tells a se
 invoke, and one word may stand before the name) or `call the Skill tool with "implement"`, not
 after not, never or n't, in an item that also says change, fix or feature, outside fences and
 HTML comments, so a mention of the skill's `THREADS.md` alone does not count. Without `--project`
-the lint runs it on this repo's own `AGENTS.md`.
+the lint runs it on this repo's own `AGENTS.md`. The project check also fails an `AGENTS.md` that
+names the shared merge grant's file in any words but the line `contract.md` gives.
 
 A context load is text an agent's window carries. Two kinds are budgeted, in bytes, in one file
 per budgeted path (`tests/context-budget/<path>.json`), so two branches that grow different files
@@ -98,6 +99,8 @@ FENCE = re.compile(r"^\s*(```|~~~)")
 ROUTE_NAMES_SKILL = re.compile(r"(?<!\bnot\s)(?<!\bnever\s)(?<!n't\s)"
                                r'\b(?:(?:use|run|load|invoke)\s+the\s+(?:\w+\s+)?`implement`\s+skill\b(?!\')'
                                r'|call\s+the\s+Skill\s+tool\s+with\s+"implement")', re.I)
+GRANT_FILE = "MERGE-GRANT.md"
+GRANT_LINE = re.compile(r'"(\*\*Merging\*\* follows [^"]*' + re.escape(GRANT_FILE) + r'[^"]*)"')
 HTML_COMMENT = re.compile(r"<!--.*?-->", re.S)
 ROUTE_NAMES_CHANGE = re.compile(r"\b(change|fix|feature)", re.I)
 ITEM_START = re.compile(r"^\s*([-*+]|\d+[.)]|#+)\s")
@@ -138,6 +141,16 @@ def implement_route_problem(agents_md):
             return None
     return ("no implement route: a line that sends a code change through the `implement` skill "
             "(contract.md, the AGENTS.md row)")
+
+
+def merge_grant_problem(agents_md):
+    """The problem with how a project's root AGENTS.md adopts the shared merge grant, or None."""
+    want = GRANT_LINE.search(open(os.path.join(ROOT, "contract.md"), encoding="utf-8").read()).group(1)
+    for text in blocks(open(agents_md, encoding="utf-8").read()):
+        if GRANT_FILE in text and ITEM_START.sub("", text) != want:
+            return ("the merge grant is not adopted in contract.md's words (the AGENTS.md row); an exception "
+                    f"is an item of its own below the line. Want: {want}")
+    return None
 
 
 def upstream_names():
@@ -523,7 +536,7 @@ def main():
         return 0
     if sys.argv[1:2] == ["--project"] and len(sys.argv) == 3:
         agents_md = os.path.join(sys.argv[2], "AGENTS.md")
-        problem = implement_route_problem(agents_md)
+        problem = implement_route_problem(agents_md) or merge_grant_problem(agents_md)
         print(f"{agents_md}: {problem}" if problem else "project: ok")
         return 1 if problem else 0
     if sys.argv[1:]:
