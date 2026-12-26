@@ -111,6 +111,7 @@ another; **trim** when nothing moved and it costs more than
 | en-escena-1363 | fix, `tdd` | +17/-7, 2 files | `view.test.tsx`, component |
 | en-escena-990 | fix, `tdd` | +155/-8, 2 files | `root.error-boundary.test.ts`, unit; the issue names the function |
 | mirana-341 | fix, `tdd` | +51/-7, 2 files | `appointments.workers.test.ts`, Workers |
+| mirana-433 | fix, `tdd` | +98/-19, 5 files | `check-type-assertions.test.ts`, unit; added 2026-12-26, outside the pilot |
 | en-escena-1386 | symptom, `diagnosing-bugs` | +44/-21, 3 files | `confirmation-dialog.test.tsx`, component |
 | en-escena-1460 | symptom, `diagnosing-bugs` | +130/-19, 2 files | `data-table.test.tsx`, component behind a delayed loader |
 
@@ -169,6 +170,30 @@ Spent: 30 Opus runs, $12.74 at list price, 15.7M tokens, 308 agent-minutes. Sol:
 output that Claude saved under `~/.claude/projects/<its own run>/`, inside its own tmpfs. The
 detector now ignores that folder. The first 3 runs predate the final grader and were regraded from
 their diffs.
+
+### Harder candidates, 2026-12-26: one of five kept
+
+Five mirana fixes that had needed several review rounds, written as a user would report them, one
+no-skill Opus run each. A candidate is kept only when that run fails. Each grader was red on the
+parent and green on the fix.
+
+| candidate | bug | Opus, no skill |
+| -- | -- | -- |
+| mirana-503 | aftercare sent twice when attended is undone and marked again mid-send | pass, 426s, $1.03 |
+| mirana-502 | a late reply shown as not delivered when Meta's answer is lost | pass, 510s, $1.86 |
+| mirana-404 | Whisper's made-up credit lines stored as the patient's words | pass (cut short) |
+| mirana-624 | search results and notifications go stale | pass (cut short) |
+| mirana-433 | the type-assertion ratchet misses multi-line disable comments | **fail**, 259s, $0.90 |
+
+- **Cut short**: the laptop ran out of memory and both runs hit the 30-minute limit. The harness
+  counts a timed-out run as a fail, but the question here was whether the case is too easy, so the
+  code each had written was graded: it passed the hidden tests. One of mirana-624's own tests failed.
+- **mirana-433 fails on one test of 21**: the request asks for the line the directive starts on, and
+  the run returned the line its comment opens on. A detail of the request missed, not a hard bug.
+- **What it says**: a bug that took a person and reviewers several rounds is not hard for Opus once
+  the report says what goes wrong. One failing case gives no verdict on `tdd`, so nothing in § Pilot
+  changes. Do not try these four again on this model; look for failures in sessions' own history
+  (`retro`), where the request was vague or the agent stopped early, rather than in merged fixes.
 
 ### What relai's agent-eval-loop does that this does not
 

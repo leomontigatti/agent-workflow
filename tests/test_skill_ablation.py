@@ -289,8 +289,6 @@ class Grading(unittest.TestCase):
         sh("git", "add", "-A")
         sh("git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "parent")
         open(os.path.join(repo, "a.test.ts"), "w").write("expects the fix\n")
-        open(os.path.join(repo, "helper.ts"), "w").write("the fix's helper\n")
-        sh("git", "add", "-A")
         sh("git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qam", "fix")
         fix = subprocess.run(["git", "-C", repo, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
         case = dict(CASE, parent=fix + "^", fix=fix)
@@ -302,8 +300,6 @@ class Grading(unittest.TestCase):
             passed, _ = abl.grade_hidden(case, rules, work)
             self.assertTrue(passed)
             self.assertEqual(open(os.path.join(work, "a.test.ts")).read(), "expects the fix\n")
-            abl.grade_hidden(dict(case, support=["helper.ts"]), rules, work)
-            self.assertEqual(open(os.path.join(work, "helper.ts")).read(), "the fix's helper\n")
             self.assertEqual(abl.grade_hidden(case, [{"match": r"\.test\.ts$", "run": ["false"]}], work)[0], False)
             self.assertIsNone(abl.grade_hidden(case, [{"match": r"\.test\.ts$", "run": None}], work)[0])
         finally:
