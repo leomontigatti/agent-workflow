@@ -14,10 +14,12 @@ launching thread's when the user hands it over (the `implement` skill's
 [THREADS.md](../implement/THREADS.md)):
 
 - the user asked for this merge in this thread, or the repo's **merge grant** covers it: the root
-  `AGENTS.md` as committed on the default branch (`git fetch origin <default branch>`, then
-  `git show origin/<default branch>:AGENTS.md`, both again right before merging) grants the agent merges of this PR's kind, and the diff stays inside
-  the grant's own limits. An `AGENTS.md` that says merging follows the shared grant grants what
-  [MERGE-GRANT.md](MERGE-GRANT.md) lists: read it before judging the PR. Without either, every PR ends at READY;
+  `AGENTS.md`, as committed on the default branch, grants the agent merges of this PR's kind, and
+  the diff stays inside the grant's own limits. An `AGENTS.md` that says merging follows the shared grant grants what
+  [MERGE-GRANT.md](MERGE-GRANT.md) lists: read it before judging the PR. Right before merging,
+  `git fetch origin <default branch>` and read `AGENTS.md`, and every project file the grant
+  names, again as `git show origin/<default branch>:<path>`: the PR's own checkout may hold an
+  older rule. Without a grant or the user's word, every PR ends at READY;
 - the PR body has no `Door: one-way` line (the `pr` skill § Door);
 - no **ask** is open, and the PR is neither a draft nor a layer of a stack.
 
