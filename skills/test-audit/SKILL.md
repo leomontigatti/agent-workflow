@@ -27,15 +27,22 @@ and the test is not protected. A test is **protected**
 when it covers an area in `docs/agents/review.md` § Full review or § Always ask: the audit never
 edits a protected test beyond renaming it, and lists a low-signal one as an ask.
 
+A test is a **shared copy** when the project's docs say its file is copied from another repo, where
+a check fails on an edited one, and the file exists in that repo at the commit the project pins.
+Check each file, since a folder can hold copies beside the project's own tests: for
+github.com/leomontigatti/stack, whose commit the workflow files pin, a copy of `<path>` is its
+`files/<path>`. The audit leaves shared copies out: it judges and edits none. A
+low-signal one it comes across while judging its neighbours is an ask, naming the repo that owns it.
+
 ## Steps
 
 1. **Window.** The watermark is the default-branch commit the last audit reached, in
    `~/.local/state/test-audit/<repo>.json` (`{"reviewed": "<sha>"}`, `<repo>` the GitHub
-   `owner-name`). With no file, start at the default-branch commit of seven days ago
-   (`git rev-list -1 --before="7 days ago" origin/<default>`), or at the empty tree
+   `owner-name`). With no file, start at the default-branch commit of 30 days ago
+   (`git rev-list -1 --before="30 days ago" origin/<default>`), or at the empty tree
    (`git hash-object -t tree /dev/null`) when the repo is younger than that. The window is
    `git diff <watermark> origin/<default>` over the test files, as the tests layout `AGENTS.md`
-   routes to names them. The `origin/<default>` commit you diff against is the new watermark.
+   routes to names them, shared copies left out. The `origin/<default>` commit you diff against is the new watermark.
    - No test case added or grown → write the new watermark, reply with one line ("test audit:
      nothing new since <short sha>") and stop.
 
@@ -97,7 +104,10 @@ edits a protected test beyond renaming it, and lists a low-signal one as an ask.
 
 ## Cadence
 
-Weekly: a T3 scheduled task per project, "Weekly test audit", on Mondays at 11:00, in a fresh
-thread on that project. T3 skips a slot missed by more than 10 minutes; the user runs it by hand (`run_scheduled_task_now`). A missed week leaves the watermark where it was, so the next run covers
-both. A run's thread is its record: a thread with no report is a failed run, whatever the task's
-`lastRunStatus` says.
+One T3 Labs workflow audits every project its `PROJECTS` list names, one after another:
+[`workflow.ts`](workflow.ts), linked into `~/.t3/workflows/` by `install.sh`. It runs once a week,
+from Monday 11:00 on; a laptop asleep at that hour runs it when it wakes. A project is audited when
+it gained the test lines its `minLines` asks for since its watermark, counted by
+`scripts/window.py`; a quiet week spends no agent, and its lines count towards the next. A project
+joins the audit by a line in that list. The run lists each project's PR, or why it had no audit
+(`t3 workflow list`, then `t3 workflow show <id>`).

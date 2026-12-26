@@ -31,6 +31,11 @@ for d in "$repo"/skills/*/; do
   fi
 done
 ok "every skill linked for both harnesses"
+if [ ! -e "$HOME/.t3" ]; then ok "no T3 folder made where T3 is absent"; else bad "no T3 folder made where T3 is absent"; fi
+mkdir -p "$HOME/.t3/workflows" && echo '// own' >"$HOME/.t3/workflows/own.ts"
+"$repo/install.sh" >/dev/null
+if [ "$(readlink -f "$HOME/.t3/workflows/test-audit.ts")" = "$repo/skills/test-audit/workflow.ts" ]; then ok "a skill's workflow linked for T3"; else bad "a skill's workflow linked for T3"; fi
+if [ "$(cat "$HOME/.t3/workflows/own.ts")" = "// own" ]; then ok "another workflow left alone"; else bad "another workflow left alone"; fi
 if [ -f "$HOME/.claude/agents/reviewer-opus.md" ] && [ -f "$HOME/.codex/agents/reviewer.toml" ]; then ok "agents linked"; else bad "agents linked"; fi
 if jq -e '.permissions.allow == ["Bash(git status)"]' "$HOME/.claude/settings.json" >/dev/null; then ok "other settings kept"; else bad "other settings kept"; fi
 if jq -e '[.hooks.PreToolUse[].hooks[].command] | index("/own/hook.sh") != null' "$HOME/.claude/settings.json" >/dev/null; then ok "own hook kept"; else bad "own hook kept"; fi
