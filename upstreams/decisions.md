@@ -517,3 +517,11 @@ Verdicts marked proposed stand until this review's PR merges; the user approved 
 | `addy-skills:judge-grades-skill-delta` | A behavioural judge grades only what the skill adds over the baseline arm. | declined (proposed) | Our judges grade one known bug per case, with no with/without arms. |
 | `cvm:decisions-out-of-repo` | A project's decisions leave its repo: ADRs move to a home wiki and the coding standard points there. | declined (proposed) | `skills/domain-modeling/SKILL.md` keeps ADRs in each project, next to the code they decide; `mattpocock-skills:home-repo` kept agents per project for the same reason. |
 | `research-sources:instagram-search-comments` | Search Instagram and read a post's comments, both as the signed-in account. | declined (proposed) | Same as `research-sources:x-search-session`: every thread's machine would hold the user's session. A public read stays under `research-sources:other-channels`. |
+
+## Theo's quota-reset prompts (2026-12-26)
+
+A thread of prompts at x.com/theo/status/2136193752117252340, read on the user's request with two posts answering it. The ideas are in our own words.
+
+| Idea | What | Verdict | Where or why |
+| -- | -- | -- | -- |
+| `theo:slow-tool-calls` | Mine agent history for slow tool calls and the time spent waiting on them. | adopted | `skills/retro/scripts/sessions.py` (`slow`, `slow_min`, `SLOW` lines), `skills/retro/MINING.md` § Friction signals and `skills/retro/SKILL.md` § Fix ladder. The user approved it on 2026-12-26. Claude shell commands only: Codex logs hold no durations. |

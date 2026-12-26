@@ -16,8 +16,13 @@ session's repo. --repo may repeat: one table per repo.
 
 --skeleton prints one transcript as a numbered timeline (user turns in full,
 messages the user queued while the agent worked as `USER (queued)`,
-assistant text, tool calls and failing or oversized results clipped), so a
+assistant text, tool calls and failing, oversized or slow results clipped), so a
 reader finds the friction without loading the raw JSONL.
+
+`slow` counts the Claude shell commands that took SLOW_SECONDS or more, and
+`slow_min` adds up their minutes, a command that waits on purpose included.
+A Codex row reads `-`: Codex returns a long command's call early, while the
+command still runs, so its log holds no duration to count.
 """
 
 import argparse
@@ -35,6 +40,7 @@ CODEX_DIR = HOME / ".codex" / "sessions"
 STATE_DIR = HOME / ".local" / "state" / "retro"
 MARKER = re.compile(r"retro-window: (?:(\S+) )?(\d{4}-\d\d-\d\dT[\d:.]+Z?)\.\.(\d{4}-\d\d-\d\dT[\d:.]+Z?)")
 BIG_OUTPUT = 20_000  # characters in one tool result
+SLOW_SECONDS = 30  # one shell command, from its call to its result
 
 
 def git(repo, *args):
@@ -68,6 +74,25 @@ def parse_ts(s):
     return dt.datetime.fromisoformat(s.replace("Z", "+00:00")) if s else None
 
 
+class SlowCalls:
+    """Pairs each Claude shell call with its result to time it."""
+
+    def __init__(self):
+        self.open = {}
+
+    def call(self, c, ts):
+        if c.get("name") == "Bash" and ts:
+            self.open[c.get("id")] = (ts, (c.get("input") or {}).get("command", ""))
+
+    def result(self, c, ts):
+        """(seconds, command) when this result ends a slow command, else None."""
+        start, command = self.open.pop(c.get("tool_use_id"), (None, ""))
+        if not start or not ts:
+            return None
+        seconds = (parse_ts(ts) - parse_ts(start)).total_seconds()
+        return (seconds, command) if seconds >= SLOW_SECONDS else None
+
+
 def text_of(content):
     if isinstance(content, str):
         return content
@@ -78,11 +103,12 @@ def text_of(content):
 
 def new_stats(path, agent):
     return dict(agent=agent, path=str(path), id=path.stem, cwd=None, branch="", start=None, end=None,
-                user=0, tools=0, errors=0, interrupts=0, big=0, compacts=0, markers=[], retro_cmd=False)
+                user=0, tools=0, errors=0, interrupts=0, big=0, slow=0, slow_min=0.0, compacts=0, markers=[], retro_cmd=False)
 
 
 def scan_claude(path):
     s = new_stats(path, "claude")
+    timer = SlowCalls()
     with open(path, errors="replace") as f:
         for line in f:
             try:
@@ -100,7 +126,10 @@ def scan_claude(path):
             msg = r.get("message") or {}
             content = msg.get("content")
             if r.get("type") == "assistant" and isinstance(content, list):
-                s["tools"] += sum(1 for c in content if c.get("type") == "tool_use")
+                for c in content:
+                    if c.get("type") == "tool_use":
+                        s["tools"] += 1
+                        timer.call(c, ts)
                 s["markers"] += [m.group(1, 3) for m in MARKER.finditer(text_of(content))]
             elif r.get("type") == "user" and not r.get("isMeta"):
                 if isinstance(content, list) and any(c.get("type") == "tool_result" for c in content):
@@ -108,6 +137,9 @@ def scan_claude(path):
                         if c.get("type") == "tool_result":
                             s["errors"] += bool(c.get("is_error"))
                             s["big"] += len(json.dumps(c.get("content"))) > BIG_OUTPUT
+                            if slow := timer.result(c, ts):
+                                s["slow"] += 1
+                                s["slow_min"] += slow[0] / 60
                     continue
                 t = text_of(content)
                 if t.startswith("[Request interrupted"):
@@ -125,6 +157,7 @@ def scan_claude(path):
 def scan_codex(path):
     s = new_stats(path, "codex")
     s["subagents"] = 0
+    s["slow"] = s["slow_min"] = "-"
     with open(path, errors="replace") as f:
         for line in f:
             try:
@@ -168,6 +201,7 @@ def clip(t, n):
 
 def skeleton(path):
     codex = path.name.startswith("rollout-")
+    timer = SlowCalls()
     with open(path, errors="replace") as f:
         for n, line in enumerate(f, 1):
             try:
@@ -214,10 +248,13 @@ def skeleton(path):
                     if c.get("type") == "text":
                         print(f"{n} {ts} SAY {clip(c['text'], 300)}")
                     elif c.get("type") == "tool_use":
+                        timer.call(c, r.get("timestamp"))
                         print(f"{n} {ts} CALL {c.get('name')} {clip(json.dumps(c.get('input')), 200)}")
             elif r.get("type") == "user" and not r.get("isMeta"):
                 if isinstance(content, list) and any(c.get("type") == "tool_result" for c in content):
                     for c in content:
+                        if slow := timer.result(c, r.get("timestamp")):
+                            print(f"{n} {ts} SLOW[{slow[0]:.0f} s] {clip(slow[1], 200)}")
                         size = len(json.dumps(c.get("content")))
                         if c.get("type") == "tool_result" and (c.get("is_error") or size > BIG_OUTPUT):
                             tag = "ERROR" if c.get("is_error") else f"BIG[{size} chars]"
@@ -270,9 +307,11 @@ def report(repo, scanned, recorded, a, now):
     print(f"repo\t{main_root}")
     print(f"window\t{since.strftime('%Y-%m-%dT%H:%M:%SZ')}..{now.strftime('%Y-%m-%dT%H:%M:%SZ')}\t{source}")
     print(f"sessions\t{len(window)} in window ({', '.join(agents) or 'none'}); {noise} noise sessions skipped; codex logs {'found' if CODEX_DIR.is_dir() else 'absent'}")
-    cols = ["id", "agent", "start", "end", "branch", "where", "user", "tools", "errors", "interrupts", "big", "compacts", "subagents", "mb", "path"]
+    cols = ["id", "agent", "start", "end", "branch", "where", "user", "tools", "errors", "interrupts", "big", "slow", "slow_min", "compacts", "subagents", "mb", "path"]
     print("\t".join(cols))
     for s in window:
+        if s["agent"] == "claude":
+            s["slow_min"] = f"{s['slow_min']:.1f}"
         s["mb"] = f"{os.path.getsize(s['path']) / 1e6:.1f}"
         s["start"], s["end"] = s["start"][:16], s["end"][:16]
         print("\t".join(str(s[c]) for c in cols))

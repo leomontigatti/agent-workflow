@@ -16,7 +16,7 @@ Mine **one session at a time**, to its end, before the next. First make a return
 2. Read that file with the Read tool in ranges of a few hundred lines, until you have read the line count `wc` printed. Printing skeletons to the shell truncates them and drops later `USER` lines; reading one at a time from its file keeps every line.
 3. Append the session's block (§ Return) to the return file, then start the next session.
 
-The skeleton prints one line per event, numbered by transcript line: `USER` (its first 1,500 characters; open the line for the rest of a longer one), `USER (queued)` (a message the user sent while the agent worked), `SAY`, `CALL`, `ERROR`, `BIG[n chars]` (oversized tool output), `INTERRUPT`, `COMPACTED`, `NOTIFY`. Open the raw JSONL only around an event you need to understand (`sed -n 'A,Bp' <transcript> | jq -c ...`), and open `<transcript-without-.jsonl>/subagents/*.jsonl` only when the parent shows a subagent going wrong. The transcripts are local files your shell can read.
+The skeleton prints one line per event, numbered by transcript line: `USER` (its first 1,500 characters; open the line for the rest of a longer one), `USER (queued)` (a message the user sent while the agent worked), `SAY`, `CALL`, `ERROR`, `BIG[n chars]` (oversized tool output), `SLOW[n s]` (a Claude shell command of 30 seconds or more; Codex logs hold no durations), `INTERRUPT`, `COMPACTED`, `NOTIFY`. Open the raw JSONL only around an event you need to understand (`sed -n 'A,Bp' <transcript> | jq -c ...`), and open `<transcript-without-.jsonl>/subagents/*.jsonl` only when the parent shows a subagent going wrong. The transcripts are local files your shell can read.
 
 ## Friction signals
 
@@ -28,6 +28,7 @@ The skeleton prints one line per event, numbered by transcript line: `USER` (its
 - **Ignored rule**: the agent broke a rule the repo already documents (name the file).
 - **Blocked**: a permission prompt, hook denial, or sandbox refusal that stalled legitimate work; or a hook that should have fired and did not.
 - **Expensive call**: a `BIG` output, a whole-file read where a range would do, a tool whose output is mostly noise.
+- **Slow call**: a `SLOW` command the agent sat waiting on. Name the command, its seconds and how many times the session ran it; a wait on CI, on a subagent or on the user is no friction.
 - **Missing information**: something the agent needed and could not reach (logs, a service, prod state), so it guessed or asked.
 - **Wrong approach**: the work got done, but by a longer road than a path visible at the time (a tool, a script, a skill, a different seam) would have taken. Name the shorter path and what in the environment hid it.
 - **Compaction**: a session long enough to compact; note what the work was and whether it lost the thread afterwards.
