@@ -271,6 +271,17 @@ expect_project "a route inside an HTML comment fails" "no implement route" \
   $'<!--\n- **Implementing** (any code change): use the `implement` skill.\n-->'
 expect_project "a route only inside a code fence fails" "no implement route" \
   $'```\n- **Implementing** (any code change): use the `implement` skill.\n```'
+
+# The merge grant (contract.md, the AGENTS.md row): a project that adopts it carries the line as is.
+route=$'- **Implementing** (any code change): use the `implement` skill.\n'
+grant='- **Merging** follows the shared merge grant, `~/.agents/workflow/skills/babysit-pr/MERGE-GRANT.md`; every other merge is the owner'"'s."
+expect_project "the merge grant's line, wrapped, with an exception below it passes" "" \
+  "$route${grant/ every other/$'\n  every other'}"$'\n  - A UI change waits for the owner.'
+expect_project "the merge grant in other words fails" "merge grant" \
+  "$route"$'- You may merge what `~/.agents/workflow/skills/babysit-pr/MERGE-GRANT.md` lists.'
+expect_project "an exception inside the merge grant's line fails" "merge grant" \
+  "$route$grant Docs too."
+
 expect_project "a project with no AGENTS.md fails" "no AGENTS.md" ""
 
 if python3 -I "$repo/tests/lint_skills.py" >/dev/null; then echo "ok   the repo itself passes"; else echo "FAIL the repo itself"; fail=1; fi
