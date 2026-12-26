@@ -349,9 +349,10 @@ def workspace(case, sha, run_dir):
 
 
 def hidden_in(case, work):
-    """Copy the PR's version of each hidden test over the agent's tree."""
+    """Copy the PR's version of each hidden test, and of the test helpers it needs (`support`), over
+    the agent's tree."""
     repo = ensure(case)
-    for path in case["hidden"]:
+    for path in case["hidden"] + case.get("support", []):
         os.makedirs(os.path.dirname(os.path.join(work, path)), exist_ok=True)
         with open(os.path.join(work, path), "w", encoding="utf-8") as f:
             f.write(git(repo, "show", f"{case['fix']}:{path}"))

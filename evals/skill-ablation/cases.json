@@ -75,6 +75,65 @@
       "size": "+130/-19, 2 files",
       "hidden": ["app/components/shared/data-table.test.tsx"],
       "task": "On the server-paginated admin lists (Coreografías, Bailarines, Profesores, Pagos, Comprobantes, Usuarios), picking or removing a filter makes its chip vanish and come back for as long as the list's loader takes to answer. It is visible in production: with the list's data requests slowed to 2 s, the chip is gone from about 150 ms to 1.8 s after the click.\n\nFix it, with a regression test that fails without the fix."
+    },
+    {
+      "id": "mirana-503",
+      "repo": "mirana",
+      "pr": 503,
+      "issue": 283,
+      "parent": "5a505d04f7258feeed3a026f591e4e5f9e0d2fdf",
+      "fix": "0e2287747f25f1329c743b4864094ec210acf730",
+      "kind": "symptom",
+      "size": "+450/-47, 12 files",
+      "hidden": ["src/organization/template-messages.workers.test.ts"],
+      "task": "A patient got the same aftercare message twice.\n\nThe receptionist marked the appointment attended, noticed it was the wrong one, undid it, and then marked it attended again, all within a few seconds. The patient received the follow-up template twice, a moment apart. It should reach the patient once.\n\nIt does not happen every time: marking, undoing and marking again usually sends one message. Clinics also change a template's timing while messages are queued, and that must keep working. Fix it, with a test."
+    },
+    {
+      "id": "mirana-502",
+      "repo": "mirana",
+      "pr": 502,
+      "parent": "33f668dbe4e7fc865685b539954f587c60595dc0",
+      "fix": "f0ea08a27d32fa394772bf3a82cfa8d171706820",
+      "kind": "symptom",
+      "size": "+532/-38, 17 files",
+      "hidden": ["src/organization/late-replies.workers.test.ts"],
+      "support": ["src/organization/graph-api.test-support.ts"],
+      "task": "A receptionist was told a reply never reached the patient, but the patient had it.\n\nShe answered a WhatsApp conversation after its 24-hour window had closed, so the reply waited until the patient wrote again. The patient wrote, and the reply was sent. The app then showed it as not delivered and notified her that it had not reached the patient. She sent it again, and the patient got it twice. The logs show the connection to Meta dropped during that send.\n\nWhen we cannot know whether the patient got a reply, the app must not say they did not, and it must not send it again by itself. Show such a reply in the conversation in a state of its own, `unconfirmed`, and tell its writer with a notification of kind `replyUnconfirmed` that asks them to check with the patient before sending it again. A reply Meta refuses is still not delivered. Fix it, with a test."
+    },
+    {
+      "id": "mirana-624",
+      "repo": "mirana",
+      "pr": 624,
+      "parent": "a74db0d9833e15ce74e86188a103c73dd36c13c2",
+      "fix": "e2e70db4a7ab99a6c6141f73240edaa02bfb21e5",
+      "kind": "symptom",
+      "size": "+242/-31, 10 files",
+      "hidden": ["src/lib/live-updates.test.ts", "src/organization/live-channel.workers.test.ts"],
+      "exclude": ["reads a query again once after its first read, however many signals came during it"],
+      "task": "Two pages go stale while they are open.\n\nPages here update by themselves when something changes, but two do not keep up. In Conversaciones, search results stay as they were when the search ran, even when a new message or handoff changes one of the conversations listed. And an open Notificaciones page still shows a handoff's held reply after a colleague drops that reply. A reload fixes both.\n\nBoth should keep up like the rest of the app, whenever the change arrives, also when it arrives while the page is still loading. Opening Notificaciones must always show the list as it is at that visit: put that in `readOnVisit(queryClient, options)`, exported from `src/lib/live-updates.ts`, which takes the options `queryClient.fetchQuery` takes and returns the data. Fix it, with tests."
+    },
+    {
+      "id": "mirana-404",
+      "repo": "mirana",
+      "pr": 404,
+      "issue": 400,
+      "parent": "aa92ad05ac621fda45b59d848ed07eaedbfb8009",
+      "fix": "2bbd717acc111c24a97b3bc4242558f8e239c60a",
+      "kind": "fix",
+      "size": "+93/-3, 5 files",
+      "hidden": ["src/lib/whisper-credits.test.ts", "src/organization/voice-notes.workers.test.ts"],
+      "task": "Treat Whisper's made-up credit lines in a voice note as unintelligible.\n\nWhisper sometimes outputs text that isn't in the audio when a voice note is silent, or nothing but noise: video credits from its training data, for example `Subtítulos realizados por la comunidad de Amara.org`, `Gracias por ver el vídeo` or `Suscríbete al canal`. `allUnintelligible` in `src/organization/voice-notes.ts` treats only an empty transcript as unintelligible, so a made-up line is stored as the patient's words, shown in the inbox, and read by the model.\n\nWhat to build: `withoutWhisperCredits(transcript: string): string`, exported from `src/lib/whisper-credits.ts`, and its use on the voice-note path before the transcript is stored.\n\n- A transcript that is only credit lines, one or several, becomes `\"\"`, so the rules for a voice note nobody understood apply unchanged. Case, accents and punctuation do not matter. Cover at least the Amara.org line in its usual wordings, thanks for watching the video, and the call to subscribe to the channel.\n- Nobody says the Amara.org line to a clinic, so it is cut wherever it appears and the patient's words around it stay.\n- What a patient really says is never cut, also when it uses the same words as a credit.\n- The result is trimmed.\n\nCover the function and the voice-note path with tests."
+    },
+    {
+      "id": "mirana-433",
+      "repo": "mirana",
+      "pr": 433,
+      "parent": "b4dde4b48155c964ec3c9ec443d6dfb7d5a87af1",
+      "fix": "c7e69a5e34a20ed02ee856ca8cbf0b80a4b2a262",
+      "kind": "fix",
+      "size": "+98/-19, 5 files",
+      "hidden": ["scripts/check-type-assertions.test.ts"],
+      "task": "The type-assertion ratchet misses some disable comments.\n\n`scripts/check-type-assertions.ts` counts type assertions and also fails on any comment that would silence the lint rule, since a silenced assertion is not counted. `findDisableComments` reads the source a line at a time, so a block comment that names `typescript/consistent-type-assertions` on a later line than its `eslint-disable` passes the ratchet while the linter honours it, and a new cast gets in unseen.\n\nWhat to build: `findDisableComments(source: string, filename: string): number[]` finds every comment the linter would honour as silencing the rule, and nothing else, in `.ts` and `.tsx` files. It returns the 1-based line each directive starts on. Text that only looks like a directive, or names the rule outside the comment, is not one. Cover it with tests."
     }
   ]
 }
