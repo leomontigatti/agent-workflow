@@ -18,7 +18,7 @@ You propose; you change nothing. The user picks what to act on, and that work go
    python3 -I <this-skill-dir>/scripts/sessions.py
    ```
 
-   It prints the repo, the window (since the last retro's `retro-window:` line, in a session of the repo or in a retro record under `~/.local/state/retro/`, else 14 days) and one row per session with friction counters (errors, interrupts, oversized outputs, compactions). For a pass over several repos, or one run from outside the repo, repeat the flag, `--repo PATH --repo PATH`: it prints one table per repo. The user's own scope wins: pass `--since DATE` or `--days N`, or, when they name a single session ("this session"), read that one directly and skip step 3. State the scope back in one line per repo (repo, window and where it came from, sessions found, noise skipped). Continue.
+   It prints the repo, the window (since the last retro's `retro-window:` line, in a session of the repo or in a retro record under `~/.local/state/retro/`, else 14 days) and one row per session with friction counters (errors, interrupts, oversized outputs, slow shell commands and their minutes, compactions). For a pass over several repos, or one run from outside the repo, repeat the flag, `--repo PATH --repo PATH`: it prints one table per repo. The user's own scope wins: pass `--since DATE` or `--days N`, or, when they name a single session ("this session"), read that one directly and skip step 3. State the scope back in one line per repo (repo, window and where it came from, sessions found, noise skipped). Continue.
 
 3. **Fan out.** Hand the sessions to parallel subagents in the **Miners** role of `~/.agents/workflow/agents/models.md`, each with [`MINING.md`](MINING.md) as its brief, the path to `scripts/sessions.py`, and its slice: about 4 sessions or 10 MB of transcript each, one subagent per session over 10 MB, at most 8 subagents, the doc sweep of step 8 included. Each miner also reports which routed docs its sessions opened and which went unopened with their trigger met (`MINING.md` § Docs). A thread goes to its miner as its code, about 4 to a slice, and its miner shares this machine: step 5 opens the file it saves. When the window holds more than that, take the sessions with the most user turns and errors and say how many went unread. The transcripts stay with the subagents; you work from their returns. Done when every session in scope has a returned block.
 
@@ -50,7 +50,7 @@ Every finding gets one.
 - **Checks**: a mistake a lint rule, type, test, or hook could have caught. Look for the existing check first: one that exists but sits unwired or broken is the finding.
 - **Standards**: a judgement-call mistake review should have caught. Rules belong to the reviewer, who has a diff and no context pressure; the implementing agent carries only what it needs to write the code.
 - **Steering**: a skill or `AGENTS.md` line that is missing, weak, in the wrong place, or bloated; an instruction the user keeps repeating.
-- **Tool economy**: oversized outputs, wasteful reads, a CLI or MCP whose output is mostly noise.
+- **Tool economy**: oversized outputs, wasteful reads, slow commands, a CLI or MCP whose output is mostly noise.
 - **Harness**: permission prompts, hooks, or sandboxing that stalled legitimate work, or let through what they should block.
 - **Information access**: something the agent needed and could not reach (logs, a service, prod state).
 
@@ -69,6 +69,8 @@ Propose each fix at the highest level that makes it durable, highest first:
 Every rule a finding touches gets its **enforcer**: the check, hook or test that catches a break, or "none". A rule with no enforcer whose break recurs counts as a recurring finding even when the wording was sharpened in between; the report's proposal is the enforcer.
 
 A proposed check names the past mistake it would have caught (the session or PR, and the line), and the change that builds it proves it: the check fails on that mistake, replayed, before it passes on the fix. A check that never failed on a real mistake is a guess at one. A lint rule or hook keeps that proof: the replayed mistake stays in a **canary** file inside the rule's glob that the normal run skips, and one check runs the normal configuration with only that skip lifted and goes red the day the rule stops reporting the canary, as it does when the rule stops loading or its glob stops matching.
+
+A speed fix states the measured time before, and the change that builds it reports the time after with every check still run.
 
 ## Report contract
 

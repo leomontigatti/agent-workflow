@@ -17,7 +17,17 @@ retro-window: rubens 2026-10-26T13:16:34Z..2026-11-09T13:16:34Z
 """
 
 
-class Window(unittest.TestCase):
+def shell(call_id, command, start, end, name="Bash", error=False):
+    """A Claude tool call and its result, `start` and `end` as HH:MM:SS on one day."""
+    return [
+        {"type": "assistant", "timestamp": f"2026-12-07T{start}Z", "message": {"content": [
+            {"type": "tool_use", "id": call_id, "name": name, "input": {"command": command}}]}},
+        {"type": "user", "timestamp": f"2026-12-07T{end}Z", "message": {"content": [
+            {"type": "tool_result", "tool_use_id": call_id, "is_error": error, "content": "out"}]}},
+    ]
+
+
+class Home(unittest.TestCase):
     def setUp(self):
         self.home = tempfile.mkdtemp()
         self.state = os.path.join(self.home, ".local/state/retro")
@@ -29,6 +39,8 @@ class Window(unittest.TestCase):
             subprocess.run(["git", "init", "-q", path], check=True)
             self.repos[name] = path
 
+
+class Window(Home):
     def state_file(self, name, text):
         open(os.path.join(self.state, name), "w").write(text)
 
@@ -115,6 +127,60 @@ class Skeleton(unittest.TestCase):
     def test_a_queued_task_notification_is_a_notify_line(self):
         lines = self.skeleton([self.queued("<task-notification>done</task-notification>", "task-notification")])
         self.assertEqual(lines, ["1 13:21 NOTIFY <task-notification>done</task-notification>"])
+
+    def test_a_shell_command_of_30_seconds_is_a_slow_line_with_its_command(self):
+        lines = self.skeleton([*shell("a", "pnpm test", "13:00:00", "13:00:30"),
+                               *shell("b", "git status", "13:01:00", "13:01:29"),
+                               *shell("c", "ask", "13:02:00", "13:09:00", name="AskUserQuestion")])
+        self.assertEqual([l for l in lines if "SLOW" in l], ["2 13:00 SLOW[30 s] pnpm test"])
+
+    def test_a_slow_command_that_fails_keeps_its_error_line(self):
+        lines = self.skeleton(shell("a", "pnpm test", "13:00:00", "13:02:00", error=True))
+        self.assertEqual(lines[1:], ["2 13:02 SLOW[120 s] pnpm test", "2 13:02 ERROR out"])
+
+    def test_a_result_that_does_not_time_the_command_is_no_slow_line(self):
+        lost, refused, stopped = (shell(i, i, "13:00:00", "13:05:00", error=True) for i in ("lost", "refused", "stopped"))
+        lost[1].update(toolDenialKind="interrupted", toolCallEnded="end_unknown")
+        refused[1].update(toolDenialKind="user-rejected")
+        stopped[1].update(toolDenialKind="user-rejected", toolCallEnded="stopped_during_run")
+        asleep = shell("asleep", "asleep", "14:00:00", "23:00:00")
+        lines = self.skeleton([*lost, *refused, *stopped, *asleep])
+        self.assertEqual([l for l in lines if "SLOW" in l], ["6 13:05 SLOW[300 s] stopped"])
+        self.assertEqual(len([l for l in lines if "ERROR" in l]), 3)
+
+    def test_history_a_fork_copied_is_timed_in_its_parent_only(self):
+        copied = [dict(r, forkedFrom={"sessionId": "parent"}) for r in shell("a", "copied", "13:00:00", "13:01:00")]
+        lines = self.skeleton([*copied, *shell("b", "own", "13:02:00", "13:03:00")])
+        self.assertEqual([l for l in lines if "SLOW" in l], ["4 13:03 SLOW[60 s] own"])
+
+
+class SlowColumns(Home):
+    def table(self):
+        env = dict(os.environ, HOME=self.home)
+        out = subprocess.run(["python3", "-I", SCRIPT, "--repo", self.repos["rubens"], "--since", "2026-12-01"],
+                             env=env, capture_output=True, text=True, check=True).stdout.splitlines()
+        at = next(i for i, l in enumerate(out) if l.startswith("id\t"))
+        return [dict(zip(out[at].split("\t"), l.split("\t"))) for l in out[at + 1:]]
+
+    def test_the_table_counts_slow_commands_and_their_minutes(self):
+        rows = [*shell("a", "pnpm test", "13:00:00", "13:02:00"), *shell("b", "ls", "13:03:00", "13:03:01"),
+                *shell("c", "pnpm build", "13:04:00", "13:05:00")]
+        d = os.path.join(self.home, ".claude/projects/p")
+        os.makedirs(d)
+        with open(os.path.join(d, "s1.jsonl"), "w") as f:
+            f.writelines(json.dumps(dict(r, cwd=self.repos["rubens"])) + "\n" for r in rows)
+        [row] = self.table()
+        self.assertEqual((row["slow"], row["slow_min"]), ("2", "3.0"))
+
+    def test_a_codex_session_is_unmeasured_not_zero(self):
+        d = os.path.join(self.home, ".codex/sessions/2026/12/07")
+        os.makedirs(d)
+        call = {"type": "response_item", "timestamp": "2026-12-07T13:00:00Z", "payload": {"type": "custom_tool_call", "name": "exec"}}
+        with open(os.path.join(d, "rollout-x.jsonl"), "w") as f:
+            f.writelines(json.dumps(r) + "\n" for r in [
+                {"type": "session_meta", "timestamp": "2026-12-07T13:00:00Z", "payload": {"cwd": self.repos["rubens"]}}, call, call])
+        [row] = self.table()
+        self.assertEqual((row["slow"], row["slow_min"]), ("-", "-"))
 
 
 if __name__ == "__main__":
