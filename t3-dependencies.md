@@ -1468,19 +1468,17 @@ T3 source paths below are in pingdotgg/t3code.
   still as scheduled tasks. The test audit of every project runs as one workflow,
   `skills/test-audit/workflow.ts`, linked into `~/.t3/workflows` by `install.sh`. It imports Node's
   `child_process` to run its gate script in a step, which T3's workflow docs do not promise.
-  mirana's weekly npm update
-  (its `docs/agents/dependency-updates.md`) runs as the workflow `~/.t3/workflows/mirana-deps.ts`
-  since 2026-12-16; its "Weekly dependency updates" scheduled task is paused, not deleted.
-  ringmaster's (its `docs/agents/dependency-updates.md`) runs as the workflow
-  `~/.t3/workflows/ringmaster-deps.ts` since 2026-12-21 (ringmaster#8), installed from its
-  reviewed copy `docs/operations/t3-workflows/ringmaster-deps.ts.txt`, with the same hourly tick
-  and week claim (key `ringmaster/deps/claimed-week`, from Monday 10:00); it had no scheduled
-  task left to pause.
+  The weekly dependency update of stack, ringmaster, clockwerk and mirana runs as one workflow,
+  `workflows/weekly-update.ts` in github.com/leomontigatti/stack (its `docs/weekly-update.md`),
+  linked into `~/.t3/workflows` from stack's main checkout since 2026-12-27 (stack#7). It ticks
+  hourly and claims the ISO week from Wednesday 09:00 (key `weekly-update/claimed-week`). It
+  replaced one workflow per project, `mirana-deps`, `ringmaster-deps` and `clockwerk-deps`, the
+  first of which ran from 2026-12-16; mirana's scheduled task from before those is still there, paused.
   underthing's weekly dependency update is still a scheduled task (Thursday 09:00).
 - **Met in** 0.1.17-nightly.20261216.6316, by a pattern rather than by `daily`: a Labs workflow
   (`t3_workflow`, pingdotgg/t3code#38882; hidden from threads, reached through `t3 workflow …`)
   still skips a `daily` slot missed by more than 10 minutes, as `fixed_time` does. mirana's
-  workflow ticks with `every("1 hour")` instead, which collapses downtime into one run, and a
+  own workflow, since replaced, ticked with `every("1 hour")` instead, which collapses downtime into one run, and a
   `claim` step takes the local ISO week once, from Wednesday 09:00 through Sunday, atomically in
   the workflow store (`store.transaction`, key `mirana/deps/claimed-week`). A tick before the
   slot or after the claim ends with `skip`, which keeps it out of run lists. The first run,
