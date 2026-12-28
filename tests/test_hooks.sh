@@ -12,6 +12,9 @@ fail=0
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
+# The fixtures stand for real checkouts, so the temp folder the hooks spare is one beside them.
+export HOME="$tmp/home" TMPDIR="$tmp/scratch"
+mkdir -p "$HOME" "$TMPDIR"
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 git init -q --bare -b main "$tmp/origin.git"
 git clone -q "$tmp/origin.git" "$tmp/work" 2>/dev/null
@@ -256,6 +259,150 @@ git -C "$w" config --unset core.quotePath
 git -C "$w" reset -q --hard
 git -C "$w" switch -q feat/x
 git -C "$w" branch -q -D feat/destructive feat/target
+
+# Throwaway checkouts, for both hooks. $real is a checkout with changes and an unsafe place to run
+# in; $TMPDIR and ~/.cache/agent-scratch are the scratch folders.
+real="$tmp/real" agent="$HOME/.cache/agent-scratch"
+mkdir -p "$agent" "$tmp/side"
+git init -q -b main "$real"
+printf 'a\n' >"$real/f" && mkdir "$real/sub" && printf 'a\n' >"$real/sub/f"
+git -C "$real" add . && git -C "$real" -c user.email=t@t -c user.name=t commit -q -m base
+git -C "$real" worktree add -q --detach "$TMPDIR/wt"
+git -C "$real" worktree add -q --detach "$tmp/dirty"
+git -C "$real" worktree add -q --detach "$tmp/untracked"
+git -C "$real" worktree add -q --detach "$tmp/clean"
+git -C "$real" worktree add -q --detach "$tmp/side/twin"
+git clone -q "$real" "$TMPDIR/clone" && git clone -q "$real" "$agent/clone"
+for d in "$real" "$TMPDIR/wt" "$tmp/dirty" "$TMPDIR/clone" "$agent/clone"; do printf 'b\n' >"$d/f"; done
+printf 'b\n' >"$real/sub/f"
+printf 'n\n' >"$tmp/untracked/new"
+ln -s "$real" "$TMPDIR/link" && ln -s "$TMPDIR/clone" "$tmp/to-clone"
+printf '%s' "$TMPDIR/clone" >"$tmp/where"
+
+# says <text> <command> [cwd]: the command is blocked and the message holds the text.
+says() {
+  local code=0 out
+  out="$(jq -n --arg c "$2" --arg d "${3:-$real}" '{tool_input: {command: $c}, cwd: $d}' | "$hook" 2>&1 >/dev/null)" || code=$?
+  if [ "$code" -eq 2 ] && [[ "$out" == *"$1"* ]]; then echo "ok   says $1: ${2:0:60}"; else echo "FAIL (exit $code) no '$1' in: $out"; fail=1; fi
+}
+
+hook="$repo/hooks/block-destructive-git.sh"
+# The refused calls of issue #273.
+check allowed "git worktree remove --force $TMPDIR/wt; grep -rn x src | grep -v y" "$real"
+check allowed "cd $real; git worktree remove --force $TMPDIR/wt && git worktree prune; git add -A; git commit -q -m x 2>&1 | tail -3" "$real"
+check allowed "git -C $TMPDIR/wt checkout -- f sub/f && git -C $TMPDIR/wt status --short && git worktree remove $TMPDIR/wt" "$real"
+check allowed "kill 1 2>/dev/null
+(cd $TMPDIR/clone; git checkout -q .; sed -i s/a/b/ f; CI=1 pnpm update >/dev/null 2>&1; grep x f)" "$real"
+says "judged in $real," "W=\$PWD; cd \$(cat $tmp/where); git checkout -q HEAD -- ." "$real"
+
+check allowed "git checkout ." "$TMPDIR/clone"
+check allowed "cd $agent/clone && git reset --hard" "$real"
+# shellcheck disable=SC2088
+check allowed "cd ~/.cache/agent-scratch/clone && git checkout ." "$real"
+check allowed "git status && cd $TMPDIR/clone && git checkout ." "$real"
+check allowed "cd $tmp/to-clone && git checkout ." "$real"
+check allowed "cd $TMPDIR/clone || exit 1; git checkout ." "$real"
+check allowed "cd $TMPDIR/clone && rm -rf sub && git checkout ." "$real"
+check blocked "git checkout ." "$real"
+check blocked "git checkout ." "$tmp/dirty"
+# A path in a scratch folder that leads to the real checkout.
+check blocked "cd $TMPDIR/link && git checkout ." /
+check blocked "git -C $TMPDIR/link checkout ." /
+check blocked "git --git-dir=$real/.git --work-tree=$real checkout ." "$TMPDIR/clone"
+# The command may not run in the scratch checkout the line names.
+check blocked "(cd $TMPDIR/clone && pnpm test); git checkout ." "$real"
+check blocked "x=\$(cd $TMPDIR/clone && pwd); git checkout ." "$real"
+check blocked "cd $TMPDIR/clone | cat; git checkout ." "$real"
+check blocked "cd $TMPDIR/clone && pnpm dev & git checkout ." "$real"
+check blocked "pushd $TMPDIR/clone; make; popd; git checkout ." "$real"
+check blocked "cd $TMPDIR/clone; cd -; git checkout ." "$real"
+check blocked "cd $TMPDIR/clone; cd \$REAL; git checkout ." "$real"
+check blocked "cd $TMPDIR/clone; eval \"\$BACK\"; git checkout ." "$real"
+check blocked "false && cd $TMPDIR/clone; git checkout ." "$real"
+check blocked $'false &&\ncd '"$TMPDIR/clone"$'\ngit checkout .' "$real"
+check blocked "true || cd $TMPDIR/clone; git checkout ." "$real"
+check blocked "if false; then cd $TMPDIR/clone; fi; git checkout ." "$real"
+check blocked "f() { cd $TMPDIR/clone; }; git checkout ." "$real"
+check blocked "for i in 1 2; do git checkout .; cd $real; done" "$TMPDIR/clone"
+check blocked "rm -rf $TMPDIR/clone; git clone -q x $TMPDIR/clone; cd $TMPDIR/clone; git checkout ." "$real"
+check blocked "ln -sfn $real $TMPDIR/clone; git -C $TMPDIR/clone checkout ." "$real"
+check blocked "cd '~/.cache/agent-scratch/clone'; git checkout ." "$real"
+check blocked "cd $TMPDIR/clone extra; git checkout ." "$real"
+check blocked "GIT_DIR=$real/.git GIT_WORK_TREE=$real git checkout ." "$TMPDIR/clone"
+check blocked "echo \`true; cd $TMPDIR/clone; pwd\`; git checkout ." "$real"
+check blocked "T=\$(mktemp -d); cd \$T; git checkout ." "$real"
+# CDPATH sends a bare name to another folder than the one beside the session.
+git clone -q "$real" "$TMPDIR/real" && printf 'b\n' >"$TMPDIR/real/f"
+check blocked "CDPATH=$tmp; cd real && git checkout ." "$TMPDIR"
+check allowed "cd real && git checkout ." "$TMPDIR"
+git clone -q "$real" "$TMPDIR/.dot" && printf 'b\n' >"$TMPDIR/.dot/f"
+check blocked "CDPATH=$tmp; cd .dot && git checkout ." "$TMPDIR"
+check allowed "CDPATH=$tmp; cd ./.dot && git checkout ." "$TMPDIR"
+
+# The stash stack belongs to the repo, whose worktree may be scratch when the repo is not.
+check allowed "git stash drop" "$TMPDIR/clone"
+check blocked "git stash drop" "$TMPDIR/wt"
+check blocked "git -C $TMPDIR/wt stash clear" "$real"
+
+check allowed "git worktree remove --force $tmp/clean" "$real"
+check allowed "git worktree remove --force ../clean 2>/dev/null" "$real"
+check allowed "git status --short 2>/dev/null; git worktree remove --force -- $tmp/clean" "$real"
+check blocked "git worktree remove --force $tmp/dirty" "$real"
+check blocked "cp f $tmp/clean/f; git worktree remove --force $tmp/clean" "$real"
+check blocked "git status >$tmp/clean/f; git worktree remove --force $tmp/clean" "$real"
+check blocked "git log --output=$tmp/clean/f; git worktree remove --force $tmp/clean" "$real"
+check blocked "git worktree add $tmp/clean/nested; git worktree remove --force $tmp/clean" "$real"
+check allowed "git worktree list; git worktree remove --force $tmp/clean" "$real"
+check blocked "x=\"\$(cp f $tmp/clean/f)\"; git worktree remove --force $tmp/clean" "$real"
+check blocked "for i in 1 2; do git worktree remove --force $tmp/clean; make; done" "$real"
+check blocked "git worktree remove -f $tmp/untracked" "$real"
+git -C "$tmp/untracked" config status.showUntrackedFiles no
+check blocked "git worktree remove --force $tmp/untracked" "$real"
+git -C "$tmp/untracked" config --unset status.showUntrackedFiles
+check blocked "git worktree remove --force $tmp/missing" "$real"
+check blocked "git worktree remove --force \$W" "$real"
+check blocked "mv notes $tmp/clean; git worktree remove --force $tmp/clean" "$real"
+# git takes a name for the end of a worktree's path before it takes it for a path.
+git clone -q "$real" "$TMPDIR/twin"
+printf 'b\n' >"$tmp/side/twin/f"
+check blocked "git worktree remove --force twin" "$TMPDIR/wt"
+mkdir -p "$real/twin"
+check blocked "git worktree remove --force twin" "$real"
+rmdir "$real/twin"
+# Once the worktree a name finds is gone, git takes the name for a path: here a link to a dirty one.
+git -C "$real" worktree add -q --detach "$tmp/side/gone"
+git -C "$real" worktree add -q --detach "$TMPDIR/gone2"
+ln -s "$tmp/dirty" "$real/gone" && ln -s "$tmp/dirty" "$real/gone2"
+check blocked "git worktree remove ../side/gone; git worktree remove --force gone" "$real"
+check blocked "git worktree remove $TMPDIR/gone2; git worktree remove --force gone2" "$real"
+check blocked "git -C $real worktree prune; git worktree remove --force gone2" "$real"
+check blocked "for i in 1 2; do git worktree remove --force gone2; done" "$real"
+check allowed "git worktree list; git worktree remove --force gone2" "$real"
+check allowed "git worktree remove $tmp/side/gone; git worktree remove --force $TMPDIR/gone2" "$real"
+check blocked "git worktree remove $tmp/side/gone; git worktree remove --force $tmp/clean" "$real"
+rm "$real/gone" "$real/gone2"
+
+hook="$repo/hooks/block-no-verify.sh"
+check allowed "cd $TMPDIR/wt && git -c user.name=tmp commit -qam 'tmp: bisect' --no-verify && git status --short | head -3; cd $real && git worktree remove $TMPDIR/wt" "$real"
+check allowed "set -e; S=$real; cd \$S
+T=\$(mktemp -d ~/.cache/totest.XXXX); git clone -q \$S \$T/remote; cd \$T/remote; git commit -qm ok
+git clone -q \$S \$T/p; cd \$T/p; cp $real/f f; git -c user.name=t commit -qam x --no-verify
+set +e; rm -rf \$T" "$real"
+check allowed "git -C $agent/clone commit -nm x" "$real"
+check allowed "T=\"\$(mktemp -d)\" && git clone -q x \"\$T/p\" && cd \"\$T/p\" && git commit -nm x" "$real"
+check blocked "git commit -nm x" "$real"
+check blocked "git -C $TMPDIR/link commit -nm x" "$real"
+check blocked "cd $TMPDIR/clone; cd $real; git commit -nm x" "$TMPDIR/clone"
+check blocked "(cd $TMPDIR/clone); git push --no-verify" "$real"
+# A clone that failed leaves the shell where it was.
+check blocked "T=\$(mktemp -d); git clone -q x \$T/p; cd \$T/p; git commit -nm x" "$real"
+check blocked "set -e; T=\$(mktemp -d); T=$real; cd \$T; git commit -nm x" "$real"
+check blocked "set -e; T=\$(mktemp -d); read -r T <$tmp/where; cd \$T; git commit -nm x" "$real"
+check blocked "set -e; T=\$(mktemp -d); cd \$T/../x; git commit -nm x" "$real"
+check blocked "set -e; T=\$(mktemp -d $real/XXXX); cd \$T; git commit -nm x" "$real"
+check blocked "set -e; T=\$(mktemp -d); ln -s $real \$T/p; cd \$T/p; git commit -nm x" "$real"
+says "judged in $real," "cd \$(cat $tmp/where); git commit -nm x" "$real"
+says "judged in $real/sub," "cd \$(cat $tmp/where); git -C sub commit -nm x" "$real"
 
 # T3's PR tools: the same check, on the MCP tool's own arguments.
 # tcheck <blocked|allowed> <tool name> <tool_input JSON> [cwd]
@@ -530,6 +677,10 @@ code=0
 jq -n --arg d "$tmp/work" '{tool_input: {command: "git reset --hard"}, cwd: $d}' |
   PATH="$tmp/nogit" "$repo/hooks/block-destructive-git.sh" >/dev/null 2>&1 || code=$?
 if [ "$code" -eq 0 ]; then echo "ok   block-destructive-git without git"; else echo "FAIL block-destructive-git without git: exit $code"; fail=1; fi
+code=0
+jq -n --arg d "$tmp/work" '{tool_input: {command: "git commit -nm x"}, cwd: $d}' |
+  PATH="$tmp/nogit" "$repo/hooks/block-no-verify.sh" >/dev/null 2>&1 || code=$?
+if [ "$code" -eq 2 ]; then echo "ok   block-no-verify without git still blocks"; else echo "FAIL block-no-verify without git: exit $code"; fail=1; fi
 
 hook="$repo/hooks/check-python-replace.sh"
 # py <blocked|allowed> <invocation> <script>: runs the invocation with the script as its heredoc,
