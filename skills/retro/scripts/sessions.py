@@ -19,8 +19,8 @@ session's repo. --repo may repeat: one table per repo.
 messages the user queued while the agent worked as `USER (queued)`,
 assistant text, tool calls and failing, oversized or slow results clipped), so a
 reader finds the friction without loading the raw JSONL. A fork copies the
-history of the session it left: while that session is on disk, the skeleton
-leaves the copy out, under a first line that names it.
+history of the session it left: the skeleton leaves out what that session's
+transcript still holds, under a first line that names it.
 
 `fork_of` is the session a Claude fork copied its history from, `-` for none
 and for every Codex row, whose log marks no fork. `skeleton_kb` is the size of
@@ -35,6 +35,7 @@ command still runs, so its log holds no duration to count.
 
 import argparse
 import datetime as dt
+import functools
 import json
 import os
 import re
@@ -79,19 +80,20 @@ def git_dir(checkout):
     return target.parent.parent if target.parent.name == "worktrees" else target
 
 
-def holds_another_repo(folder, common, depth=3):
-    """Whether a checkout of a repo other than `common`'s lies up to `depth` levels under `folder`."""
-    try:
-        children = [Path(e.path) for e in os.scandir(folder) if e.is_dir(follow_symlinks=False)]
-    except OSError:
-        return False
-    for child in children:
-        owner = git_dir(child)
-        if owner:
-            if owner != common and owner.exists():  # a link to a repo since moved or deleted names no other repo
+def holds_another_repo(folder, common):
+    """Whether a checkout of a repo other than `common`'s lies under `folder`, looked for nearest first."""
+    folders = [folder]
+    for f in folders:
+        try:
+            children = [Path(e.path) for e in os.scandir(f) if e.is_dir(follow_symlinks=False)]
+        except OSError:
+            continue
+        for child in children:
+            owner = git_dir(child)
+            if not owner:
+                folders.append(child)
+            elif owner != common and owner.exists():  # a link to a repo since moved or deleted names no other repo
                 return True
-        elif depth > 1 and holds_another_repo(child, common, depth - 1):
-            return True
     return False
 
 
@@ -247,12 +249,22 @@ def origin_of(r):
     return (r.get("forkedFrom") or {}).get("sessionId")
 
 
-def on_disk(session_id):
-    return any(CLAUDE_DIR.glob(f"*/{session_id}.jsonl"))
+@functools.cache
+def message_ids(session_id):
+    """The ids of a Claude session's rows; empty when its transcript is not on disk."""
+    ids = set()
+    for path in CLAUDE_DIR.glob(f"*/{session_id}.jsonl"):
+        with open(path, errors="replace") as f:
+            for line in f:
+                try:
+                    ids.add(json.loads(line).get("uuid"))
+                except ValueError:
+                    continue
+    return ids - {None}
 
 
-def skeleton(path, fork_of=None):
-    """The timeline's lines, without the rows copied from session `fork_of`."""
+def skeleton(path, in_origin=frozenset()):
+    """The timeline's lines, without the rows a fork copied from the message ids `in_origin`."""
     codex = path.name.startswith("rollout-")
     timer = SlowCalls()
     with open(path, errors="replace") as f:
@@ -261,7 +273,7 @@ def skeleton(path, fork_of=None):
                 r = json.loads(line)
             except ValueError:
                 continue
-            if fork_of and origin_of(r) == fork_of:
+            if (r.get("forkedFrom") or {}).get("messageUuid") in in_origin:
                 continue
             ts = (r.get("timestamp") or "")[11:16]
             if codex:
@@ -325,9 +337,8 @@ def skeleton(path, fork_of=None):
 
 
 def own_skeleton(path, fork_of):
-    """(session the copied history is left to or None, the skeleton's lines)."""
-    origin = fork_of if fork_of != "-" and on_disk(fork_of) else None
-    return origin, skeleton(path, origin)
+    """The skeleton's lines, a fork's without the history its origin still holds."""
+    return skeleton(path, message_ids(fork_of) if fork_of != "-" else frozenset())
 
 
 def size_kb(lines):
@@ -379,7 +390,7 @@ def report(repo, scanned, recorded, a, now):
         if s["agent"] == "claude":
             s["slow_min"] = f"{s['slow_min']:.1f}"
         s["mb"] = f"{os.path.getsize(s['path']) / 1e6:.1f}"
-        s["skeleton_kb"] = size_kb(own_skeleton(Path(s["path"]), s["fork_of"])[1])
+        s["skeleton_kb"] = size_kb(own_skeleton(Path(s["path"]), s["fork_of"]))
         s["start"], s["end"] = s["start"][:16], s["end"][:16]
         print("\t".join(str(s[c]) for c in cols))
 
@@ -393,10 +404,10 @@ def main():
     a = ap.parse_args()
     if a.skeleton:
         scan = scan_codex if a.skeleton.name.startswith("rollout-") else scan_claude
-        origin, lines = own_skeleton(a.skeleton, scan(a.skeleton)["fork_of"])
-        if origin:
-            print(f"FORK of {origin}: the history it copied is in that session's skeleton")
-        for line in lines:
+        fork_of = scan(a.skeleton)["fork_of"]
+        if fork_of != "-" and message_ids(fork_of):
+            print(f"FORK of {fork_of}: the history it copied is in that session's skeleton")
+        for line in own_skeleton(a.skeleton, fork_of):
             print(line)
         return
 

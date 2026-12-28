@@ -217,6 +217,11 @@ class Worktrees(Home):
         self.assertEqual({r["id"]: r["where"] for r in self.table("rubens")},
                          {"stray": "live", "own-live": "live", "own-gone": "gone"})
 
+    def test_another_repos_worktree_is_found_however_deep_it_lies(self):
+        self.session_in("stray", self.worktree("rubens", "stray"))
+        self.session_in("other-deep", self.worktree("infra", "a/b/c/d/live"))
+        self.assertEqual([r["id"] for r in self.table("rubens")], ["stray"])
+
     def test_a_folder_shared_with_another_repos_main_checkout_lends_no_sessions(self):
         self.session_in("beside", self.worktree("rubens", os.path.join(self.home, "projects/rubens-fix")))
         self.session_in("other-main", self.repos["infra"])
@@ -249,6 +254,12 @@ class Forks(Home):
         [row] = self.table()
         self.assertGreater(float(row["skeleton_kb"]), 0)
         self.assertEqual(len([l for l in self.script("--skeleton", path) if " CALL " in l]), 2)
+
+    def test_a_copied_turn_its_origin_lost_stays_in_the_fork(self):
+        self.transcript("origin", self.history[:2])
+        path = self.transcript("idle", self.copied)
+        self.assertEqual([l for l in self.script("--skeleton", path) if " CALL " in l],
+                         ['3 13:00 CALL Bash {"command": "second"}'])
 
     def test_a_screenshot_adds_nothing_to_the_skeleton_size(self):
         plain = shell("a", "shot", "13:00:00", "13:00:01") + shell("b", "ls", "13:00:02", "13:00:03")
