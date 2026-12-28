@@ -18,10 +18,15 @@ Usage, from a project checkout: python3 -I anchors.py
 Prints one `gone:` line per missing anchor and exits 1 when there is one: the decision or the term
 may be stale. An ADR with no `Governs:` line is listed as `no anchor:` and passes. Files not yet
 committed count as the tree; ignored ones do not.
+
+An ADR whose `Status` or `Date` paragraph says "not built" while every anchor is in the code is
+listed as `stale status:` and passes: an anchor can be code older than the decision, so the line
+asks for a look and proves nothing.
 """
 
 import fnmatch
 import glob
+import itertools
 import os
 import re
 import subprocess
@@ -49,6 +54,17 @@ def adr_gone(token, files):
     return not whole_word(re.escape(token), in_code("-F", token, ":!docs/adr", ":!GLOSSARY.md"))
 
 
+def says_not_built(text):
+    """Reads the header alone, the first run of Status and Date paragraphs: a body may say it of something else."""
+    def is_header(paragraph):
+        return re.search(r"^\**(?:Status|Date)\**:", paragraph, re.M | re.I)
+
+    paragraphs = re.split(r"\n\s*\n", text)
+    from_header = itertools.dropwhile(lambda paragraph: not is_header(paragraph), paragraphs)
+    header = itertools.takewhile(is_header, from_header)
+    return any(re.search(r"\bnot\s+built\b", paragraph, re.I) for paragraph in header)
+
+
 def term_gone(term):
     parts = [re.escape(p) for p in re.split(r"[_\s-]+|(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", term) if p]
     name = "[_-]?".join(parts)
@@ -61,14 +77,19 @@ def main():
              if os.path.isfile(f)]
     gone = 0
     for path in sorted(glob.glob("docs/adr/[0-9]*.md")):
-        governs = re.search(r"^Governs:(.*)$", open(path, encoding="utf-8").read(), re.M)
+        text = open(path, encoding="utf-8").read()
+        governs = re.search(r"^Governs:(.*)$", text, re.M)
         if not governs:
             print(f"no anchor: {path}")
             continue
-        for token in re.findall(r"`([^`]+)`", governs.group(1)):
-            if adr_gone(token, files):
-                print(f"gone: {path} governs `{token}`")
-                gone += 1
+        anchors = re.findall(r"`([^`]+)`", governs.group(1))
+        missing = [token for token in anchors if adr_gone(token, files)]
+        for token in missing:
+            print(f"gone: {path} governs `{token}`")
+        gone += len(missing)
+        if anchors and not missing and says_not_built(text):
+            print(f"stale status: {path} says not built, but every anchor it governs is in the code: "
+                  "if the decision shipped, update the status")
     if os.path.exists("GLOSSARY.md"):
         terms = [m.group(1) for line in open("GLOSSARY.md", encoding="utf-8")
                  if (m := re.match(r"\*\*`([^`]+)`\*\*", line)) and "retired term" not in line]
