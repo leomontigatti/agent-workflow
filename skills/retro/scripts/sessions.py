@@ -7,7 +7,8 @@ Usage: sessions.py [--repo PATH]... [--since ISO-DATE | --days N]
 
 Matches Claude Code transcripts (~/.claude/projects/*/*.jsonl) and Codex
 rollouts (~/.codex/sessions/**/rollout-*.jsonl) to the repo by their cwd:
-the main checkout, any live worktree, or a deleted sibling of one. Without
+the main checkout, any live worktree, or a deleted sibling of one, unless
+the folder they share also holds another repo's checkout. Without
 --since/--days the window starts at the end of the last retro, else 14 days
 ago. A retro is found by its `retro-window: [REPO] FROM..TO` line, in a session
 of the repo or in a retro record (~/.local/state/retro/*.md); REPO is the main
@@ -17,7 +18,14 @@ session's repo. --repo may repeat: one table per repo.
 --skeleton prints one transcript as a numbered timeline (user turns in full,
 messages the user queued while the agent worked as `USER (queued)`,
 assistant text, tool calls and failing, oversized or slow results clipped), so a
-reader finds the friction without loading the raw JSONL.
+reader finds the friction without loading the raw JSONL. A fork copies the
+history of the session it left: the skeleton leaves out what that session's
+transcript still holds, under a first line that names it.
+
+`fork_of` is the session a Claude fork copied its history from, `-` for none
+and for every Codex row, whose log marks no fork. `skeleton_kb` is the size of
+the turns --skeleton prints: 0 is a fork that added none. The other counters of
+a fork include the history it copied.
 
 `slow` counts the Claude shell commands that took SLOW_SECONDS or more, and
 `slow_min` adds up their minutes, a command that waits on purpose included.
@@ -27,6 +35,7 @@ command still runs, so its log holds no duration to count.
 
 import argparse
 import datetime as dt
+import functools
 import json
 import os
 import re
@@ -56,7 +65,35 @@ def repo_paths(repo):
     main = common.parent if common.name == ".git" else common
     trees = [Path(l[9:]) for l in git(repo, "worktree", "list", "--porcelain").splitlines() if l.startswith("worktree ")]
     siblings = {t.parent for t in trees if t != main}
-    return main, trees, siblings
+    return main, trees, {s for s in siblings if not holds_another_repo(s, common.resolve())}
+
+
+def git_dir(checkout):
+    """The git directory a checkout belongs to, shared by all its worktrees; None when it is no checkout."""
+    link = checkout / ".git"
+    if link.is_dir():
+        return link.resolve()
+    try:
+        target = (checkout / link.read_text().removeprefix("gitdir:").strip()).resolve()
+    except (OSError, UnicodeDecodeError):
+        return None
+    return target.parent.parent if target.parent.name == "worktrees" else target
+
+
+def holds_another_repo(folder, common):
+    """Whether `folder` is, or has under it, a checkout of a repo other than `common`'s, looked for nearest first."""
+    folders = [folder]
+    for f in folders:
+        owner = git_dir(f)
+        if owner and owner != common and owner.exists():  # a link to a repo since moved or deleted names no other repo
+            return True
+        if owner and f != folder:
+            continue
+        try:
+            folders += [Path(e.path) for e in os.scandir(f) if e.is_dir(follow_symlinks=False)]
+        except OSError:
+            continue
+    return False
 
 
 def matches(cwd, main, trees, siblings):
@@ -108,7 +145,7 @@ def text_of(content):
 
 def new_stats(path, agent):
     return dict(agent=agent, path=str(path), id=path.stem, cwd=None, branch="", start=None, end=None,
-                user=0, tools=0, errors=0, interrupts=0, big=0, slow=0, slow_min=0.0, compacts=0, markers=[], retro_cmd=False)
+                user=0, tools=0, errors=0, interrupts=0, big=0, slow=0, slow_min=0.0, compacts=0, fork_of="-", markers=[], retro_cmd=False)
 
 
 def scan_claude(path):
@@ -126,6 +163,8 @@ def scan_claude(path):
                 s["end"] = ts
             s["cwd"] = s["cwd"] or r.get("cwd")
             s["branch"] = r.get("gitBranch") or s["branch"]
+            if s["fork_of"] == "-":
+                s["fork_of"] = origin_of(r) or "-"
             if r.get("isCompactSummary"):
                 s["compacts"] += 1
             msg = r.get("message") or {}
@@ -204,7 +243,27 @@ def clip(t, n):
     return t if len(t) <= n else t[:n] + f"…(+{len(t) - n})"
 
 
-def skeleton(path):
+def origin_of(r):
+    """The id of the session a fork copied transcript row r from, else None."""
+    return (r.get("forkedFrom") or {}).get("sessionId")
+
+
+@functools.cache
+def message_ids(session_id):
+    """The ids of a Claude session's rows; empty when its transcript is not on disk."""
+    ids = set()
+    for path in CLAUDE_DIR.glob(f"*/{session_id}.jsonl"):
+        with open(path, errors="replace") as f:
+            for line in f:
+                try:
+                    ids.add(json.loads(line).get("uuid"))
+                except ValueError:
+                    continue
+    return ids - {None}
+
+
+def skeleton(path, in_origin=frozenset()):
+    """The timeline's lines, without the rows a fork copied from the message ids `in_origin`."""
     codex = path.name.startswith("rollout-")
     timer = SlowCalls()
     with open(path, errors="replace") as f:
@@ -213,26 +272,28 @@ def skeleton(path):
                 r = json.loads(line)
             except ValueError:
                 continue
+            if (r.get("forkedFrom") or {}).get("messageUuid") in in_origin:
+                continue
             ts = (r.get("timestamp") or "")[11:16]
             if codex:
                 p = r.get("payload") or {}
                 kind = p.get("type")
                 if r.get("type") != "response_item":
                     if kind == "turn_aborted":
-                        print(f"{n} {ts} INTERRUPT")
+                        yield f"{n} {ts} INTERRUPT"
                     continue
                 if kind == "message" and p.get("role") in ("user", "assistant"):
                     t = text_of(p.get("content"))
                     if p["role"] == "user" and not t.startswith(("<environment_context", "<user_instructions", "# AGENTS.md")):
-                        print(f"{n} {ts} USER {clip(t, 1500)}")
+                        yield f"{n} {ts} USER {clip(t, 1500)}"
                     elif p["role"] == "assistant":
-                        print(f"{n} {ts} SAY {clip(t, 300)}")
+                        yield f"{n} {ts} SAY {clip(t, 300)}"
                 elif kind in ("function_call", "custom_tool_call", "local_shell_call"):
-                    print(f"{n} {ts} CALL {p.get('name', kind)} {clip(p.get('arguments') or p.get('input') or p.get('action'), 200)}")
+                    yield f"{n} {ts} CALL {p.get('name', kind)} {clip(p.get('arguments') or p.get('input') or p.get('action'), 200)}"
                 elif kind in ("function_call_output", "custom_tool_call_output"):
                     out = str(p.get("output", ""))
                     if len(out) > BIG_OUTPUT or re.search(r'"exit_code":\s*[1-9]|Exit code: [1-9]', out):
-                        print(f"{n} {ts} RESULT[{len(out)} chars] {clip(out, 400)}")
+                        yield f"{n} {ts} RESULT[{len(out)} chars] {clip(out, 400)}"
                 continue
             msg = r.get("message") or {}
             content = msg.get("content")
@@ -243,35 +304,45 @@ def skeleton(path):
                 if not t and isinstance(prompt, list) and any(c.get("type") == "image" for c in prompt if isinstance(c, dict)):
                     t = "[image]"
                 if queued.get("commandMode") == "task-notification":
-                    print(f"{n} {ts} NOTIFY {clip(t, 200)}")
+                    yield f"{n} {ts} NOTIFY {clip(t, 200)}"
                 elif t:
-                    print(f"{n} {ts} USER (queued) {clip(t, 1500)}")
+                    yield f"{n} {ts} USER (queued) {clip(t, 1500)}"
             elif r.get("isCompactSummary"):
-                print(f"{n} {ts} COMPACTED")
+                yield f"{n} {ts} COMPACTED"
             elif r.get("type") == "assistant" and isinstance(content, list):
                 for c in content:
                     if c.get("type") == "text":
-                        print(f"{n} {ts} SAY {clip(c['text'], 300)}")
+                        yield f"{n} {ts} SAY {clip(c['text'], 300)}"
                     elif c.get("type") == "tool_use":
                         timer.call(c, r.get("timestamp"))
-                        print(f"{n} {ts} CALL {c.get('name')} {clip(json.dumps(c.get('input')), 200)}")
+                        yield f"{n} {ts} CALL {c.get('name')} {clip(json.dumps(c.get('input')), 200)}"
             elif r.get("type") == "user" and not r.get("isMeta"):
                 if isinstance(content, list) and any(c.get("type") == "tool_result" for c in content):
                     for c in content:
                         if slow := timer.result(c, r):
-                            print(f"{n} {ts} SLOW[{slow[0]:.0f} s] {clip(slow[1], 200)}")
+                            yield f"{n} {ts} SLOW[{slow[0]:.0f} s] {clip(slow[1], 200)}"
                         size = len(json.dumps(c.get("content")))
                         if c.get("type") == "tool_result" and (c.get("is_error") or size > BIG_OUTPUT):
                             tag = "ERROR" if c.get("is_error") else f"BIG[{size} chars]"
-                            print(f"{n} {ts} {tag} {clip(text_of(c.get('content')) or c.get('content'), 400)}")
+                            yield f"{n} {ts} {tag} {clip(text_of(c.get('content')) or c.get('content'), 400)}"
                     continue
                 t = text_of(content)
                 if t.startswith("[Request interrupted"):
-                    print(f"{n} {ts} INTERRUPT")
+                    yield f"{n} {ts} INTERRUPT"
                 elif t.startswith("<task-notification"):
-                    print(f"{n} {ts} NOTIFY {clip(t, 200)}")
+                    yield f"{n} {ts} NOTIFY {clip(t, 200)}"
                 elif t and not t.startswith(("<local-command", "<command-message", "<system-reminder", "Caveat:")):
-                    print(f"{n} {ts} USER {clip(t, 1500)}")
+                    yield f"{n} {ts} USER {clip(t, 1500)}"
+
+
+def own_skeleton(path, fork_of):
+    """The skeleton's lines, a fork's without the history its origin still holds."""
+    return skeleton(path, message_ids(fork_of) if fork_of != "-" else frozenset())
+
+
+def size_kb(lines):
+    size = sum(len(l.encode(errors="replace")) + 1 for l in lines)
+    return f"{max(size / 1000, 0.1):.1f}" if size else "0"
 
 
 def recorded_markers():
@@ -312,12 +383,13 @@ def report(repo, scanned, recorded, a, now):
     print(f"repo\t{main_root}")
     print(f"window\t{since.strftime('%Y-%m-%dT%H:%M:%SZ')}..{now.strftime('%Y-%m-%dT%H:%M:%SZ')}\t{source}")
     print(f"sessions\t{len(window)} in window ({', '.join(agents) or 'none'}); {noise} noise sessions skipped; codex logs {'found' if CODEX_DIR.is_dir() else 'absent'}")
-    cols = ["id", "agent", "start", "end", "branch", "where", "user", "tools", "errors", "interrupts", "big", "slow", "slow_min", "compacts", "subagents", "mb", "path"]
+    cols = ["id", "agent", "start", "end", "branch", "where", "user", "tools", "errors", "interrupts", "big", "slow", "slow_min", "compacts", "subagents", "mb", "skeleton_kb", "fork_of", "path"]
     print("\t".join(cols))
     for s in window:
         if s["agent"] == "claude":
             s["slow_min"] = f"{s['slow_min']:.1f}"
         s["mb"] = f"{os.path.getsize(s['path']) / 1e6:.1f}"
+        s["skeleton_kb"] = size_kb(own_skeleton(Path(s["path"]), s["fork_of"]))
         s["start"], s["end"] = s["start"][:16], s["end"][:16]
         print("\t".join(str(s[c]) for c in cols))
 
@@ -330,7 +402,13 @@ def main():
     ap.add_argument("--skeleton", type=Path)
     a = ap.parse_args()
     if a.skeleton:
-        return skeleton(a.skeleton)
+        scan = scan_codex if a.skeleton.name.startswith("rollout-") else scan_claude
+        fork_of = scan(a.skeleton)["fork_of"]
+        if fork_of != "-" and message_ids(fork_of):
+            print(f"FORK of {fork_of}: the history it copied is in that session's skeleton")
+        for line in own_skeleton(a.skeleton, fork_of):
+            print(line)
+        return
 
     now = dt.datetime.now(dt.timezone.utc)
     scanned = [scan_claude(p) for p in CLAUDE_DIR.glob("*/*.jsonl")] + [scan_codex(p) for p in CODEX_DIR.glob("**/rollout-*.jsonl")]
