@@ -76,6 +76,8 @@ class Place:
         # Variables that hold a `mktemp -d` directory, and those that do only if what came before
         # them in the list held.
         self.made, self.maybe = frozenset(), frozenset()
+        # Those surely not empty, were mktemp to fail: under `set -e`, or in the same `&&` list.
+        self.full, self.linked = frozenset(), frozenset()
 
     def within(self, options, flag="-C"):
         """The place after git's `-C` options, or after another option that names a directory."""
@@ -83,7 +85,7 @@ class Place:
         for option in options:
             target = os.path.join(place.path, os.path.expanduser(option))
             place.fresh = place.makes(option)
-            if place.fresh or not os.path.exists(target) or self.line.changed(target, removed=True):
+            if place.fresh or re.search(r"[$`]", option) or not os.path.exists(target) or self.line.changed(target, removed=True):
                 place.lost = f"git {flag} {option}"[:80]
                 continue
             if os.path.isabs(os.path.expanduser(option)):
@@ -106,7 +108,9 @@ class Place:
     def makes(self, word):
         """Whether the word is a path in a directory this line makes with `mktemp -d`."""
         found = FRESH.fullmatch(word)
-        return bool(found and (found[1] or found[2]) in self.made
+        name = found and (found[1] or found[2])
+        # Empty, `$T/p` is a path that is not there, but `$T` alone leaves git and cd where they are.
+        return bool(name in self.made and ("/" in word or name in self.full | self.linked)
                     and not self.line.replaced and not self.line.elsewhere)
 
     def certain(self, path):
@@ -196,7 +200,8 @@ def _makes_fresh(words, place):
 
 
 def _assigned(items, i, place):
-    """The variable the i-th command sets to a fresh directory and nothing else in the line sets."""
+    """The variable the i-th command sets to a fresh directory and nothing else in the line sets,
+    with the operator after the command."""
     words, op, _ = items[i]
     if len(words) != 1 or not ASSIGNMENT.match(words[0]):
         return None
@@ -213,7 +218,7 @@ def _assigned(items, i, place):
         return None  # set in a subshell of its own, or perhaps not at all
     # `read T`, `for T in`, `T+=` or a second `T=`: any use of the bare name but this one.
     once = len(re.findall(rf"(?<![\w$])(?<!\$\{{){name}(?!\w)", place.line.text)) == 1
-    return name if once and _makes_fresh(inner, place) else None
+    return (name, op) if once and _makes_fresh(inner, place) else None
 
 
 def _move(place, raw, words, op, compound, scope):
@@ -257,7 +262,7 @@ def _end(place, words, op):
     if op not in ("&&", "|", "|&") and place.tentative:
         place.lost, place.fresh, place.tentative = place.tentative, False, None
     if op not in ("&&", "|", "|&"):
-        place.made, place.maybe = place.made - place.maybe, frozenset()
+        place.made, place.maybe, place.linked = place.made - place.maybe, frozenset(), frozenset()
     if op not in ("&&", "||", "|", "|&"):
         place.start = None
     place.before = op
@@ -265,25 +270,21 @@ def _end(place, words, op):
 
 
 def _rejoined(items, i, words):
-    """A git command's words with those after an unquoted `$(...)` that names its directory
+    """A git command's words with those after each unquoted `$(...)` that names its directory
     (`git -C $(x) checkout .`), which sequence() yields as commands of their own."""
-    names = words[0] == "git" and (words[-2:-1] in (["-C"], ["--git-dir"], ["--work-tree"])
-                                   or re.match("--(?:git-dir|work-tree)=", words[-1]))
-    if not names or not words[-1].endswith("$") or items[i][1] != "(":
-        return words
-    words, scope, i = list(words), items[i][2], i + 1
-    while i < len(items):
-        if items[i][2] != scope:
-            i += 1
-            continue
+    scope, op = items[i][2], items[i][1]
+    while (words[0] == "git" and op == "(" and words[-1].endswith("$")
+           and (words[-2] in ("-C", "--git-dir", "--work-tree")
+                or re.match("--(?:git-dir|work-tree)=", words[-1]))):
+        i = next((j for j in range(i + 1, len(items)) if items[j][2] == scope), None)
+        if i is None:
+            break
         rest, op, _ = items[i]
+        words = list(words)
         if rest and not re.match(r"[a-z]|-", rest[0]):
             words[-1] += rest[0]  # the rest of the path, as in `$(x)/sub`
             rest = rest[1:]
-            if not rest and op == "(" and words[-1].endswith("$"):
-                i += 1
-                continue
-        return words + rest
+        words += rest
     return words
 
 
@@ -330,10 +331,15 @@ def walk(text, cwd):
                     line.errexit = True
             line.record(words, place)
         else:
-            name = _assigned(items, i, place)
-            if name and not compound:
+            found = _assigned(items, i, place)
+            if found and not compound:
+                name, after = found
                 place.made |= {name}
-                place.maybe |= {name} if place.before == "&&" else set()
+                place.linked |= {name}
+                if place.before == "&&":
+                    place.maybe |= {name}
+                elif line.errexit and after in (";", "\n"):
+                    place.full |= {name}
         line.wrote = line.wrote or not _reads(words)
         line.ticks += sum(w.count("`") for w in raw)
         places[scope] = _end(place, raw, op)
