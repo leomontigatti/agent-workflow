@@ -5,7 +5,7 @@ description: "Check what changed in T3 Code against the T3 dependency files: wha
 
 What our workflows assume about T3 is written in two kinds of file (statuses: **active**, **watching**, **ready**, **resolved**; each file explains them): the root `t3-dependencies.md` of the shared-workflow repo, for what the shared skills, agents and hooks assume, and each project's `docs/agents/t3-dependencies.md`, for what only that project assumes. This review checks every build since the last reviewed one against all of them and reports what to do.
 
-The review writes down what it learns and proposes what to change. What it learns is evidence: a status that moved, a new **watching** or **ready** entry, a T3 PR quoted under an entry. That goes straight into the shared `t3-dependencies.md`, in one bookkeeping PR the review opens (step 10), so a finding outlives the report and the next run starts from it. A change to a skill, a brief, a hook or a project file is only proposed: the user picks what to adopt, and that goes through the repo's normal workflow (worktree thread, branch, PR). A change to a shared skill reaches every project at once, so a finding about one is proposed once, against the shared-workflow repo. A finding about a project's own file is proposed for that project; the review edits no project.
+The review writes down what it learns and proposes what to change. What it learns is evidence: a status that moved, a new **watching** or **ready** entry, a T3 PR quoted under an entry. That goes straight into the shared `t3-dependencies.md`, in one bookkeeping PR the review opens (step 9), so a finding outlives the report and the next run starts from it. A change to a skill, a brief, a hook or a project file is only proposed: the user picks what to adopt, and that goes through the repo's normal workflow (worktree thread, branch, PR). A change to a shared skill reaches every project at once, so a finding about one is proposed once, against the shared-workflow repo. A finding about a project's own file is proposed for that project; the review edits no project.
 
 ## Steps
 
@@ -32,7 +32,7 @@ The review writes down what it learns and proposes what to change. What it learn
 
 7. **Proactive pass**, only when `index.md` lists a `watched` part or kept items add or change a T3 capability: for each workflow and skill the dependency files cite, ask whether the new capability makes it better, faster or cheaper. Each yes becomes a proposed new **watching** or **ready** entry, with evidence. A shared skill has one copy: report a finding about it once. A project-only skill or doc is checked in its own project.
 
-   Every run, whether or not that pass ran, the **unused tools**: `unused-tools.md`, which step 3's `--digest` writes, lists each T3 tool no shared skill, brief, hook or dependency file names. For each, ask the same question of the workflows the dependency files cite. A yes is a proposed entry under **Improves**; a no is a line under the shared file's `## Tools considered` with its reason, written in step 10, so the next run skips it. Done when every listed tool has one or the other.
+   Every run, whether or not that pass ran, the **unused tools**: `unused-tools.md`, which step 3's `--digest` writes, lists each T3 tool no shared skill, brief, hook or dependency file names. For each, ask the same question of the workflows the dependency files cite. A yes is a proposed entry under **Improves**; a no is a line under the shared file's `## Tools considered` with its reason, written in step 9, so the next run skips it. Done when every listed tool has one or the other.
 
 8. **Report.** Write `~/.local/state/t3-update-review/reports/<YYYY-MM-DD>-<serverVersion>.md` and reply with its contents:
 
@@ -50,13 +50,15 @@ The review writes down what it learns and proposes what to change. What it learn
 
    Each finding: the file it is about (`shared`, or the project), the entry id, the T3 PR(s) with links, the evidence (a quote from the diff or release item), and the proposed edit: to the dependency file (status change, new entry) and to the workflow or skill itself. Leave a section out when it is empty; when every section is empty, the report is one line saying nothing affects us. **Still ready** comes from the dependency files' Ready sections, not from earlier reports: an entry stays there until it is adopted or the user declines it, so nothing proposed is lost between runs.
 
-9. **Mark reviewed**, only after the report is written:
+9. **Bookkeeping PR**, when the report changes anything in the shared `t3-dependencies.md`. In a thread on the shared-workflow repo, on a `docs/t3-<serverVersion>` branch from the default branch, write the evidence, status moves, new entries and `## Tools considered` lines the report gives for the shared file, run the lint (`python3 -I tests/lint_skills.py`), and open a PR whose body is the report, ending in the `## Review` record its tier needs (the `pr` skill § Review). Check it is linked to the thread, as the `implement` skill says. Proposed edits to skills and projects stay in the body as proposals, never in the diff. A run that finds this version's branch or PR already there goes on from it: an earlier attempt was cut off.
+
+10. **Mark reviewed**, once that PR is open, or once the report is written when there is none: a run cut off before the mark is started again from step 1, and one cut off after it finds nothing left to do.
 
    ```
    python3 -I <this-skill-dir>/scripts/changes.py <serverVersion> --mark
    ```
 
-10. **Bookkeeping PR**, when the report changes anything in the shared `t3-dependencies.md`. In a thread on the shared-workflow repo, on a `docs/t3-<serverVersion>` branch from the default branch, write the evidence, status moves, new entries and `## Tools considered` lines the report gives for the shared file, run the lint (`python3 -I tests/lint_skills.py`), and open a PR whose body is the report, ending in the `## Review` record its tier needs (the `pr` skill § Review). Check it is linked to the thread, as the `implement` skill says. Proposed edits to skills and projects stay in the body as proposals, never in the diff. Then see it through with the `babysit-pr` skill: the repo's merge grant covers `t3-dependencies.md`, so the merge is yours unless the report leaves the user an ask. The user's later edits to it are final.
+   Then see the PR through with the `babysit-pr` skill: the repo's merge grant covers `t3-dependencies.md`, so the merge is yours unless the report leaves the user an ask. The user's later edits to it are final.
 
 ## Cadence
 

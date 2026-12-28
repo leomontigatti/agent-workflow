@@ -66,6 +66,10 @@ process.env.GATE = "1"; // a gate that crashed cannot say there is nothing new
 await tick("t3-update-review", "2027-01-14T01:00:00Z"); // the laptop slept until Wednesday
 await tick("upstream-review", "2027-01-14T01:00:00Z");
 assert.equal(agents.length, 4);
+
+await tick("t3-update-review", "2027-01-18T15:00:00Z", "cut");
+await tick("t3-update-review", "2027-01-18T15:01:00Z", "cut"); // a replayed run knows its own claim
+await skipped("t3-update-review", "2027-01-18T16:00:00Z");
 console.log("ok   each weekly review claims its week once and runs unless its gate says nothing is new");
 JS
 

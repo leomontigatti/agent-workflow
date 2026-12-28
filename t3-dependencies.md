@@ -1050,8 +1050,10 @@ T3 source paths below are in pingdotgg/t3code.
     a slot missed by more than 10 minutes, as a `fixed_time` scheduled task does. The `claim` step
     lets one tick a week through, in a `store.transaction` on `<name>/claimed-week`, and `skip`
     keeps the others out of run lists.
-  - a relative import resolving from the linked file's real path, and an edit to the imported file
-    reloading the workflow (`reloadImports` in `apps/server/src/workflows/WorkflowRuntime.ts`);
+  - a relative import resolving from the linked file's real path, and an edited import
+    loading with the workflow (`reloadImports` in `apps/server/src/workflows/WorkflowRuntime.ts`).
+    T3 watches the folder, not what its links point at, so a release reaches a linked file at the
+    next rescan or restart;
     Node built-ins import normally, which is how the gate scripts run.
   - an `agent` step in a fresh worktree from `origin/main`, waiting across turns with `quiet`, whose
     `returns` it submits with `t3_submit_output`. A review that dies, times out or gives no result

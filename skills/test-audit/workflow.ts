@@ -44,8 +44,8 @@ const readWindow = (path: string, minLines: number) =>
 workflow(
   "test-audit",
   { version: 1, ...WEEKLY },
-  Effect.fn(function* () {
-    const claim = yield* claimWeek();
+  Effect.fn(function* (_tick, run) {
+    const claim = yield* claimWeek(run);
     if (!claim.mine) return yield* skip(`not due, or ${claim.week} already claimed`);
 
     yield* title(`test audit ${claim.week}`);

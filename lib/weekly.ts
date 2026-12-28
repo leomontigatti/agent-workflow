@@ -1,5 +1,5 @@
 // What the weekly T3 Labs workflows here share. A skill's workflow.ts imports it by its real path:
-// install.sh links that file into ~/.t3/workflows, and T3 reloads it when this one changes.
+// install.sh links that file into ~/.t3/workflows.
 //
 // Why `every("1 hour")` and not `daily`: `daily` skips a slot missed by more than 10 minutes, so a
 // sleeping laptop loses the week. The `claim` step lets one tick a week through, the first at or
@@ -33,8 +33,9 @@ const weekOf = (now: number, slot: Slot) => {
 
 /** The step that takes the week for one run of the workflow `name`; `mine` is false for the rest. */
 export const weeklyClaim = (name: string, slot: Slot) => {
+  // "<week> <run id>": a run replayed after a crash between the claim and its journal knows its own.
   const claimed = store.entry(`${name}/claimed-week`, Schema.String);
-  return () =>
+  return (run: { readonly id: string }) =>
     step(
       "claim",
       { returns: Schema.Struct({ week: Schema.String, mine: Schema.Boolean }) },
@@ -46,8 +47,11 @@ export const weeklyClaim = (name: string, slot: Slot) => {
         return yield* store.transaction(
           Effect.gen(function* () {
             const current = yield* claimed.get;
-            if (Option.isSome(current) && current.value === week) return { week, mine: false };
-            yield* claimed.set(week);
+            const own = `${week} ${run.id}`;
+            if (Option.isSome(current) && current.value.startsWith(week)) {
+              return { week, mine: current.value === own };
+            }
+            yield* claimed.set(own);
             return { week, mine: true };
           }),
         );
@@ -85,8 +89,8 @@ export const weeklyReview = (review: {
   workflow(
     review.skill,
     { version: 1, ...WEEKLY },
-    Effect.fn(function* () {
-      const claim = yield* claimWeek();
+    Effect.fn(function* (_tick, run) {
+      const claim = yield* claimWeek(run);
       if (!claim.mine) return yield* skip(`not due, or ${claim.week} already claimed`);
       const news = yield* step("gate", { returns: Schema.Boolean }, hasNews(gate, review.gate.args));
       if (!news) return yield* skip(`nothing new in ${claim.week}`);

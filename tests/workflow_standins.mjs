@@ -36,8 +36,9 @@ globalThis.T3 = {
 };
 
 // Starts a workflow at a wall-clock time. The clock is what counts: a tick T3 catches up on
-// carries the hour it was due.
-export const tick = (name, now) => {
+// carries the hour it was due. The same `id` again is T3 replaying a run whose steps a crash lost.
+let runs = 0;
+export const tick = (name, now, id = `run-${++runs}`) => {
   Date.now = () => Date.parse(now);
-  return workflows.get(name).body({ scheduledAt: "2026-12-27T20:00:00Z" });
+  return workflows.get(name).body({ scheduledAt: "2026-12-27T20:00:00Z" }, { id });
 };
