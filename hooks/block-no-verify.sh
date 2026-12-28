@@ -1,11 +1,15 @@
 #!/usr/bin/env bash
 #
 # PreToolUse hook (matcher: Bash), wired at user level by install.sh for Claude Code and Codex;
-# both harnesses send the command as `tool_input.command`.
+# both harnesses send the command as `tool_input.command` and the session's directory as `cwd`.
 #
 # Blocks `git commit` and `git push` with `--no-verify` (or commit's `-n`, alone or in a cluster
 # such as `-nm`). The project's hooks are its checks: a hook that cannot run is a problem to
 # report (the `implement` skill's step 6), never one to skip.
+#
+# Let by: a checkout whose real path is under the temp folder or `~/.cache/agent-scratch/`, when it
+# is certain the command runs there (lib/place.py), and one the same line makes in a `mktemp -d`
+# directory.
 
 set -euo pipefail
 # Without python3 the check cannot run: let the call by (check-tool-path.sh warns at start).
@@ -16,17 +20,29 @@ trap 'rm -f "$input"' EXIT
 cat >"$input"
 
 python3 -I - "$input" "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../lib" <<'PY'
-import json, sys
+import json, os, sys
 sys.path.insert(0, sys.argv[2])
-from commands import commands
+from place import walk
 
-command = (json.loads(open(sys.argv[1], encoding="utf-8").read() or "{}").get("tool_input") or {}).get("command") or ""
+data = json.loads(open(sys.argv[1], encoding="utf-8").read() or "{}")
+command = (data.get("tool_input") or {}).get("command") or ""
+cwd = data.get("cwd") or os.getcwd()
 SHORT_VALUES = {"commit": set("mFCct"), "push": set("o")}  # short flags whose value follows
 LONG_VALUES = {
     "commit": {"--message", "--file", "--author", "--date", "--reuse-message", "--reedit-message",
                "--fixup", "--squash", "--template", "--cleanup", "--trailer", "--pathspec-from-file"},
     "push": {"--repo", "--push-option", "--receive-pack", "--exec"},
 }
+
+
+def spared(words, place):
+    """Whether the commit or push runs in a throwaway checkout."""
+    rest, into = words[1:], []
+    while rest[0] in ("-C", "-c"):
+        into += [rest[1]] if rest[0] == "-C" else []
+        rest = rest[2:]
+    place = place.within(into)
+    return place.fresh and not place.line.elsewhere or place.is_scratch()
 
 
 def skips(words):
@@ -57,9 +73,10 @@ def skips(words):
     return False
 
 
-if any(skips(w) for w in commands(command)):
-    print("Commit and push with the project's hooks running: drop --no-verify (or -n). When a hook "
-          "cannot run on this machine, stop and tell the user, as the implement skill's step 6 says.",
-          file=sys.stderr)
-    sys.exit(2)
+for words, place in walk(command, cwd):
+    if skips(words) and not spared(words, place):
+        print("Commit and push with the project's hooks running: drop --no-verify (or -n). When a "
+              "hook cannot run on this machine, stop and tell the user, as the implement skill's "
+              f"step 6 says.{place.note()}", file=sys.stderr)
+        sys.exit(2)
 PY

@@ -10,12 +10,18 @@
 # `switch -f` and `switch --discard-changes` with tracked changes, or an untracked file the target
 # tracks; `checkout <paths>` and `restore <paths>` with changes under them that they overwrite
 # (unstaged ones when they restore from the index); `clean`, when git would run it, if its dry run
-# with the same flags lists a file. Always blocked: `stash drop` and `stash clear` (the stash stack
-# is shared by every worktree and session) and `worktree remove --force`. Let by: `--ours` and
-# `--theirs` (resolving a conflict) and `restore --staged` alone. A rev or a path is told apart as
-# git does; `--pathspec-from-file` is read. The repo is the session's directory, moved by `cd` or
-# `pushd` to a directory that exists and by `git -C`; `--git-dir` and `--work-tree` go to every
-# probe. Commands come from lib/commands.py, so text in quotes, comments and heredoc bodies is data.
+# with the same flags lists a file; `worktree remove --force`, unless git status is empty there.
+# `stash drop` and `stash clear` are blocked always: the stash stack is shared by every worktree and
+# session. Let by: `--ours` and `--theirs` (resolving a conflict) and `restore --staged` alone.
+#
+# Let by with work to lose: a checkout whose real path is under the temp folder or
+# `~/.cache/agent-scratch/`, when it is certain the command runs there (lib/place.py), and a stash
+# whose whole repo is there.
+#
+# A rev or a path is told apart as git does; `--pathspec-from-file` is read. The repo is the
+# session's directory, moved by `cd` or `pushd` to a directory that exists and by `git -C`;
+# `--git-dir` and `--work-tree` go to every probe. Text in quotes, comments and heredoc bodies is
+# data.
 
 set -euo pipefail
 # Without python3 the check cannot run: let the call by (check-tool-path.sh warns at start).
@@ -31,7 +37,7 @@ code=0
 python3 -I - "$input" "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../lib" <<'PY' || code=$?
 import json, os, shutil, subprocess, sys
 sys.path.insert(0, sys.argv[2])
-from commands import commands
+from place import git_line, scratch, walk, without_redirects
 
 data = json.loads(open(sys.argv[1], encoding="utf-8").read() or "{}")
 command = (data.get("tool_input") or {}).get("command") or ""
@@ -129,29 +135,58 @@ def from_file(values, where):
     return [p for p in text.split("\0" if "--pathspec-file-nul" in values else "\n") if p]
 
 
-def reason(words, where):
-    rest, extra = words[1:], []
+def spare_worktree(place, plain):
+    """Whether `worktree remove --force` loses nothing: the one worktree it names, found as git
+    finds it, is scratch or has an empty git status."""
+    plain = without_redirects(plain)
+    if len(plain) != 2 or not place.certain(plain[1]) or place.line.elsewhere:
+        return False
+    listed = (git_line(place.path, "worktree", "list", "--porcelain", "-z") or "").split("\0")
+    trees = [entry.removeprefix("worktree ") for entry in listed if entry.startswith("worktree ")]
+    named = [tree for tree in trees if tree == plain[1] or tree.endswith("/" + plain[1])]
+    if len(named) != 1:
+        real = os.path.realpath(os.path.join(place.path, plain[1]))
+        named = [tree for tree in trees if os.path.realpath(tree) == real]
+    if len(named) != 1 or not os.path.isdir(named[0]):
+        return False
+    return scratch(named[0]) or git_line(
+        named[0], "status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none") == ""
+
+
+def reason(words, place):
+    """Why the command is blocked, or None, and the place it was judged in."""
+    rest, extra, into = words[1:], [], []
     while rest and rest[0].startswith("-"):
         name, eq, value = rest[0].partition("=")
         if name == "-C" and len(rest) > 1:
-            where = os.path.join(where, os.path.expanduser(rest[1]))
+            into.append(rest[1])
         elif name in ("--git-dir", "--work-tree"):
             extra += [name, value if eq else (rest[1] if len(rest) > 1 else "")]
             rest = rest[1:] if eq else rest[2:]
             continue
         rest = rest[2:] if (rest[0] in GLOBAL_VALUED or rest[0] == "-C") else rest[1:]
-    if not rest:
-        return None
+    place = place.within(into)
+    return (lost_work(rest, extra, place) if rest else None), place
+
+
+def lost_work(rest, extra, place):
+    where = place.path
     ctx = ["-C", where, *extra]
     sub, args = rest[0], rest[1:]
     flags, values, plain, after_dash, dashed = parse(args)
     force = "--force" in flags or "-f" in flags
 
     if sub == "stash" and plain[:1] in (["drop"], ["clear"]):
+        if not extra and place.is_scratch() and place.owns_repo():
+            return None
         return ("the stash stack is shared by every worktree and session, so the entry may be "
                 "another session's work")
     if sub == "worktree" and plain[:1] == ["remove"] and force:
+        if not extra and spare_worktree(place, plain):
+            return None
         return "it deletes the worktree with its uncommitted changes"
+    if not extra and place.is_scratch():
+        return None
     if sub == "clean" and "-n" not in flags and "--dry-run" not in flags:
         required = git(ctx, "config", "--type=bool", "clean.requireForce") != b"false"
         if (force or not required) and git(ctx, "clean", "--dry-run", *unquiet(args)):
@@ -196,16 +231,13 @@ def reason(words, where):
     return None
 
 
-for words in commands(command):
-    if words[:1] in (["cd"], ["pushd"]) and len(words) > 1:
-        target = os.path.join(cwd, os.path.expanduser(words[1]))
-        if os.path.isdir(target):
-            cwd = target
+for words, place in walk(command, cwd):
+    if words[:1] != ["git"]:
         continue
-    why = reason(words, cwd) if words[:1] == ["git"] else None
+    why, judged = reason(words, place)
     if why:
-        print(f"Blocked `{' '.join(words)[:120]}`: {why}. Keep the work: commit it first (a WIP "
-              "commit is fine), or ask the user to run the command.", file=sys.stderr)
+        print(f"Blocked `{' '.join(words)[:120]}`: {why}.{judged.note()} Keep the work: commit it "
+              "first (a WIP commit is fine), or ask the user to run the command.", file=sys.stderr)
         sys.exit(2)
 PY
 [ "$code" -eq 2 ] && exit 2
