@@ -26,55 +26,22 @@ cat >"$HOME/run.mjs" <<'JS'
 import assert from "node:assert/strict";
 import { pathToFileURL } from "node:url";
 
-// An effect is a thunk that `yield*` hands to `run`, which calls it and sends back its value.
-const effect = (thunk) => ({ *[Symbol.iterator]() { return yield thunk; } });
-const run = async (gen) => {
-  let next = gen.next();
-  while (!next.done) next = gen.next(await next.value());
-  return next.value;
-};
-const kept = new Map();
+const { Skipped, effect, kept, tick: start } = await import(pathToFileURL(process.argv[3]).href);
 let audits = [];
 let slept = 0;
 let failing = null;
-let body;
-class Skipped extends Error {}
-globalThis.Effect = {
-  gen: (f) => effect(() => run(f())),
-  fn: (f) => (...args) => run(f(...args)),
-  promise: (f) => effect(f),
-};
-globalThis.Option = { isSome: (option) => option !== undefined };
-globalThis.Schema = { Struct: () => ({}), NullOr: () => ({}) };
-globalThis.T3 = {
-  workflow: (name, options, f) => { body = f; },
-  step: (name, options, work) => work,
-  agent: { try: (name, options) => effect(() => {
-    audits.push(options.project.split("/").pop());
-    return name === failing ? { outcome: "failed", reason: "timeout" }
-      : { outcome: "done", value: { prUrl: `pr/${name}`, summary: "1 deleted" } };
-  }) },
-  skip: (why) => effect(() => { throw new Skipped(why); }),
-  sleep: () => effect(() => { slept += 1; }),
-  title: () => effect(() => {}),
-  tags: () => effect(() => {}),
-  every: (interval) => interval,
-  store: {
-    entry: (key) => ({
-      get: effect(() => (kept.has(key) ? { value: kept.get(key) } : undefined)),
-      set: (value) => effect(() => { kept.set(key, value); }),
-    }),
-    transaction: (work) => work,
-  },
-};
+T3.agent = { try: (name, options) => effect(() => {
+  audits.push(options.project.split("/").pop());
+  return name === failing ? { outcome: "failed", reason: "timeout" }
+    : { outcome: "done", value: { prUrl: `pr/${name}`, summary: "1 deleted" } };
+}) };
+T3.sleep = () => effect(() => { slept += 1; });
 
 await import(pathToFileURL(process.argv[2]).href);
-// The clock is what counts: a tick T3 catches up on carries the hour it was due.
 const tick = (now) => {
   audits = [];
   slept = 0;
-  Date.now = () => Date.parse(now);
-  return body({ scheduledAt: "2026-12-27T20:00:00Z" });
+  return start("test-audit", now);
 };
 const skipped = (at) => assert.rejects(tick(at), Skipped);
 
@@ -102,4 +69,5 @@ assert.equal(late.report[1].prUrl, "pr/audit-clockwerk"); // a failed audit stop
 console.log("ok   the test-audit workflow claims its week once and audits what is due");
 JS
 
-node --experimental-strip-types --no-warnings "$HOME/run.mjs" "$repo/skills/test-audit/workflow.ts"
+node --experimental-strip-types --no-warnings "$HOME/run.mjs" "$repo/skills/test-audit/workflow.ts" \
+  "$repo/tests/workflow_standins.mjs"

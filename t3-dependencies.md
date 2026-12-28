@@ -818,111 +818,6 @@ T3 source paths below are in pingdotgg/t3code.
 - **Breaks if:** T3 starts sessions with a settings or config home of its own, so the user-level
   hooks no longer load.
 
-### scheduled-reviews
-
-- **Relies on:** T3 scheduled tasks (`schedule_task`, `fixed_time`, `bindToCurrentThread: false`)
-  start a fresh thread on this repo's project, in its own T3 worktree from `origin/main` (since
-  pingdotgg/t3code#27983, 0.1.7-nightly.20261101.4016, a task created or unbound over MCP gets
-  `{baseRef: "origin/<default branch>", startFromOrigin: true}`, resolved once by
-  `resolveScheduledTaskBaseRef` in `apps/server/src/mcp/OrchestratorMcpService.ts`; a task made
-  before keeps its stored `{baseRef: "main"}`, which is this repo's default branch;
-  `apps/server/src/scheduledTasks/ScheduledTaskService.ts`), and run a prompt
-  that points at a skill here (since pingdotgg/t3code#25423, 0.1.3-nightly.20261027.3748,
-  `schedule_task` with a `scheduledTaskId` also updates a task; `update_scheduled_task` is gone): "T3 update review" on Mondays at 10:00
-  (`skills/t3-update-review/SKILL.md`), and "Weekly upstream review" on Mondays at 10:30
-  (`skills/upstream-review/SKILL.md`). Each opens its bookkeeping PR from that thread. The
-  test audit left this for a Labs workflow (`labs-workflows`). A `fixed_time` slot missed by more than
-  10 minutes (the laptop asleep, or T3 not running) is skipped, never caught up: `MISSED_FIXED_TIME_GRACE_MS = 10 *
-  MINUTE_MS` in `apps/server/src/scheduledTasks/Schedule.ts`, recorded as "Missed a scheduled run because the server
-  was not running at that time." (pingdotgg/t3code#48502 and #49417 only stop a missed slot from skipping a later
-  on-time one.) The user runs a missed review by hand with `run_scheduled_task_now` or Settings → Scheduled tasks. A task whose prompt calls the
-  Skill tool needs a model-invoked skill: the tool refuses one with `disable-model-invocation`,
-  and the task still shows `succeeded`. A prompt that opens the `SKILL.md` by path, as the two
-  tasks on this repo do, works either way. Since
-  pingdotgg/t3code#28474 (0.1.7-nightly.20261101.4035) an interrupt no longer leaves a task marked
-  busy until a restart, which made scheduled polls skip it silently. A managed policy
-  (pingdotgg/t3code#27197, `/etc/t3code/policy.json` on Linux) can block webhook tasks and cap
-  runtime modes; this machine had none on 2026-11-02. Since pingdotgg/t3code#30326
-  (0.1.8-nightly.20261106.4247) a task has a `threadMode`: `new_thread`, `continue` or
-  `fresh_session` (`schedule_task`'s `freshSession`, also in its result). A task unbound before
-  the migration stays `new_thread`, and a save that names no mode keeps the stored one, so both
-  reviews still start a new thread per run. The one-time re-read `babysit-pr` schedules binds to
-  its thread, so it is `continue`, as before. `fresh_session` would keep every run in one thread
-  without its context, but a bound run uses that thread's checkout, never a fresh worktree from
-  `origin/main`, so the reviews stay on new threads. Since pingdotgg/t3code#31379
-  (0.1.8-nightly.20261108.4367) Settings → Scheduled tasks → Destination moves a one-thread task
-  to another thread of its project, and a save that changes a task's thread refuses one deleted,
-  archived or in another project; an unchanged destination is not rechecked. `babysit-pr`'s
-  re-read binds to its own live thread, so it passes. Since pingdotgg/t3code#32494
-  (0.1.9-nightly.20261111.4515) a `schedule_task` update recomputes the workspace strategy only
-  when the task moves between bound and unbound, so `bindToCurrentThread: false` on a task already
-  unbound keeps its stored strategy instead of resetting it to a fresh worktree; unbinding a bound
-  task still switches it to one. Since pingdotgg/t3code#23609 (0.1.10-nightly.20261112.4564) a
-  recurring task bound to a busy thread skips a slot while its previous occurrence is still
-  queued there; the reviews are unbound, and `babysit-pr`'s re-read is `once`, so neither
-  skips. A task outlives what made it: a `once` task that ran stays listed with `nextRunAt` null
-  (`nextScheduledRunAt` in `apps/server/src/scheduledTasks/Schedule.ts`), `enabled: false` keeps
-  the row, and a thread's bound tasks are deleted only with the thread
-  (`deleteForThread`, reached only from `apps/server/src/orchestration-v2/ThreadDeletion.ts`), so
-  `babysit-pr` deletes its re-read, and nothing sweeps a
-  leftover (`pr-watch-unreported-checks`). Since #34801 (0.1.10-nightly.20261112.4580) a `schedule_task`
-  update applies `freshSession`, which it used to drop. Since #34950
-  (0.1.10-nightly.20261112.4603) the schema says what the server has done since #15219: an omitted
-  `bindToCurrentThread` binds only when the caller schedules into its own thread's project, so
-  `babysit-pr`'s re-read binds and a task made from another project's thread starts new threads. A run's outcome now reaches `lastRunStatus`
-  (`scheduled-run-status`). Since pingdotgg/t3code#37991
-  (0.1.11-nightly.20261117.4838) a `once` task whose run ends `completed` is deleted, its thread
-  kept (`recordRunOutcome` in `ScheduledTaskService.ts`), and since #38463
-  (0.1.11-nightly.20261118.4877) only when that run started at or after its `runAt`, so a task
-  paused and run by hand early stays. A `once` task whose run failed, was stopped or was never
-  run stays listed, and so do a settled or archived thread's bound tasks.
-  In 0.1.16–0.1.17 (reviewed 2026-12-14): `list_scheduled_tasks` leaves out each task's `prompt`
-  unless one `scheduledTaskId` is given (pingdotgg/t3code#52386, 0.1.16-nightly.20261210.6017);
-  `title` and `boundThreadId` stay. One hung run no longer holds every other task: due runs
-  start each on its own (#52529, same build). A weekly task keeps its weekday across DST
-  (#54891, 0.1.17-nightly.20261213.6158), and a restart no longer skips a run never sent
-  (#54716, #55425). A run that succeeds with no reply, `send_to_user` or `html_render` is
-  settled quietly, with no Done and no alert (#53006, 0.1.17-nightly.20261214.6195). A task bound
-  to a thread that moved to another machine turns itself off (#50959). A task takes an optional
-  gate script (#50365, #53283, #54981; 0.1.16-nightly.20261211.6055): a `/bin/sh` command run
-  before each timed run (not Run now, not a webhook), in the project root for an unbound task,
-  60 s limit; the run starts only if it exits 0, and any other exit, a timeout included, skips
-  the slot with no tokens spent (`checkGate` in `ScheduledTaskService.ts`). It is set in the
-  app's scheduled-task editor; MCP `schedule_task` does not take it. Both reviews have one, set
-  by the user on 2026-12-14, each failing open: "T3 update review" runs
-  `python3 -I ~/.agents/workflow/skills/t3-update-review/scripts/changes.py --gate; [ $? -ne 10 ]`
-  (skips when `t3 --version` names the reviewed build), "Weekly upstream review" runs
-  `python3 -I ~/.agents/workflow/skills/upstream-review/scripts/upstreams.py gate; [ $? -ne 10 ]`
-  (skips when no source changed a watched path). Each script exits 10 for a skip, and
-  `[ $? -ne 10 ]` turns any other code, a crash's included, into a run. Whether a gated skip
-  shows in `lastRunStatus` is unread.
-  In 0.1.17-nightly.20261214.6195 → 0.1.18-nightly.20261221.6559 (reviewed 2026-12-21): a server
-  stop during a scheduled dispatch leaves the run `running`, and startup recovery re-sends it
-  only when no dispatch receipt shows it was accepted (pingdotgg/t3code#60177, 0.1.18-nightly.20261219.6491); a restart no longer runs
-  tomorrow's fixed-time task today (#56229). `schedule_task` gains `sendMode` (`queue`, the
-  default, or `auto`, which steers a bound thread's long turn; #52176); our tasks are unbound, so
-  it does not apply.
-  In 0.1.18-nightly.20261221.6559 → 0.1.19-nightly.20261227.6898 (reviewed 2026-12-28): fixed-time
-  slots follow a time-zone change without a restart (pingdotgg/t3code#63601, #65281) and survive a
-  clock that stepped back (#65274); a restart during a first launch no longer opens a second thread
-  (#62084); a schedule turned on while a run stops keeps running (#64222). Settings → Labs → Keep
-  running in tray (`keepRunningInTray`, off by default, on on this laptop) keeps the server and
-  scheduled tasks running when the last window closes (#65805); Quit still stops them. The
-  `schedule_task` description now opens "Only if the user asks to schedule; to watch and report
-  back, wait in this session" (#64804); our scheduled tasks are the user's asks, and `babysit-pr`'s
-  backstop is a standing one (`pr-watch-unreported-checks`).
-- **Used by:** `skills/upstream-review/SKILL.md` § Cadence; `skills/t3-update-review/SKILL.md`
-  § Cadence
-- **Would improve if:** T3 deletes a `once` task after it runs, or deletes a thread's bound tasks
-  when the thread is settled or archived. The first half is met for a run that completes
-  (pingdotgg/t3code#37991, above); what that changes is under `pr-watch-unreported-checks`.
-- **Breaks if:** a gate script's skip stops being any non-zero exit, `t3 --version` changes its
-  `t3 vX.Y.Z` output (the T3 gate then always runs), scheduled runs stop starting when no thread is open, stop getting a worktree of
-  their own, the MCP default base stops following the project's default branch, or the scheduler
-  drops `fixed_time` tasks. A task stored before that build on a project whose default branch
-  is not `main` keeps the Base branch set in Settings → Scheduled tasks
-  (pingdotgg/t3code#16183).
-
 ### fan-out-other-projects
 
 - **Relies on:** `t3_project_list` returns every project with its `id`, `workspaceRoot` and
@@ -1143,58 +1038,40 @@ T3 source paths below are in pingdotgg/t3code.
 - **Breaks if:** the tool keeps its name but changes its input; fan-out skips the step whenever
   the tool is not listed, so Labs turning it off breaks nothing.
 
+### labs-workflows
+
+- **Relies on:** T3 Labs → Workflows is on (`workflowsEnabled`, off by default) and runs every
+  `.ts` file in `~/.t3/workflows` (`docs/user/workflows.md`; T3's own `t3-workflows` skill documents
+  the API). `install.sh` links each skill's `workflow.ts` there: `t3-update-review` (Mondays from
+  10:00), `upstream-review` and `test-audit` (from 11:00). stack's `weekly-update.ts`, linked from
+  its main checkout, updates the dependencies of stack, ringmaster, clockwerk, mirana and
+  underthing. The three here share [`lib/weekly.ts`](lib/weekly.ts), which relies on:
+  - `every("1 hour")` firing after the laptop sleeps, downtime collapsed into one run. `daily` skips
+    a slot missed by more than 10 minutes, as a `fixed_time` scheduled task does. The `claim` step
+    lets one tick a week through, in a `store.transaction` on `<name>/claimed-week`, and `skip`
+    keeps the others out of run lists.
+  - a relative import resolving from the linked file's real path, and an edit to the imported file
+    reloading the workflow (`reloadImports` in `apps/server/src/workflows/WorkflowRuntime.ts`);
+    Node built-ins import normally, which is how the gate scripts run.
+  - an `agent` step in a fresh worktree from `origin/main`, waiting across turns with `quiet`, whose
+    `returns` it submits with `t3_submit_output`. A review that dies, times out or gives no result
+    pauses its run under Needs you, resumed by hand; one that could not start (no network after a
+    wake) is tried again after 5, 20 and 80 minutes. A paused run gives its `concurrency` place back
+    (`placesFreed` in `WorkflowEngine.ts`), so it holds up no later week.
+  - the T3 gate reading `t3 --version` as `t3 vX.Y.Z`.
+
+  A run's agent thread is hidden from the sidebar: the PR and `t3 workflow show <run>` carry the
+  report. The two reviews were `fixed_time` scheduled tasks until 2026-12-28, which lost a week the
+  laptop slept through and recorded `succeeded` for a run with no report.
+- **Used by:** `skills/t3-update-review/SKILL.md`, `skills/upstream-review/SKILL.md` and
+  `skills/test-audit/SKILL.md` § Cadence, with the `workflow.ts` beside each; `lib/weekly.ts`;
+  `install.sh`
+- **Breaks if:** Labs workflows are turned off or removed, an `every` tick stops firing after a
+  sleep, a workflow file reached through a link stops loading or stops importing from its real path,
+  a paused run keeps its `concurrency` place, or a member `lib/weekly.ts` takes from `T3` is renamed.
+  The weekly reviews then stop, and nothing else says so.
+
 ## Watching
-
-### scheduled-run-status
-
-- **Workaround:** a scheduled run is read from its thread, never from the task's
-  `lastRunStatus`: the scheduler records `succeeded` once the launch returns, whatever the run
-  does next (`apps/server/src/scheduledTasks/ScheduledTaskService.ts`). A run's thread without a
-  report, or a bookkeeping PR that never appeared, is a failed run. A run that starts right
-  after the machine wakes can fire before the network is up: workspace preparation fails on
-  `git fetch` ("Git could not reach the remote", `retryable: false`) and the task still says
-  `succeeded` (all three Monday runs on 2026-10-19; again the daily review on 2026-11-04, retried
-  by hand). Still so in 0.1.8-nightly.20261109.4399:
-  `lastRunStatus` is `failed` only when the launch call itself fails, and since
-  pingdotgg/t3code#29889 (0.1.7-nightly.20261104.4151) `lastRunError` is a plain message without a
-  stack trace. `run_scheduled_task_now`
-  now returns the thread its run went to (`null` when dispatch failed), so a manual run's thread
-  is found from the call, and a refusal carries the scheduler's own reason ("Schedule task is
-  already running."): the tool passes it through since pingdotgg/t3code#25647
-  (0.1.7-nightly.20261101.4016), and the service stopped re-wrapping it since
-  pingdotgg/t3code#29620 (0.1.7-nightly.20261104.4151).
-- **Used by:** `skills/upstream-review/SKILL.md` § Cadence; `skills/t3-update-review/SKILL.md`
-  § Cadence
-  In 0.1.18-nightly.20261221.6559 → 0.1.19-nightly.20261227.6898 (reviewed 2026-12-28): a run now
-  follows a usage-limit continuation until it settles, so a resumed run moves from Failed to
-  Succeeded (pingdotgg/t3code#61552), and deleting a run's thread records the run as failed
-  (#66731). A completed run without its result is still `succeeded`, so the condition is unmet.
-- **Would improve if:** a run that fails or ends without its result is recorded as failed.
-- **Partly met in:** 0.1.10-nightly.20261112.4580 (pingdotgg/t3code#34815; closes #30844, and
-  #17889 closed with it). After a dispatch T3 follows the run for up to 24 hours, and a run that
-  ends `failed`, `interrupted`, `cancelled` or `rolled_back` sets `lastRunStatus: failed`, with the
-  provider's own failure as `lastRunError` or "The run failed." / "The run was stopped." / "The
-  run was cancelled." / "The run was rolled back." A queued run cancelled by a steer into the
-  active run is not a failure. Still `succeeded`: a run that completes without its report or PR,
-  and one still running after 24 hours. A run whose workspace preparation fails on `git fetch`
-  was not tried; whether it gets a run for T3 to follow is unread. So a run's thread stays the
-  record of whether it did its work, and `failed` on the task is now a reliable sign that it did
-  not. Both review skills' Cadence sections say so since 2026-11-12. Since
-  pingdotgg/t3code#32115 and #37149 (0.1.10-nightly.20261115.4723, 20261115.4736) a dispatch
-  refusal keeps its user-facing reason as `lastRunError`, `run_scheduled_task_now` returns why a
-  started run failed, and the scheduled tasks a thread read lists carry `lastRunError`;
-  `list_scheduled_tasks` takes a `scheduledTaskId` (#27716) and returns a webhook URL only on
-  creation. A run that completes without its report is still `succeeded`.
-  In 0.1.17-nightly.20261214.6195 → 0.1.18-nightly.20261221.6559 (reviewed 2026-12-21): the
-  scheduler now follows a run until it ends, with no 24-hour limit (`watchRunOutcome` in
-  `ScheduledTaskService.ts`), and the Settings row reads Running until the run's turn ends
-  (`lastRunInProgress`; pingdotgg/t3code#56811, 20261215.6288). The MCP task rows show `running`
-  for a stored `succeeded` while the run is queued or in progress (`lastRunQueued`,
-  `lastRunInProgress`, in `OrchestratorMcpService.ts` and `toolkits/thread/handlers.ts` at
-  0.1.18-nightly.20261221.6559), though #56811 itself left them `succeeded`. A completed run without its report or PR is still `succeeded`, so the condition
-  stays unmet.
-- **Watch:** PR pingdotgg/t3code#23131 (scheduled runs record how their turn ended) closed
-  unmerged on 2026-11-22; a completed run without its result has no open issue or PR of its own
 
 ### t3json-manual-import
 
@@ -1587,42 +1464,6 @@ T3 source paths below are in pingdotgg/t3code.
 
 ## Ready
 
-### labs-workflows
-
-- **Workaround:** the weekly reviews run as scheduled tasks, and a run's thread is its record
-  (`scheduled-run-status`); implement-spec's ticket loop runs in a thread, since its routing and
-  merges need judgment.
-- **Used by:** `skills/t3-update-review/SKILL.md` and `skills/upstream-review/SKILL.md` § Cadence,
-  still as scheduled tasks. The test audit of every project runs as one workflow,
-  `skills/test-audit/workflow.ts`, linked into `~/.t3/workflows` by `install.sh`. It imports Node's
-  `child_process` to run its gate script in a step, which T3's workflow docs do not promise.
-  The weekly dependency update of stack, ringmaster, clockwerk and mirana runs as one workflow,
-  `workflows/weekly-update.ts` in github.com/leomontigatti/stack (its `docs/weekly-update.md`),
-  linked into `~/.t3/workflows` from stack's main checkout since 2026-12-27 (stack#7). It ticks
-  hourly and claims the ISO week from Wednesday 09:00 (key `weekly-update/claimed-week`). It
-  replaced one workflow per project, `mirana-deps`, `ringmaster-deps` and `clockwerk-deps`, the
-  first of which ran from 2026-12-16; mirana's scheduled task from before those is still there, paused.
-  underthing's weekly dependency update is still a scheduled task (Thursday 09:00).
-- **Met in** 0.1.17-nightly.20261216.6316, by a pattern rather than by `daily`: a Labs workflow
-  (`t3_workflow`, pingdotgg/t3code#38882; hidden from threads, reached through `t3 workflow …`)
-  still skips a `daily` slot missed by more than 10 minutes, as `fixed_time` does. mirana's
-  own workflow, since replaced, ticked with `every("1 hour")` instead, which collapses downtime into one run, and a
-  `claim` step takes the local ISO week once, from Wednesday 09:00 through Sunday, atomically in
-  the workflow store (`store.transaction`, key `mirana/deps/claimed-week`). A tick before the
-  slot or after the claim ends with `skip`, which keeps it out of run lists. The first run,
-  2026-12-16, took about 32 minutes in checkpointed agent steps: `update` (a worktree from
-  `origin/main`, typed `returns`) opened mirana #628, `babysit` merged it, waiting across turns
-  with `quiet: "45 minutes"`, `pullRequests.wait` confirmed the merge, and one agent per major,
-  each in its own worktree under a `within` pool (limit 1), opened #629 and parked another major
-  with an issue comment. The worktree workspace ran `t3.json`'s setup script. An `agent` step
-  with `returns` turns a run that ends without its result into a paused run under Needs you.
-- **Adopting means:** each weekly review left (`t3-update-review`, `upstream-review`)
-  gets a workflow with the hourly tick and a week claim under its own store key, an `agent` step
-  whose `returns` is `{reportPath, prUrl}`, and its scheduled task paused. Labs is off by default,
-  and a workflow's `.ts` file lives in `~/.t3/workflows`, outside the repo, so the skill names
-  the file and the procedure stays in the skill. If `daily` ever catches up a missed slot, the
-  claim step shrinks to a weekday check (watch `apps/server/src/mcp/toolkits/workflow/tools.ts`).
-
 ### thread-read-error-class
 
 - **Ready since:** 0.1.19-nightly.20261227.6898 (reviewed 2026-12-28). `t3_thread_read` returns
@@ -1656,6 +1497,7 @@ unused. A tool listed here leaves `unused-tools.md`; reopen one by deleting its 
 - `t3_feedback`: T3's injected instructions say when to send it.
 - `t3_mcp_server_update`, `t3_mcp_servers_read`: MCP servers change on the user's request only.
 - `t3_project_clone`, `t3_project_create`, `t3_project_delete`: the user adds projects.
+- `run_scheduled_task_now`: the only scheduled task left is `babysit-pr`'s backstop, which runs itself.
 - `t3_queue`, `t3_thread_update`, `t3_thread_configure`: a launch sets the title, model and
   message; nothing reorders or edits a thread after.
 - `t3_theme_read`, `t3_theme_set`: appearance only.

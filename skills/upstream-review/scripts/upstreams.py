@@ -23,10 +23,10 @@ the repo's working tree, and refuses unless the report file exists and holds the
 for each watermark it moves, the `<id>: <old> → <new>` line: the watermark moves only once the
 review it stands for is written down.
 
-`gate` is the weekly scheduled task's gate script: it fetches each source and exits 10 (SKIP) only
+`gate` is the weekly workflow's gate script: it fetches each source and exits 10 (SKIP) only
 when no source changed a watched path since its watermark; a change, or any doubt (a failed fetch,
-a slow one), exits 0. The task's command, `python3 -I <this script> gate; [ $? -ne 10 ]`, turns
-10 into the 1 that makes T3 skip the run and any other code, a crash's included, into a run.
+a slow one), exits 0. The workflow (lib/weekly.ts) skips the week on 10 and runs the review on any
+other code, a crash's included.
 """
 
 import argparse
@@ -47,8 +47,8 @@ SOURCES = os.path.join(ROOT, "upstreams", "sources.json")
 STATE_DIR = os.path.expanduser("~/.local/state/upstream-review")
 CLONES = os.path.join(STATE_DIR, "clones")
 REMOTE = "https://github.com/{}"
-GATE_SECONDS = 40  # the gate's whole budget, inside the 60 s T3 gives a gate script
-SKIP = 10  # the gate's exit code for "skip"; the task's command maps every other code to 0
+GATE_SECONDS = 40  # the gate's whole budget, inside the 60 s lib/weekly.ts allows it
+SKIP = 10  # the gate's exit code for "skip"; the workflow runs the review on every other code
 
 
 def git(repo_dir, *args, errors="replace", timeout=None):
@@ -90,7 +90,7 @@ def watched_changes(path, s, head, timeout=None):
 
 def gate():
     """1 when no source changed a watched path since its watermark, else 0: a gate that fails open
-    within the scheduled task's 60 s limit."""
+    within the 60 s lib/weekly.ts allows it."""
     deadline = time.monotonic() + GATE_SECONDS
 
     def left():

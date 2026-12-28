@@ -1,15 +1,13 @@
 // The weekly test audit of every project below, as one T3 Labs workflow. install.sh links this
 // file at ~/.t3/workflows/test-audit.ts, so a release updates it. The procedure is SKILL.md beside
 // it; this file only picks the projects that are due and starts one audit after another.
-//
-// Why `every("1 hour")` and not `daily`: `daily` skips a slot missed by more than 10 minutes, so a
-// sleeping laptop loses the week. The `claim` step lets one tick a week through, the first from
-// Monday 11:00 on, and `skip` keeps the other ticks out of run lists.
 
 import { execFile } from "node:child_process";
 import { homedir } from "node:os";
 
-const { workflow, step, agent, skip, sleep, title, tags, every, store, Tick } = T3;
+import { WEEKLY, weeklyClaim } from "../../lib/weekly.ts";
+
+const { workflow, step, agent, skip, sleep, title, tags } = T3;
 
 const HOME = homedir();
 const WINDOW = `${HOME}/.agents/workflow/skills/test-audit/scripts/window.py`;
@@ -21,7 +19,7 @@ const PROJECTS = [
   { name: "underthing", minLines: 1500 },
 ];
 
-const claimed = store.entry("test-audit/claimed-week", Schema.String);
+const claimWeek = weeklyClaim("test-audit", { day: 1, hour: 11 }); // Monday 11:00
 
 const Window = Schema.Struct({
   due: Schema.NullOr(Schema.Boolean), // null: the gate could not answer
@@ -30,20 +28,6 @@ const Window = Schema.Struct({
 });
 
 const Audit = Schema.Struct({ prUrl: Schema.NullOr(Schema.String), summary: Schema.String });
-
-// Local-time ISO week and whether its slot (Monday 11:00) has passed. The days are counted in UTC,
-// so a daylight-saving change cannot put two Mondays in one week.
-const weekOf = (now: number) => {
-  const at = new Date(now);
-  const day = at.getDay() === 0 ? 7 : at.getDay(); // Monday 1 … Sunday 7
-  const thursday = Date.UTC(at.getFullYear(), at.getMonth(), at.getDate() + 4 - day);
-  const year = new Date(thursday).getUTCFullYear();
-  const week = Math.ceil(((thursday - Date.UTC(year, 0, 1)) / 86_400_000 + 1) / 7);
-  return {
-    week: `${year}-W${String(week).padStart(2, "0")}`,
-    due: day > 1 || at.getHours() >= 11,
-  };
-};
 
 const readWindow = (path: string, minLines: number) =>
   Effect.promise(
@@ -59,26 +43,9 @@ const readWindow = (path: string, minLines: number) =>
 
 workflow(
   "test-audit",
-  { version: 1, payload: Tick, triggers: [every("1 hour")], concurrency: 1 },
+  { version: 1, ...WEEKLY },
   Effect.fn(function* () {
-    const claim = yield* step(
-      "claim",
-      { returns: Schema.Struct({ week: Schema.String, mine: Schema.Boolean }) },
-      Effect.gen(function* () {
-        // The clock, not the tick's `scheduledAt`: a tick caught up on after a sleep carries the
-        // hour it was due, which can lie in the week before.
-        const { week, due } = weekOf(Date.now());
-        if (!due) return { week, mine: false };
-        return yield* store.transaction(
-          Effect.gen(function* () {
-            const current = yield* claimed.get;
-            if (Option.isSome(current) && current.value === week) return { week, mine: false };
-            yield* claimed.set(week);
-            return { week, mine: true };
-          }),
-        );
-      }),
-    );
+    const claim = yield* claimWeek();
     if (!claim.mine) return yield* skip(`not due, or ${claim.week} already claimed`);
 
     yield* title(`test audit ${claim.week}`);

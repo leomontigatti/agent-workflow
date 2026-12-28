@@ -72,7 +72,7 @@ class Digest(unittest.TestCase):
 
 
 class Gate(unittest.TestCase):
-    """The scheduled task's gate: exit 1 (skip the run) only when the installed T3 is the reviewed one."""
+    """The weekly workflow's gate: exit 1 (skip the run) only when the installed T3 is the reviewed one."""
 
     def setUp(self):
         self.dir = tempfile.mkdtemp()

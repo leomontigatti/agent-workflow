@@ -12,10 +12,11 @@ moment it is tagged, so each change goes through a PR and nothing is committed t
   answers. A skill reaches project detail only through it.
 - `agents/`: the reviewer, research and implementer briefs, and [`models.md`](agents/models.md),
   the one table of which model each role runs on, with each model's id in its `model-ids` block.
-- `lib/`: Python modules more than one skill's script imports, by its real path:
+- `lib/`: modules more than one skill's script or workflow imports, by its real path:
   [`parts.py`](lib/parts.py) cuts a review script's output into parts that each fit one Read,
   [`model_ids.py`](lib/model_ids.py) reads the `model-ids` block, [`chart.py`](lib/chart.py)
-  draws an eval report's bars for `html_render`.
+  draws an eval report's bars for `html_render`, [`weekly.ts`](lib/weekly.ts) runs a skill's
+  `workflow.ts` once a week as a T3 Labs workflow.
 - `labels/`: the labels every project's GitHub repo carries ([`labels.json`](labels/labels.json)),
   what they mean and how triage uses them ([README](labels/README.md)), and the
   [`sync.py`](labels/sync.py) that applies them plus a project's extras to a repo.
