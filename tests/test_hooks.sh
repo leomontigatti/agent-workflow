@@ -331,6 +331,10 @@ check blocked "cd $TMPDIR/clone extra; git checkout ." "$real"
 check blocked "GIT_DIR=$real/.git GIT_WORK_TREE=$real git checkout ." "$TMPDIR/clone"
 check blocked "echo \`true; cd $TMPDIR/clone; pwd\`; git checkout ." "$real"
 check blocked "T=\$(mktemp -d); cd \$T; git checkout ." "$real"
+# CDPATH sends a bare name to another folder than the one beside the session.
+git clone -q "$real" "$TMPDIR/real" && printf 'b\n' >"$TMPDIR/real/f"
+check blocked "CDPATH=$tmp; cd real && git checkout ." "$TMPDIR"
+check allowed "cd real && git checkout ." "$TMPDIR"
 
 # The stash stack belongs to the repo, whose worktree may be scratch when the repo is not.
 check allowed "git stash drop" "$TMPDIR/clone"
@@ -339,7 +343,12 @@ check blocked "git -C $TMPDIR/wt stash clear" "$real"
 
 check allowed "git worktree remove --force $tmp/clean" "$real"
 check allowed "git worktree remove --force ../clean 2>/dev/null" "$real"
+check allowed "git status --short 2>/dev/null; git worktree remove --force -- $tmp/clean" "$real"
 check blocked "git worktree remove --force $tmp/dirty" "$real"
+check blocked "cp f $tmp/clean/f; git worktree remove --force $tmp/clean" "$real"
+check blocked "git log >$tmp/clean/f; git worktree remove --force $tmp/clean" "$real"
+check blocked "x=\"\$(cp f $tmp/clean/f)\"; git worktree remove --force $tmp/clean" "$real"
+check blocked "for i in 1 2; do git worktree remove --force $tmp/clean; make; done" "$real"
 check blocked "git worktree remove -f $tmp/untracked" "$real"
 git -C "$tmp/untracked" config status.showUntrackedFiles no
 check blocked "git worktree remove --force $tmp/untracked" "$real"
@@ -375,6 +384,7 @@ check blocked "set -e; T=\$(mktemp -d); cd \$T/../x; git commit -nm x" "$real"
 check blocked "set -e; T=\$(mktemp -d $real/XXXX); cd \$T; git commit -nm x" "$real"
 check blocked "set -e; T=\$(mktemp -d); ln -s $real \$T/p; cd \$T/p; git commit -nm x" "$real"
 says "judged in $real," "cd \$(cat $tmp/where); git commit -nm x" "$real"
+says "judged in $real/sub," "cd \$(cat $tmp/where); git -C sub commit -nm x" "$real"
 
 # T3's PR tools: the same check, on the MCP tool's own arguments.
 # tcheck <blocked|allowed> <tool name> <tool_input JSON> [cwd]
@@ -649,6 +659,10 @@ code=0
 jq -n --arg d "$tmp/work" '{tool_input: {command: "git reset --hard"}, cwd: $d}' |
   PATH="$tmp/nogit" "$repo/hooks/block-destructive-git.sh" >/dev/null 2>&1 || code=$?
 if [ "$code" -eq 0 ]; then echo "ok   block-destructive-git without git"; else echo "FAIL block-destructive-git without git: exit $code"; fail=1; fi
+code=0
+jq -n --arg d "$tmp/work" '{tool_input: {command: "git commit -nm x"}, cwd: $d}' |
+  PATH="$tmp/nogit" "$repo/hooks/block-no-verify.sh" >/dev/null 2>&1 || code=$?
+if [ "$code" -eq 2 ]; then echo "ok   block-no-verify without git still blocks"; else echo "FAIL block-no-verify without git: exit $code"; fail=1; fi
 
 hook="$repo/hooks/check-python-replace.sh"
 # py <blocked|allowed> <invocation> <script>: runs the invocation with the script as its heredoc,

@@ -19,6 +19,10 @@ COMPOUND = {"if", "then", "elif", "else", "for", "while", "until", "do", "case",
             "function"}
 MOVES = {"cd", "pushd", "popd"}
 RUNS_TEXT = {"eval", "source", "."}  # may hold a `cd` of their own
+# Commands that leave every file as it was; any other may write where the hook cannot see.
+READS = {"cd", "pushd", "popd", "ls", "pwd", "true"}
+GIT_READS = {"status", "log", "worktree"}
+HARMLESS_REDIRECT = re.compile(r"(?:\d*|&)>+(?:/dev/null|&\d)$")
 UNEXPANDED = re.compile(r"[$`*?\[{]")
 REDIRECT = re.compile(r"^(?:\d*|&)[<>][<>&|]*")
 # These point git at another checkout than its directory's.
@@ -27,8 +31,11 @@ FRESH = re.compile(r"\$(?:(\w+)|\{(\w+)\})(?:/(?!\.\.(?:/|$))[\w.-]+)*/?")
 
 
 def git_line(where, *args):
-    """The one line git prints, None when it fails."""
-    run = subprocess.run(["git", "-C", where, *args], capture_output=True)
+    """The one line git prints, None when it fails or is not installed."""
+    try:
+        run = subprocess.run(["git", "-C", where, *args], capture_output=True)
+    except FileNotFoundError:
+        return None
     return os.fsdecode(run.stdout).removesuffix("\n") if run.returncode == 0 else None
 
 
@@ -113,6 +120,7 @@ class _Line:
         self.made = set()  # variables that hold a `mktemp -d` directory
         self.ticks = 0
         self.errexit = False
+        self.wrote = False  # an earlier command may have changed files
 
     def changed(self, path, removed=False):
         path = os.path.normpath(path)
@@ -134,6 +142,14 @@ class _Line:
             word = os.path.expanduser(word)
             unknown = UNEXPANDED.search(word) or (place.lost and not os.path.isabs(word))
             into.append(None if unknown else os.path.normpath(os.path.join(place.path, word)))
+
+
+def _reads(raw, words):
+    """Whether a command surely changes no file: one that only reads, with no substitution whose
+    own commands are hidden in a word, and no output sent to a file."""
+    if any("`" in w or "$(" in w or ">" in w and not HARMLESS_REDIRECT.match(w) for w in raw):
+        return False
+    return not words or words[0] in READS or words[0] == "git" and words[1:2] != [] and words[1] in GIT_READS
 
 
 def _makes_fresh(words, place):
@@ -191,8 +207,10 @@ def _move(place, raw, words, op, compound, scope):
         place.lost = shown
         return
     lost = place.lost if not os.path.isabs(os.path.expanduser(word)) else None
+    # With CDPATH set, a bare name may lead to another folder's.
+    searched = word[:1] not in ("/", "~", ".") and ("CDPATH" in line.text or os.environ.get("CDPATH"))
     literal_tilde = word.startswith("~") and re.search(r"""["'\\]~""", line.text)
-    if (raw[0] not in MOVES or len(args) > 2 or compound or literal_tilde or line.ticks % 2
+    if (raw[0] not in MOVES or len(args) > 2 or compound or literal_tilde or searched or line.ticks % 2
             or place.before == "||" or line.changed(target, removed=True)):
         lost = shown
     if place.before == "&&":
@@ -229,6 +247,7 @@ def walk(text, cwd):
         compound = compound or words[:1] and words[0] in COMPOUND
         stripped.append(words)
     places = {(): Place(cwd, line)}
+    line.wrote = compound
     # A loop or a function runs its body out of order, a branch perhaps never.
     if compound and any(w[:1] and w[0] in MOVES for w in stripped):
         places[()].lost = "cd"
@@ -258,5 +277,6 @@ def walk(text, cwd):
             name = _assigned(items, i, place)
             if name and place.before in (";", "\n", "&&"):
                 line.made.add(name)
+        line.wrote = line.wrote or not _reads(raw, words)
         line.ticks += sum(w.count("`") for w in raw)
         places[scope] = _end(place, raw, op)

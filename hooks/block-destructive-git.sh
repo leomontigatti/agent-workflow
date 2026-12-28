@@ -10,7 +10,8 @@
 # `switch -f` and `switch --discard-changes` with tracked changes, or an untracked file the target
 # tracks; `checkout <paths>` and `restore <paths>` with changes under them that they overwrite
 # (unstaged ones when they restore from the index); `clean`, when git would run it, if its dry run
-# with the same flags lists a file; `worktree remove --force`, unless git status is empty there.
+# with the same flags lists a file; `worktree remove --force`, unless git status is empty there
+# and no earlier command of the line may have written to it.
 # `stash drop` and `stash clear` are blocked always: the stash stack is shared by every worktree and
 # session. Let by: `--ours` and `--theirs` (resolving a conflict) and `restore --staged` alone.
 #
@@ -149,7 +150,8 @@ def spare_worktree(place, plain):
         named = [tree for tree in trees if os.path.realpath(tree) == real]
     if len(named) != 1 or not os.path.isdir(named[0]):
         return False
-    return scratch(named[0]) or git_line(
+    # The status is read now: an earlier command of the line may still put work there.
+    return scratch(named[0]) or not place.line.wrote and git_line(
         named[0], "status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none") == ""
 
 
@@ -182,7 +184,7 @@ def lost_work(rest, extra, place):
         return ("the stash stack is shared by every worktree and session, so the entry may be "
                 "another session's work")
     if sub == "worktree" and plain[:1] == ["remove"] and force:
-        if not extra and spare_worktree(place, plain):
+        if not extra and spare_worktree(place, plain + after_dash):
             return None
         return "it deletes the worktree with its uncommitted changes"
     if not extra and place.is_scratch():

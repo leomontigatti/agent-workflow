@@ -35,14 +35,13 @@ LONG_VALUES = {
 }
 
 
-def spared(words, place):
-    """Whether the commit or push runs in a throwaway checkout."""
+def judged(words, place):
+    """The place the commit or push runs in, past git's `-C`."""
     rest, into = words[1:], []
     while rest[0] in ("-C", "-c"):
         into += [rest[1]] if rest[0] == "-C" else []
         rest = rest[2:]
-    place = place.within(into)
-    return place.fresh and not place.line.elsewhere or place.is_scratch()
+    return place.within(into)
 
 
 def skips(words):
@@ -74,7 +73,10 @@ def skips(words):
 
 
 for words, place in walk(command, cwd):
-    if skips(words) and not spared(words, place):
+    if not skips(words):
+        continue
+    place = judged(words, place)
+    if not (place.fresh and not place.line.elsewhere or place.is_scratch()):
         print("Commit and push with the project's hooks running: drop --no-verify (or -n). When a "
               "hook cannot run on this machine, stop and tell the user, as the implement skill's "
               f"step 6 says.{place.note()}", file=sys.stderr)
