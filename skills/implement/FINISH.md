@@ -8,8 +8,8 @@ Steps 6 and 7 of the `implement` skill ([SKILL.md](SKILL.md)), after step 5's re
 Commit to the current branch when the run started from an issue, or the user asked for a commit or
 a PR; otherwise report the result and leave the tree for the user. An explicit request from the
 user not to commit overrides this. Conventional-commit subject and body, in the code language
-`AGENTS.md` sets. When the change builds what an ADR or a README says is not built yet, the same
-PR updates that line.
+`AGENTS.md` sets. When the change builds what an ADR or a README says is not built yet, update
+that line before the run ends.
 
 A commit runs the project's hooks. When one cannot run (a missing tool, a crash before it
 starts), end the turn, leave the checkout as it is, and tell the user the work is uncommitted
