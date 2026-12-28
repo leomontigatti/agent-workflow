@@ -787,6 +787,7 @@ alone "git log | head -3 && pnpm check | tail"
 alone "set -e; git log | head -3; pnpm check | tail"
 alone "git log | grep --max-count=1 x && pnpm check | tail"
 alone $'git log |\n  head -1 && pnpm check | tail'
+alone $'git log |\n\nhead -1 && pnpm check | tail'
 exits 1 "git log | head -3; pnpm check | tail"
 exits 1 "(set -o pipefail); pnpm check | tail"
 
@@ -803,6 +804,9 @@ check blocked "pnpm check | tail && echo ok; git -C . commit -m x"
 check blocked "set -o pipefail; pnpm check | tail; gh pr merge 3"
 check allowed "pnpm check | tail && git add -A && git commit -m x"
 check allowed $'pnpm check | tail &&\n  git commit -m x'
+check allowed $'pnpm check | tail &&\n\ngit commit -m x'
+check allowed $'pnpm check | tail &&\n# note\n\n  # more\ngit commit -m x'
+check blocked $'pnpm check | tail\n\n# note\ngit commit -m x'
 check allowed "set -e; pnpm check | tail; git commit -m x"
 check allowed "pnpm check | tail || exit 1; git commit -m x"
 check allowed "pnpm check | tail; [ \${PIPESTATUS[0]} -eq 0 ] && git commit -m x"

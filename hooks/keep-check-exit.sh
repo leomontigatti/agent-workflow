@@ -46,9 +46,11 @@ command = tool_input["command"]
 seq = sequence(command)
 if seq is None:
     sys.exit(0)
-# A line break after `|`, `&&` or `||` separates nothing.
-seq = [part for i, part in enumerate(seq)
-       if part[0] or part[1] != "\n" or not i or seq[i - 1][1] not in ("|", "|&", "&&", "||")]
+# Line breaks after `|`, `&&` or `||` separate nothing, however many blank or comment lines follow.
+tokens, seq = seq, []
+for part in tokens:
+    if part[0] or part[1] != "\n" or not seq or seq[-1][1] not in ("|", "|&", "&&", "||"):
+        seq.append(part)
 
 CHECK = re.compile(r"(check|test)")
 RUNNERS = {"pnpm", "npm", "yarn", "bun", "npx", "pnpx", "bunx"}
