@@ -81,19 +81,18 @@ def git_dir(checkout):
 
 
 def holds_another_repo(folder, common):
-    """Whether a checkout of a repo other than `common`'s lies under `folder`, looked for nearest first."""
+    """Whether `folder` is, or has under it, a checkout of a repo other than `common`'s, looked for nearest first."""
     folders = [folder]
     for f in folders:
+        owner = git_dir(f)
+        if owner and owner != common and owner.exists():  # a link to a repo since moved or deleted names no other repo
+            return True
+        if owner and f != folder:
+            continue
         try:
-            children = [Path(e.path) for e in os.scandir(f) if e.is_dir(follow_symlinks=False)]
+            folders += [Path(e.path) for e in os.scandir(f) if e.is_dir(follow_symlinks=False)]
         except OSError:
             continue
-        for child in children:
-            owner = git_dir(child)
-            if not owner:
-                folders.append(child)
-            elif owner != common and owner.exists():  # a link to a repo since moved or deleted names no other repo
-                return True
     return False
 
 

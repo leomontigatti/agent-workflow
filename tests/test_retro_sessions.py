@@ -227,6 +227,11 @@ class Worktrees(Home):
         self.session_in("other-main", self.repos["infra"])
         self.assertEqual([r["id"] for r in self.table("rubens")], ["beside"])
 
+    def test_a_worktree_inside_another_repos_checkout_lends_no_sessions(self):
+        self.session_in("inside", self.worktree("rubens", os.path.join(self.repos["infra"], "rubens-fix")))
+        self.session_in("other-main", os.path.join(self.repos["infra"], "src"))
+        self.assertEqual([r["id"] for r in self.table("rubens")], ["inside"])
+
 
 class Forks(Home):
     def setUp(self):
