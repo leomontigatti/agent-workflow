@@ -7,8 +7,9 @@
 # holds the turn to poll work whose end the harness announces. A call sent with
 # `run_in_background` is let by, since a detached wait blocks nothing.
 #
-# It runs on every Bash call, so what it cannot follow it lets by: an open quote, a duration held in
-# a variable, a `&` after the sleep. A call that does something before it sleeps may be waiting to
+# It runs on every Bash call, so what it cannot follow it lets by: an open quote, a duration or a
+# file name held in a variable or a `$( )`, a name with neither a `/` nor an extension, a `&` after
+# the sleep. A call that does something before it sleeps may be waiting to
 # see the effect (a server it started, a message it sent), so it is blocked only for reading a
 # task's output.
 
@@ -30,13 +31,14 @@ from commands import ASSIGNMENT, PREFIXES, sequence
 LIMIT = 30
 UNITS = {"s": 1, "m": 60, "h": 3600, "d": 86400}
 READERS = {"cat", "tail", "head", "grep", "egrep", "rg", "sed", "awk", "jq", "wc", "less"}
-# Of those, the ones whose first operand is a pattern or a program, not a file.
-SCRIPTED = {"grep", "egrep", "rg", "sed", "awk", "jq"}
 # What may come before the sleep of a call that only polls.
 LOOKS = READERS | {"cd", "echo", "printf", "date", "ls", "ps", "pgrep", "test", "[", "[[", "true", ":",
                    "for", "done", "fi"}
 TASK_OUTPUT = re.compile(r"/tasks/[^/]+\.output$")
-REDIRECTION = re.compile(r"[0-9&]*[<>]")
+# A word that names a file: a path, or a name with an extension. A pattern, a count or a jq filter
+# (`.status`) is not one.
+FILE = re.compile(r"(?!-|\.\w+(\.|$))[\w.~$*?{}@%+:=-]*(/[\w.~$*?{}@%+:=/-]*|\.[A-Za-z]\w*)")
+STDOUT = re.compile(r"(?:1|&)?>[>|]?(\S*)")
 
 
 def bare(words):
@@ -58,35 +60,22 @@ def seconds(words):
 
 
 def edits(words):
-    """Whether a command changes a file: `sed -i`, or output sent anywhere but /dev/null."""
+    """Whether a command changes a file: `sed -i`, or its output sent anywhere but /dev/null."""
     if words[0] == "sed" and any(re.match(r"-[nEr]*i|--in-place", w) for w in words):
         return True
     for word, after in zip(words, words[1:] + [""]):
-        match = re.fullmatch(r"(?:\d*|&)>[>|]?(.*)", word)
-        if match and not match[1].startswith("&") and (match[1] or after) != "/dev/null":
+        match = STDOUT.fullmatch(word)
+        if match and not re.fullmatch(r"&[\d-]+", match[1]) and (match[1].lstrip("&") or after) != "/dev/null":
             return True
     return False
 
 
 def files(words):
-    """The files a command prints, none for `cat > notes.md` or `sed -i`."""
+    """The files a command prints, none for `cat a > b` or `sed -i`."""
     if words[0] not in READERS or edits(words):
         return []
-    operands, redirected = [], None
-    for word in words[1:]:
-        match = REDIRECTION.match(word)
-        if redirected:
-            word = redirected + word
-            redirected = None
-        elif match and word.endswith((">", "<")):
-            redirected = word
-            continue
-        if word.startswith("<"):
-            operands.append(word[1:])
-        elif not word.startswith("-") and not REDIRECTION.match(word):
-            operands.append(word)
-    named = any(re.match(r"-[a-zA-Z]*[ef]$|--(regexp|file|expression)", w) for w in words[1:])
-    return operands[1:] if words[0] in SCRIPTED and not named else operands
+    named = [re.sub(r"^0?<", "", w) for before, w in zip(words, words[1:]) if not before.endswith(">")]
+    return [w for w in named if FILE.fullmatch(w)]
 
 
 data = json.load(sys.stdin)["tool_input"]
