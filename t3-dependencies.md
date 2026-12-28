@@ -985,7 +985,9 @@ T3 source paths below are in pingdotgg/t3code.
 - **Relies on:** `t3_thread_launch` and `t3_thread_send` take an `outputSchema` (a JSON Schema;
   the launch needs a `message`), the child returns its result with `t3_submit_output` (`json`,
   checked against the schema, a rejection saying what did not fit), and `t3_thread_wait` with
-  `untilOutput: true` returns it as `output`, each call holding at most 45 s
+  `untilOutput: true` returns it as `output`, each call holding at most 45 s. A result a later turn
+  submits is stored on the run that was asked for it, and a wait without `runId` reads the newest
+  run, so fan-out asks each run by its `runId`; one that owes nothing answers at once
   (pingdotgg/t3code#38874; `packages/contracts/src/orchestratorMcp.ts`,
   `apps/server/src/mcp/toolkits/project/tools.ts`, `thread/tools.ts`). `delegate_task` has no
   `outputSchema`. Since pingdotgg/t3code#53290 (0.1.16-nightly.20261211.6068) a launch with
@@ -1037,6 +1039,27 @@ T3 source paths below are in pingdotgg/t3code.
 - **Used by:** `skills/fan-out/SKILL.md` § 3
 - **Breaks if:** the tool keeps its name but changes its input; fan-out skips the step whenever
   the tool is not listed, so Labs turning it off breaks nothing.
+
+### thread-read-error-class
+
+- **Relies on:** `t3_thread_read` returns `lastErrorClass` (`usage_limit`, or `provider_error`,
+  `transport_error`, `permission_error`, `validation_error`, `unknown`) and `usageLimitResetAt` for
+  a thread whose last run failed, and leaves each out otherwise (pingdotgg/t3code#65497,
+  0.1.19-nightly.20261227.6898; `OrchestratorMcpThreadDetail` in
+  `packages/contracts/src/orchestratorMcp.ts`). At the reset T3 sends the thread "Continue where you
+  left off." only with `autoResumeLimitedThreads` on (off by default, on on this laptop;
+  `apps/server/src/orchestration-v2/usageLimitRecovery.ts`), and retries a refused one after 2, 5
+  and 15 minutes, which the wake 30 minutes after the reset leaves room for. `notifyOnCompletion` sends its one
+  message when the limit ends the first run and follows no continuation after it
+  (`apps/server/src/mcp/LaunchNotices.ts`), so the coordinator schedules its own wakes.
+  T3's continuation is a new run that keeps the limited run's `outputSchema`; a `t3_thread_send`
+  must pass it again. `t3_thread_wait` with a `runId` does not follow that continuation, and a
+  message queued before the limit takes an `ordinal` between the two, so the coordinator asks every
+  run in `recentRuns` (`runLimit`, default 1, at most 50). Read in the source; not yet met on a real
+  limit.
+- **Used by:** `skills/fan-out/SKILL.md` §§ 3 and 4
+- **Breaks if:** either field or the `usage_limit` value is renamed; a limited child then reads as a
+  real failure. If the launch notice starts following the continuation, the scheduled wake can go.
 
 ### labs-workflows
 
@@ -1466,17 +1489,7 @@ T3 source paths below are in pingdotgg/t3code.
 
 ## Ready
 
-### thread-read-error-class
-
-- **Ready since:** 0.1.19-nightly.20261227.6898 (reviewed 2026-12-28). `t3_thread_read` returns
-  `lastErrorClass` and `usageLimitResetAt` for a thread whose last run failed
-  (pingdotgg/t3code#65497), so a reader can tell a usage limit, which T3 resumes at its reset,
-  from a real failure.
-- **Used by:** nothing yet. `skills/fan-out/SKILL.md` §§ 3 and 4 read each child's thread and
-  have no rule for a child stopped at a usage limit.
-- **Adopting means:** where those skills read a failed child, a `lastErrorClass` naming a usage
-  limit with a `usageLimitResetAt` is reported as waiting until that time, not relaunched or
-  counted as failed. Field values unverified against a real limit.
+None.
 
 ## Tools considered
 
@@ -1499,7 +1512,8 @@ unused. A tool listed here leaves `unused-tools.md`; reopen one by deleting its 
 - `t3_feedback`: T3's injected instructions say when to send it.
 - `t3_mcp_server_update`, `t3_mcp_servers_read`: MCP servers change on the user's request only.
 - `t3_project_clone`, `t3_project_create`, `t3_project_delete`: the user adds projects.
-- `run_scheduled_task_now`: the only scheduled task left is `babysit-pr`'s backstop, which runs itself.
+- `run_scheduled_task_now`: the scheduled tasks left are one-time wakes (`babysit-pr`'s backstop,
+  `fan-out`'s after a usage limit), which run themselves.
 - `t3_queue`, `t3_thread_update`, `t3_thread_configure`: a launch sets the title, model and
   message; nothing reorders or edits a thread after.
 - `t3_theme_read`, `t3_theme_set`: appearance only.

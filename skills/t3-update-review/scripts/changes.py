@@ -85,6 +85,8 @@ WATCHED_PATHS = [
     "apps/desktop/src/shell/DesktopShellEnvironment.ts",
     "docs/user/permission-modes.md",
     "docs/user/workflows.md",
+    "apps/server/src/orchestration-v2/usageLimitRecovery.ts",
+    "apps/server/src/mcp/LaunchNotices.ts",
     "apps/server/src/workflows/workflow.ts",
     "apps/server/src/workflows/workflowAgent.ts",
     "apps/server/src/workflows/WorkflowEngine.ts",
