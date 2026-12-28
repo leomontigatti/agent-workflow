@@ -39,23 +39,19 @@ export const weeklyClaim = (name: string, slot: Slot) => {
     step(
       "claim",
       { returns: Schema.Struct({ week: Schema.String, mine: Schema.Boolean }) },
-      Effect.gen(function* () {
-        // The clock, not the tick's `scheduledAt`: a tick caught up on after a sleep carries the
-        // hour it was due, which can lie in the week before.
-        const { week, due } = weekOf(Date.now(), slot);
-        if (!due) return { week, mine: false };
-        return yield* store.transaction(
-          Effect.gen(function* () {
-            const current = yield* claimed.get;
-            const own = `${week} ${run.id}`;
-            if (Option.isSome(current) && current.value.startsWith(week)) {
-              return { week, mine: current.value === own };
-            }
-            yield* claimed.set(own);
-            return { week, mine: true };
-          }),
-        );
-      }),
+      store.transaction(
+        Effect.gen(function* () {
+          const current = yield* claimed.get;
+          const [held, owner] = Option.isSome(current) ? current.value.split(" ") : [];
+          if (held !== undefined && owner === run.id) return { week: held, mine: true };
+          // The clock, not the tick's `scheduledAt`: a tick caught up on after a sleep carries the
+          // hour it was due, which can lie in the week before.
+          const { week, due } = weekOf(Date.now(), slot);
+          if (!due || held === week) return { week, mine: false };
+          yield* claimed.set(`${week} ${run.id}`);
+          return { week, mine: true };
+        }),
+      ),
     );
 };
 

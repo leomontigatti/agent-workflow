@@ -18,7 +18,7 @@ The review writes down what it learns and proposes what to change. What it learn
    ```
 
    It reads the last reviewed version from `~/.local/state/t3-update-review/state.json`, and writes to `~/.local/state/t3-update-review/work/`: the release items (every PR in the releases between, deduplicated) and the watched diff (diffs of the T3 source our workflows depend on: MCP toolkits, orchestration instructions, storage cleanup, worktree setup, `t3.json` schema), cut into **parts** that each fit one Read (`release-items.<n>.md`, `watched.<n>.diff`), and `index.md`, which lists every part with the files it covers and its size.
-   - `UP TO DATE` → reply with one line ("T3 <version>: already reviewed") and stop.
+   - `UP TO DATE` → when a `docs/t3-<serverVersion>` PR is still open, go on from step 10's `babysit-pr`; otherwise reply with one line ("T3 <version>: already reviewed") and stop.
    - `MISSING <path>` → T3 moved a watched file; find its new location and fix `WATCHED_PATHS` in the script, and say so in the report.
    - A dependency file that cites T3 source (`apps/…`, `packages/…`, `docs/…` in pingdotgg/t3code) not in `WATCHED_PATHS` → add it to the script, so the next run diffs it.
 

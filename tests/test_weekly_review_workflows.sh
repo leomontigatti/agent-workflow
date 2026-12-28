@@ -70,6 +70,8 @@ assert.equal(agents.length, 4);
 await tick("t3-update-review", "2027-01-18T15:00:00Z", "cut");
 await tick("t3-update-review", "2027-01-18T15:01:00Z", "cut"); // a replayed run knows its own claim
 await skipped("t3-update-review", "2027-01-18T16:00:00Z");
+const over = await tick("t3-update-review", "2027-01-25T05:00:00Z", "cut"); // still, after its week ended
+assert.equal(over.week, "2027-W03");
 console.log("ok   each weekly review claims its week once and runs unless its gate says nothing is new");
 JS
 
