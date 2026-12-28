@@ -54,6 +54,16 @@ T3 source paths below are in pingdotgg/t3code.
   script is sent as one bracketed paste with a leading space, its cwd unchanged; since #54929
   (0.1.17-nightly.20261213.6171) setup gains a "Check project and base branch" stage and starts
   without waiting for Git status.
+  In 0.1.18-nightly.20261221.6559 → 0.1.19-nightly.20261227.6898 (reviewed 2026-12-28): Stop no longer
+  kills a new worktree's background setup script (pingdotgg/t3code#64727); after an `async: true`
+  script T3 rescans the worktree's skills (#61663); steers sent during setup join the first prompt
+  (#62428); a provider update no longer holds a new worktree thread in setup (#63968). With
+  `branchNamingMode` static, a chosen title names the branch, `t3/<title-slug>`, with no model asked
+  (#62382). Fast worktree checkout (Labs, `fastWorktreeCheckout`, on on this laptop) now works on
+  Linux: a worktree is prepared while the user types, detached as `.early-<uuid>` under the managed
+  folder, moved into place on Send, and `post-checkout` runs then, once it has its final folder and
+  branch (#56559, #66141); agents type no draft, so a launched or delegated thread takes the usual
+  path.
 - **Used by:** `skills/implement/THREADS.md` (the intro); `agents/implementer.md` step 1 (checks
   that setup ran, else `blocked`); `agents/models.md` (Reaching each model)
 - **Breaks if:** T3 stops applying `defaultThreadEnvMode` or running create-time scripts, starts
@@ -174,6 +184,20 @@ T3 source paths below are in pingdotgg/t3code.
   archived thread still uses (#59129; automatic cleanup keeps its rules), a task folder whose PR
   merged in a tracked repository is removed (#57513), and a nested bare-repository fixture tracked
   in the checkout no longer blocks removal (#58525).
+  In 0.1.18-nightly.20261221.6559 → 0.1.19-nightly.20261227.6898 (reviewed 2026-12-28): a worktree due
+  under a rule but kept for its local changes now loses what can be rebuilt: Git-ignored
+  `node_modules` (50 MB or more; pnpm's hard-linked installs measure near zero and stay) and folders
+  tagged `CACHEDIR.TAG` (Cargo's `target`, uv) (pingdotgg/t3code#64547;
+  `docs/user/project-settings.md`: "Your setup script does not run again, so reinstall before you
+  continue"); the thread gets a notice. With `worktreeAfterDays` that reaches a paused thread's
+  dirty worktree, so a resumed thread in a Node or Rust project can find its dependencies or build
+  output gone; symlinks are never candidates (`cleanup-unlinks-env` holds). Cleanup now also keeps a
+  worktree whose project folder is missing (#65376), one with a paused cherry-pick, revert or
+  submodule rebase (#65736, #66636), rechecks under its lease before deleting packages (#66880),
+  restores the files of a killed removal (#65303, #65192), removes worktrees when the disk is full
+  (#65276, #66957), and skips a path that is not there (#63885). Restore checks the branch has
+  commits before using it as base (#62016) and only restores managed paths (`isManagedWorktreePath`
+  in `restoreMissingWorktree.ts`).
 - **Used by:** `skills/implement/THREADS.md` ("Leaving a worktree behind is fine");
   `skills/implement-spec/SKILL.md` § 3 step 4 (the optional removal)
   Since 2026-10-16 the user also runs `worktreeAfterDays: 5`, `worktreeSettledAfterDays: 5`,
@@ -323,6 +347,17 @@ T3 source paths below are in pingdotgg/t3code.
   relinking an already-linked PR refreshes its state on a settled thread (#59244), and snoozed
   threads settle when their PR merges or closes (#58669). Auto-settle stays off here, so nothing
   changes today.
+  In 0.1.18-nightly.20261221.6559 → 0.1.19-nightly.20261227.6898 (reviewed 2026-12-28): "Host tools do
+  not link for you" is gone from the runtime instructions; the block now reads "If the user wants no
+  PR links, or this thread open after merges: unlink_pull_request each PR you open, even via CLI (T3
+  links it), never link it; watch only if asked; to keep it open, t3_thread_organize unsettle before
+  merging" and "pull_request_create links for you" (pingdotgg/t3code#65881). `pull_request_create`
+  returns a `next` saying not to call `link_pull_request`, and `unlink_pull_request` one saying not
+  to link it again. The merged or closed wake and `pull_request_merge`'s result tell the agent to
+  call `unsettle` first if it leaves work open (#64594, `PULL_REQUEST_ENDED_CLOSING` in
+  `pullRequestWatch.ts`); auto-settle stays off here. Automatic linking now skips shared project
+  checkouts and converts an unlinked PR into a `stack-dismissed` tombstone, which an explicit relink
+  undoes (#62097).
 - **Used by:** `skills/implement/THREADS.md` ("One thread, one branch, one PR");
   `skills/implement/FINISH.md` § 7; `skills/implement-spec/SKILL.md` § 3 step 3
 - **Breaks if:** the tool is renamed or removed, stops taking a URL, or stops showing status or
@@ -378,6 +413,17 @@ T3 source paths below are in pingdotgg/t3code.
   20261217.6373); THREADS.md reads only `currentThreadId`, and en-escena's sweep already follows `nextCursor`. The list takes `archived: true`
   (rows then carry `archivedAt`; #61511, 0.1.18-nightly.20261221.6559) and `clientRequestId` to
   find one's own launch (#57518, 20261218.6418).
+  In 0.1.18-nightly.20261221.6559 → 0.1.19-nightly.20261227.6898 (reviewed 2026-12-28): an agent's
+  `t3_thread_list` rows drop `latestRunId`, `settled`, `snoozed`, a `default` `interactionMode`,
+  empty fields, and a `projectId` the list already names; `currentThreadId` and the `settled` filter
+  stay (pingdotgg/t3code#64640). Read items leave out unset and default fields, and later pages and
+  single-item reads carry only the thread's id, title and link; a cursorless read and
+  `afterPosition: -1` keep the full thread (#65856, `threadReadPageFor`). Reads also return
+  `lastErrorClass` and `usageLimitResetAt` (#65497). The instructions add "To look back past a
+  compaction, `t3_thread_read` this thread (id: `t3_thread_list`), never a transcript file, even if
+  the summary names it" (#63242). Labs "Delete old tool calls" (off by default) keeps messages
+  (#63120). `THREADS.md` also reads `list_thread_issues`, the issues the thread works on (no entry
+  named it before this review).
 - **Used by:** `skills/implement/THREADS.md` ("A lost context is recovered from T3", "One thread,
   one branch, one PR")
 - **Breaks if:** `currentThreadId` is dropped from the list result, a thread's timeline stops
@@ -478,6 +524,15 @@ T3 source paths below are in pingdotgg/t3code.
   stale result (pingdotgg/t3code#57390, 20261216.6329). when Stop ends the thread's PR watches, the next turn is now told which ones (#57713, 20261216.6339; `stoppedPullRequestWatchesNote` in
   `ProviderTurnStartService.ts`). Watch dispatch is serialized and settle-after-run checks new watches atomically
   (#59534, #59553).
+  In 0.1.18-nightly.20261221.6559 → 0.1.19-nightly.20261227.6898 (reviewed 2026-12-28): held checks
+  wake per newly held run or job, and queued approval notices merge, rather than once per head
+  (`approvalAnnounced` removed; pingdotgg/t3code#63747, #45210); with nothing required, held checks
+  no longer block the passed wake. Routine bot comments no longer wake: Codex review progress
+  without findings (#62603), CodeRabbit's "Review limit reached" (#64000) and walkthrough mentions
+  of failed checks (#66106), Vercel deployment comments (#66704). A new head with no checks after
+  checks ran reports after 15 minutes on every host (#64989, #66860). Turning a watch off and on
+  keeps news a busy agent has not heard (#66115). A required GitHub check not created yet now counts
+  as pending, so the passed and finished wakes wait for it (#67143; `pr-watch-unreported-checks`).
 - **Used by:** `skills/babysit-pr/SKILL.md` § 2 and § 5; `skills/implement/FINISH.md` § 7;
   `skills/implement/THREADS.md` ("A launched thread reports to its own inbox");
   `skills/fan-out/SKILL.md` § 4
@@ -626,6 +681,17 @@ T3 source paths below are in pingdotgg/t3code.
   Agent ends, so `summary` is the final report, not an interim one (#57071, 20261216.6303), and a
   completion wake that fails before delivery is retried instead of leaving the parent waiting
   (#59705, 20261218.6444).
+  In 0.1.18-nightly.20261221.6559 → 0.1.19-nightly.20261227.6898 (reviewed 2026-12-28): the reviewer
+  rule now reads "Reviews and re-checks: a new `delegate_task` by default, with original brief,
+  prior findings and objections" and the instructions add "Send async `delegate_task`s before any
+  blocking `Agent`" (pingdotgg/t3code#64007). A task on a model other than the inherited one starts
+  with the options saved with that default or fallback model, unless `target.options` say otherwise
+  (#64766); unknown `target` keys are refused (#63651); a retry with the same `clientRequestId`
+  returns its task even after the model is delisted (#66237); pending questions survive a restart
+  (#61344, #65877); a delegated result survives a restart before the parent reads it (#66786), a
+  failed steer (#66800) and background work blocking the parent (#66328); a peer's follow-up to a
+  finished child wakes the parent only once the parent or the user wrote into its runs (#66661); a
+  remote task can report `queued`.
 - **Used by:** `agents/models.md` § Reaching each model; `skills/code-review/SKILL.md` § Spawning
   a reviewer; `skills/lifetime-audit/SKILL.md` steps 3 and 5 (one judge per slice, one prover per
   ask); `agents/reviewer.md`;
@@ -685,6 +751,11 @@ T3 source paths below are in pingdotgg/t3code.
   Since pingdotgg/t3code#50390 (0.1.15-nightly.20261207.5851) a native Claude subagent's finished
   background command leaves `pendingBackgroundTasks` once Claude drops it, instead of staying
   listed until the root wakes.
+  In 0.1.18-nightly.20261221.6559 → 0.1.19-nightly.20261227.6898 (reviewed 2026-12-28): the injected
+  line is now "To wait for background work (not dev servers), call `t3_background_wait` before your
+  turn ends" (pingdotgg/t3code#63219); a call no longer times out while the session is busy but
+  answers from the roster (#66425); a command a steer moved to the background is waited on (#66329);
+  waits on tasks that stop with their foreground subagent are refused (#64575).
 - **Used by:** `skills/implement/HEAVY.md` § 3 (`gh run watch` on the § Heavy CI run), `hooks/block-sleep-poll.sh` (its
   message names the tool)
 - **Breaks if:** `t3_background_wait` goes away or stops returning when the command exits, so the
@@ -831,6 +902,15 @@ T3 source paths below are in pingdotgg/t3code.
   tomorrow's fixed-time task today (#56229). `schedule_task` gains `sendMode` (`queue`, the
   default, or `auto`, which steers a bound thread's long turn; #52176); our tasks are unbound, so
   it does not apply.
+  In 0.1.18-nightly.20261221.6559 → 0.1.19-nightly.20261227.6898 (reviewed 2026-12-28): fixed-time
+  slots follow a time-zone change without a restart (pingdotgg/t3code#63601, #65281) and survive a
+  clock that stepped back (#65274); a restart during a first launch no longer opens a second thread
+  (#62084); a schedule turned on while a run stops keeps running (#64222). Settings → Labs → Keep
+  running in tray (`keepRunningInTray`, off by default, on on this laptop) keeps the server and
+  scheduled tasks running when the last window closes (#65805); Quit still stops them. The
+  `schedule_task` description now opens "Only if the user asks to schedule; to watch and report
+  back, wait in this session" (#64804); our scheduled tasks are the user's asks, and `babysit-pr`'s
+  backstop is a standing one (`pr-watch-unreported-checks`).
 - **Used by:** `skills/upstream-review/SKILL.md` § Cadence; `skills/t3-update-review/SKILL.md`
   § Cadence
 - **Would improve if:** T3 deletes a `once` task after it runs, or deletes a thread's bound tasks
@@ -856,6 +936,11 @@ T3 source paths below are in pingdotgg/t3code.
   identity follows `gh repo set-default`, and since #35080 (same build) an origin URL with a space
   gets one; since #29109 and #29187 (0.1.10-nightly.20261112.4564) `t3_thread_launch` and
   `t3_thread_list` say when the `projectId` names no project.
+  In 0.1.18-nightly.20261221.6559 → 0.1.19-nightly.20261227.6898 (reviewed 2026-12-28): a calling
+  thread's `t3_project_list` rows keep only `id`, `title`, `workspaceRoot`,
+  `repositoryIdentity.canonicalKey`, `trackedFolders`, `pinnedAt` and `archivedAt`, and a missing
+  identity is omitted rather than null (pingdotgg/t3code#64640); `fan-out` § 1's "is null" should
+  read "is null or absent" (proposed).
 - **Used by:** `skills/fan-out/SKILL.md` §§ 1 and 3
 - **Breaks if:** `repositoryIdentity.canonicalKey` or `workspaceRoot` leave the project list, or
   `t3_thread_launch` stops accepting a `projectId` other than the caller's.
@@ -930,6 +1015,21 @@ T3 source paths below are in pingdotgg/t3code.
   0.1.18-nightly.20261219.6478). `watch_pull_request`, `unwatch_pull_request` and
   `unlink_pull_request` take a bare PR number (#56341). A push stopped by a pre-push hook says so
   (`push_hook_failed`; #56389).
+  In 0.1.18-nightly.20261221.6559 → 0.1.19-nightly.20261227.6898 (reviewed 2026-12-28):
+  `pull_request_read`'s `checkRuns` lists only runs that have not passed (failing, cancelled,
+  pending, action-required, placeholders) and, on github.com open PRs, each required check not
+  reported yet as pending and required (#67143); passed, skipped and neutral runs are counted in
+  `checks` and listed in full only through `passedAndSkippedRunsCursor` (pingdotgg/t3code#64637,
+  `isOpenCheck` in `handlers.ts`). `triage.md` § Reading the round still says it returns "each check
+  run", so a passed required check reads as missing (proposed fix in the 2026-12-28 report). The
+  same PR shortens bots' top-level comments (`<details>` to its summary and size; the original at
+  `fullTextCursor`); review bodies and threads are unchanged. A diff over 16,000 characters comes as
+  `files` and a `patchFile` (#64705). `watch_pull_request`, `unwatch_pull_request` and
+  `read_pull_request_guide` default to the branch's PR (#64638). The injected line now reads "Use
+  listed pull_request_* tools, ci_logs and ci_rerun, not forge CLIs, unless asked.
+  pull_request_create links for you."; `pull_request_create`'s description adds "First check `head`
+  out in a worktree" (#66087) and it skips stack linking into the default branch. GitHub requests
+  per PR read, open and merge drop by up to 8× (#62368, #62395).
 - **Used by:** `skills/implement/FINISH.md` § 7; `skills/pr/SKILL.md`;
   `skills/implement-spec/SKILL.md` § 3 step 3 and § 4 step 6; `skills/babysit-pr/SKILL.md` §§ 2,
   4 and 4c and `triage.md`; `hooks/check-review-record.sh` and `install.sh` (the PreToolUse
@@ -976,6 +1076,10 @@ T3 source paths below are in pingdotgg/t3code.
   while the host has at least 10% RAM available and agents use under 90% of their limit
   (pingdotgg/t3code#58649, 20261217.6386). "Severe warnings … unchanged"; the field and its levels
   are unchanged.
+  In 0.1.18-nightly.20261221.6559 → 0.1.19-nightly.20261227.6898 (reviewed 2026-12-28): stalls count
+  as a memory shortage only when the host or the agents are within 10% of a memory limit, so
+  `severe` is reported less often (pingdotgg/t3code#65118); the CPU figure counts work done between
+  readings (#62884).
 - **Used by:** `skills/implement-spec/SKILL.md` § 2 (holds the frontier while memory is
   `severe`)
 - **Breaks if:** the field moves or its levels change; unmeasured whether `severe` is reached
@@ -1000,6 +1104,11 @@ T3 source paths below are in pingdotgg/t3code.
   provider can take it (Claude and Codex), instead of waiting for the turn to end
   (pingdotgg/t3code#60353, 0.1.18-nightly.20261219.6491); it carries `launchedThreadId` in its
   source.
+  In 0.1.18-nightly.20261221.6559 → 0.1.19-nightly.20261227.6898 (reviewed 2026-12-28): launch
+  completion notices are stored and survive a restart (pingdotgg/t3code#67080, `LaunchNotices`), so
+  "nothing is stored" above no longer holds for a restart; a lost link and the 24-hour limit are
+  unchecked. `t3_thread_send` refuses a reused `clientRequestId` for a different message (#62198), a
+  `queue` send returns `next` (#66559), and a `steer` to an idle thread starts a turn (#64639).
 - **Used by:** `skills/fan-out/SKILL.md` §§ 2, 3 and 4
 - **Breaks if:** `outputSchema` or `untilOutput` is dropped, or `t3_submit_output` is renamed;
   then fan-out reads the child's reply with `t3_thread_read`. `notifyOnCompletion` is dropped or
@@ -1056,6 +1165,10 @@ T3 source paths below are in pingdotgg/t3code.
   pingdotgg/t3code#29620 (0.1.7-nightly.20261104.4151).
 - **Used by:** `skills/upstream-review/SKILL.md` § Cadence; `skills/t3-update-review/SKILL.md`
   § Cadence
+  In 0.1.18-nightly.20261221.6559 → 0.1.19-nightly.20261227.6898 (reviewed 2026-12-28): a run now
+  follows a usage-limit continuation until it settles, so a resumed run moves from Failed to
+  Succeeded (pingdotgg/t3code#61552), and deleting a run's thread records the run as failed
+  (#66731). A completed run without its result is still `succeeded`, so the condition is unmet.
 - **Would improve if:** a run that fails or ends without its result is recorded as failed.
 - **Partly met in:** 0.1.10-nightly.20261112.4580 (pingdotgg/t3code#34815; closes #30844, and
   #17889 closed with it). After a dispatch T3 follows the run for up to 24 hours, and a run that
@@ -1195,7 +1308,7 @@ T3 source paths below are in pingdotgg/t3code.
   while a required check has not reported and others have, nor when the rest finish after a red
   check woke the thread. Since pingdotgg/t3code#34624 (0.1.10-nightly.20261112.4564) a workflow run
   still queued with no jobs counts as pending, so a skipped advisory check no longer wakes "checks
-  passed" before CI starts; a required check GitHub has not created yet is PR #28200's (open).
+  passed" before CI starts; a required check GitHub has not created yet was PR #28200's (closed unmerged 2026-12-28; #67143 below).
   Partly met again in pingdotgg/t3code#39596: a watch wakes once every check has finished
   ("Every check has finished…: N passed, M still failing", `checks-finished` in
   `pullRequestWatch.ts`), so the rest finishing after a red check now wakes the thread, and
@@ -1203,8 +1316,20 @@ T3 source paths below are in pingdotgg/t3code.
   #40866 a watch whose checks already pass says so in its result (`pr-watch-is-native`), which
   closes the baseline gap the backstop covered. A required check that never reports while
   another runs still wakes nothing, so the backstop stays.
-- **Watch:** pingdotgg/t3code#28200 (open: PR watches wait for required checks that have not
-  started yet); discussions/18047 (open); discussions/23245 (open; #16924, converted
+  Partly met again in pingdotgg/t3code#67143 (merged 2026-12-27, in 0.1.19-nightly.20261227.6898;
+  reviewed 2026-12-28): on an open github.com PR, each required check of the base's protection
+  or rulesets that no reported check carries (on the test merge commit when it has a status,
+  else the head) is added once as pending and required
+  ("Waiting for this required check to report a status."), in `pull_request_read`, linked
+  summaries and the watch, so a passed wake no longer comes before an aggregate `needs:` job
+  exists. The watch's passed and finished wakes both wait while it is pending, so a required
+  check that never reports now wakes nothing even once every other check has finished:
+  `babysit-pr` § 2's "other checks finished and a required one unreported" row is reached only
+  through the backstop. The backstop stays. Since pingdotgg/t3code#64804 the `schedule_task`
+  description opens "Only if the user asks to schedule; to watch and report back, wait in this
+  session", which an agent may read against the backstop the user chose on 2026-11-01
+  (proposed: `babysit-pr` § 2 says so).
+- **Watch:** pingdotgg/t3code#28200 (closed unmerged 2026-12-28, superseded by #67143); discussions/18047 (open); discussions/23245 (open; #16924, converted
   2026-10-22); #17831 (closed without merging on 2026-10-14)
 
 ### pr-watch-behind-base
@@ -1289,7 +1414,9 @@ T3 source paths below are in pingdotgg/t3code.
   pingdotgg/t3code#23489 (0.1.7-nightly.20261103.4119) a timed-out click names its target and
   says "The click may have happened; check the page before retrying", with whether the target
   still matches (`namedTargetTimeout` in `ServerBrowserPage.ts`), so some of the trial's lost
-  clicks may have been dispatched clicks whose wait timed out. A failed `preview_open` no longer
+  clicks may have been dispatched clicks whose wait timed out. Since pingdotgg/t3code#60681
+  (reviewed 2026-12-28) it says "Click dispatch is unknown. Check the page before retrying."
+  with how many elements matched after the timeout, `hover` too. A failed `preview_open` no longer
   leaves a hidden tab (pingdotgg/t3code#29865, #29885). Snapshot capture is unchanged through
   0.1.8-nightly.20261107.4314 (`ServerBrowserPage.ts` only moved its errors to a tagged class), so
   no snapshot fault moved. Since pingdotgg/t3code#30306 (same build) the server's headless browser
@@ -1495,6 +1622,18 @@ T3 source paths below are in pingdotgg/t3code.
   and a workflow's `.ts` file lives in `~/.t3/workflows`, outside the repo, so the skill names
   the file and the procedure stays in the skill. If `daily` ever catches up a missed slot, the
   claim step shrinks to a weekday check (watch `apps/server/src/mcp/toolkits/workflow/tools.ts`).
+
+### thread-read-error-class
+
+- **Ready since:** 0.1.19-nightly.20261227.6898 (reviewed 2026-12-28). `t3_thread_read` returns
+  `lastErrorClass` and `usageLimitResetAt` for a thread whose last run failed
+  (pingdotgg/t3code#65497), so a reader can tell a usage limit, which T3 resumes at its reset,
+  from a real failure.
+- **Used by:** nothing yet. `skills/fan-out/SKILL.md` §§ 3 and 4 read each child's thread and
+  have no rule for a child stopped at a usage limit.
+- **Adopting means:** where those skills read a failed child, a `lastErrorClass` naming a usage
+  limit with a `usageLimitResetAt` is reported as waiting until that time, not relaunched or
+  counted as failed. Field values unverified against a real limit.
 
 ## Tools considered
 
