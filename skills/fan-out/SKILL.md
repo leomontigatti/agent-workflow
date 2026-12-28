@@ -82,17 +82,24 @@ while it times out; take `output` whenever it is there, a timed-out result inclu
 drops the wakes still pending, so a turn that starts with no wake (the user wrote, or the session
 resumed) first reads the probe and every launched child, then goes on from what they show.
 
-**A child stopped at a usage limit is waiting, not failed.** When a child ends `failed` with no
-output, `t3_thread_read` it: `lastErrorClass: "usage_limit"` means its provider cut it off, until
-`usageLimitResetAt`. Replace nothing and launch no next child before then: it would meet the same
-limit. T3 can continue the child at the reset (Settings → Threads → Resume after usage limits) but
-wakes nobody when it does, so `schedule_task` one wake on this thread, `{type: "once", runAt: <30
-minutes after the reset>}`, to read the launched children again. A child still `failed` on that
-wake was not continued: `t3_thread_send` it "Continue where you left off." With no reset time, or
-another class, report the child and its reason to the user.
+**A child stopped at a usage limit is waiting, not failed**, the step 2 probe included. When one
+ends `failed` with no output, `t3_thread_read` it: `lastErrorClass: "usage_limit"` means its provider
+cut it off until `usageLimitResetAt`. Replace nothing and launch no next child before then: it would
+meet the same limit. T3 can continue it at the reset (Settings → Threads → Resume after usage limits)
+but wakes nobody when it does, so `schedule_task` a wake on this thread, `{type: "once", runAt: <30
+minutes after the reset>}`. On that wake, read each waiting child again:
+
+- its `output` is there: take it and go on;
+- it is running: schedule the next wake 30 minutes out;
+- it is `failed` on a limit whose reset is still ahead: schedule the next wake 30 minutes after that;
+- it is `failed` on a limit whose reset has passed: nothing continued it. `t3_thread_send` it
+  "Continue where you left off." with the `outputSchema` it was launched with, and schedule the next
+  wake 30 minutes out.
+
+A limit with no reset time, or another class, goes to the user with its reason.
 
 Invoking this skill and agreeing to the step 1 list is the user's whole go-ahead for these
-threads, and for that wake: launch every **in** project without asking again. Each child opens and babysits its
+threads, and for those wakes: launch every **in** project without asking again. Each child opens and babysits its
 own PR, and merges it itself unless its message holds the merge
 ([THREADS.md](../implement/THREADS.md), "A launched thread reports to its own inbox").
 Record each child's `threadId` and `link` in the notes file. When `t3_thread_group` is listed
