@@ -1076,6 +1076,12 @@ check allowed "sleep 60; sed -i s/a/b/ notes.md"
 check allowed $'sleep 60; cat > notes.md <<EOF\nx\nEOF'
 check allowed "echo 'sleep 240; tail -5 /tmp/suite.log'"
 check allowed $'cat > wait.sh <<\'EOF\'\nsleep 240\ntail -5 /tmp/suite.log\nEOF\ncat wait.sh'
+check blocked "ls /tmp 2>/dev/null; sleep 60; cat < /tmp/suite.log 2>&1"
+check blocked "sleep 60; sed -n 1,5p /tmp/suite.log"
+check blocked "sleep 60; grep -e FAIL /tmp/suite.log"
+check allowed "sleep 60; grep -q ready <<< \$state"
+check allowed "sleep 60; jq -n '{ready: true}'"
+check allowed "echo go > /tmp/request; sleep 60; cat /tmp/reply"
 check allowed "sleep \$N; tail -5 /tmp/suite.log"
 code=0
 jq -n '{tool_input: {command: "sleep 240; tail -5 /tmp/suite.log", run_in_background: true}}' | "$hook" >/dev/null 2>&1 || code=$?
