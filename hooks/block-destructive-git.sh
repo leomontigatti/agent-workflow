@@ -16,16 +16,17 @@
 # session. Let by: `--ours` and `--theirs` (resolving a conflict) and `restore --staged` alone.
 #
 # Let by with work to lose: a checkout whose real path is under the temp folder or
-# `~/.cache/agent-scratch/`, when it is certain the command runs there (lib/place.py), and a stash
-# whose whole repo is there.
+# `~/.cache/agent-scratch/`, when it is certain the command runs there (lib/place.py), one the same
+# line makes in a `mktemp -d` directory, and a stash whose whole repo is there.
 #
-# Blocked with nothing shown to lose: any of these commands after a `cd` the hook cannot follow,
-# since the checkout it runs in is unknown (`checkout <word>` only when the word has a path's shape
+# Blocked with nothing shown to lose: any of these commands after a `cd` the hook cannot follow, or
+# with a `-C`, `--git-dir` or `--work-tree` it cannot (a variable, a substitution, a path not there
+# yet), since the checkout it runs in is unknown (`checkout <word>` only when the word has a path's shape
 # or is a path here: else it is taken for a branch), and `worktree remove --force` of a relative name after
 # a command not known to only read, since the name may have come to mean another worktree.
 #
 # A rev or a path is told apart as git does; `--pathspec-from-file` is read. The repo is the
-# session's directory, moved by `cd` or `pushd` to a directory that exists and by `git -C`;
+# session's directory, moved by `cd`, `pushd` or `git -C` to a directory that exists;
 # `--git-dir` and `--work-tree` go to every probe. Text in quotes, comments and heredoc bodies is
 # data.
 
@@ -43,16 +44,15 @@ code=0
 python3 -I - "$input" "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../lib" <<'PY' || code=$?
 import json, os, re, shutil, subprocess, sys
 sys.path.insert(0, sys.argv[2])
-from place import git_line, scratch, walk, without_redirects
+from place import GIT_VALUED, git_line, scratch, walk, without_redirects
 
 data = json.loads(open(sys.argv[1], encoding="utf-8").read() or "{}")
 command = (data.get("tool_input") or {}).get("command") or ""
 cwd = data.get("cwd") or os.getcwd()
 if not shutil.which("git"):
     sys.exit(0)
-# Options whose value is the next word (or, for a short one, the rest of its cluster): git's own
-# before the subcommand, and the subcommands'.
-GLOBAL_VALUED = {"-c", "--namespace", "--config-env", "--super-prefix"}
+# The subcommands' options whose value is the next word (or, for a short one, the rest of its
+# cluster).
 LONG_VALUED = {"--source", "--orphan", "--conflict", "--create", "--force-create", "--exclude",
                "--pathspec-from-file"}
 SHORT_VALUED = set("sbBcCe")
@@ -203,18 +203,25 @@ def spare_worktree(place, plain):
 
 def reason(words, place):
     """Why the command is blocked, or None, and the place it was judged in."""
-    rest, extra, into = words[1:], [], []
+    rest, extra, into = words[1:], {}, []
+    # A backtick substitution comes as several words: the option's value ends at its closing one.
+    for i, word in enumerate(rest):
+        while word.count("`") % 2 and i + 1 < len(rest):
+            word += " " + rest.pop(i + 1)
+        rest[i] = word
     while rest and rest[0].startswith("-"):
         name, eq, value = rest[0].partition("=")
         if name == "-C" and len(rest) > 1:
             into.append(rest[1])
         elif name in ("--git-dir", "--work-tree"):
-            extra += [name, value if eq else (rest[1] if len(rest) > 1 else "")]
+            extra[name] = os.path.expanduser(value if eq else (rest[1] if len(rest) > 1 else ""))
             rest = rest[1:] if eq else rest[2:]
             continue
-        rest = rest[2:] if (rest[0] in GLOBAL_VALUED or rest[0] == "-C") else rest[1:]
+        rest = rest[2:] if rest[0] in GIT_VALUED else rest[1:]
     place = place.within(into)
-    return (lost_work(rest, extra, place) if rest else None), place
+    if extra:
+        place = place.pointed(extra.get("--git-dir"), extra.get("--work-tree"))
+    return (lost_work(rest, [f"{k}={v}" for k, v in extra.items()], place) if rest else None), place
 
 
 def lost_work(rest, extra, place):
@@ -237,7 +244,9 @@ def lost_work(rest, extra, place):
             why += (", and an earlier command may have changed which worktree that name means: give "
                     "its absolute path")
         return why
-    if place.lost and not place.fresh:
+    if place.fresh:
+        return None
+    if place.lost:
         return "it can discard work that no commit holds" if may_lose(ctx, where, sub, args) else None
     if not extra and place.is_scratch():
         return None

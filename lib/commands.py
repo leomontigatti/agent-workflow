@@ -16,10 +16,14 @@ PREFIXES = {"sudo", "then", "do", "else", "elif", "if", "while", "until", "!", "
             "command", "exec", "nohup", "env"}
 ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 BLANK = " \t\r"
+GLUED = re.compile(r"(?:\\\n)*[^\s\\;&|()<>]")
 
 
 class _Op(str):
-    """An operator, told apart from a quoted word with the same text (`';'`)."""
+    """An operator, told apart from a quoted word with the same text (`';'`). `glued` says a word
+    starts right after it, as `/sub` does in `$(x)/sub`."""
+
+    glued = False
 
 
 class Heredoc:
@@ -248,6 +252,7 @@ def _tokens(text, lenient=False, start=0, nested=False):
             skip = False
             out.append(_Op(op))
             i += len(op)
+            out[-1].glued = bool(GLUED.match(text, i))
             if op == "\n":
                 for delim, strip, doc in heredocs:
                     body = []
@@ -327,7 +332,7 @@ def sequence(text):
             current.append(str(token))
             joined = True
             continue
-        out.append((current, str(token), scope))
+        out.append((current, token, scope))
         current, joined = [], False
         if token == "(":
             opened += 1
