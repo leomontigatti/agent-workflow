@@ -346,6 +346,9 @@ check allowed "gh pr view"
 sha="$(git -C "$tmp/work" rev-parse --short HEAD)"
 printf '## Review\n\nTier: readback, reviewed %s\n\n- readback (terra): no findings\n' "$sha" >"$tmp/work/body.md"
 check allowed "gh pr create --title 'docs: x' --body-file body.md"
+# 6d7b5edf passed `--body-file ~/x.md`, and the check crashed on the unexpanded path.
+mkdir -p "$tmp/home" && cp "$tmp/work/body.md" "$tmp/home/body.md"
+HOME="$tmp/home" check allowed "gh pr create --title 'docs: x' --body-file ~/body.md"
 check allowed "gh pr create --title=--draft --body-file body.md"
 check allowed "gh pr create --title=--pr --body-file body.md"
 check allowed "gh pr create --title=--base --body-file body.md"
@@ -459,6 +462,20 @@ PATH="$tmp/ghpr:$PATH" check allowed "git push"
 reviewed="$(gitw rev-parse --short HEAD)" && pr OPEN false
 # A commit in the same call lands after the hook ran, so the push it makes is never checked.
 PATH="$tmp/ghpr:$PATH" check blocked "git commit -qam fix && git push"
+# A refused call loses its edits and its commit too, so the message says so (5f35167e started two
+# reviewers on a commit that did not exist).
+says() {  # says <text> <command>: the call is blocked, and the message ends with the text
+  local code=0 out
+  out="$(jq -n --arg c "$2" --arg d "$tmp/work" '{tool_input: {command: $c}, cwd: $d}' | "$hook" 2>&1 >/dev/null)" || code=$?
+  if [ "$code" -eq 2 ] && [[ "$out" == *"$1" ]]; then echo "ok   says: $1"; else echo "FAIL want exit 2 and '$1', got exit $code: $out"; fail=1; fi
+}
+lost="Nothing in this call ran: redo its edits and its commit first, then push alone."
+PATH="$tmp/ghpr:$PATH" says "$lost" $'git add -A && git commit -qm "fix: keep a stop when its marker cannot be written\n\nCo-Authored-By: x" 2>&1 | grep -iE "leak|error"; git status --short; git push -q 2>&1 | tail -1; cat > round4.md <<\'EOF\'\nReview `git diff 7f43dab HEAD`.\nEOF'
+gitw switch -q --detach
+PATH="$tmp/ghpr:$PATH" says "$lost" "git switch feat/pushed && git push origin feat/pushed"
+gitw switch -q feat/pushed
+PATH="$tmp/ghpr:$PATH" says "Nothing in this call ran: redo its other commands first, then run \`gh pr ready\` alone." "gh pr create --draft --title 'docs: x' && gh pr ready"
+says "Nothing in this call ran: write the file first, then open the PR." "cp body.md new-body.md && gh pr create --title 'docs: x' --body-file new-body.md"
 PATH="$tmp/ghpr:$PATH" check allowed "git status && git push"
 PATH="$tmp/ghpr:$PATH" check blocked "git -C . commit -qam fix; git push"
 PATH="$tmp/ghpr:$PATH" check blocked "git -c user.name=t -c user.email=t@t commit -qam fix && git push origin feat/pushed"

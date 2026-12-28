@@ -122,7 +122,8 @@ def check_ready(target, repo, created=False):
     if another_repo(repo):
         return None
     if created:
-        return "run `gh pr ready` in its own call: the PR an earlier command of this call opens does not exist yet when its record is checked"
+        return ("run `gh pr ready` in its own call: the PR an earlier command of this call opens does not exist yet when its record is checked. "
+                "Nothing in this call ran: redo its other commands first, then run `gh pr ready` alone.")
     # gh resolves the target to the PR's number.
     view = ["gh", "pr", "view", *([target] if target else []), "--json", "number", "-q", ".number"]
     # The repo the call targets, for both lookups: its own, else GH_REPO, else the checkout's. One
@@ -153,7 +154,7 @@ def check_body(body, body_file, title, base, head):
         fd, temp = tempfile.mkstemp(suffix=".md")
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(body)
-    run = [sys.executable, "-I", review, "check", "--body", temp or os.path.join(cwd, body_file)]
+    run = [sys.executable, "-I", review, "check", "--body", temp or os.path.join(cwd, os.path.expanduser(body_file))]
     if title:
         run += ["--title", title]
     if base:
@@ -208,7 +209,8 @@ def check(args, created):
             body, body_file = written[path], None
             if body is None:
                 return ("write the PR body file in its own call (or with `cat > <file> <<'EOF'`), then open the PR, "
-                        "so the `## Review` record checked is the one the PR gets")
+                        "so the `## Review` record checked is the one the PR gets. "
+                        "Nothing in this call ran: write the file first, then open the PR.")
         elif not os.path.isfile(path):
             return f"the body file {body_file} does not exist"
     return check_body(body, body_file, opts.get("--title"), opts.get("--base"), opts.get("--head"))
@@ -261,6 +263,7 @@ def check_tool(tool, args):
 
 
 MOVES_HEAD = {"commit", "merge", "rebase", "cherry-pick", "am", "reset", "revert", "pull", "switch", "checkout"}
+PUSH_LOST = "Nothing in this call ran: redo its edits and its commit first, then push alone."
 
 
 def git_command(words):
@@ -292,7 +295,8 @@ def check_push(words, moved):
             positional.append(arg)
     branch = subprocess.run(["git", "-C", where, "branch", "--show-current"], capture_output=True, text=True).stdout.strip()
     if not branch and moved:
-        return "Run this push in its own call: an earlier command in this call moves HEAD off the detached one, so the hook cannot tell which PR's review record to check."
+        return ("Run this push in its own call: an earlier command in this call moves HEAD off the detached one, so the hook "
+                f"cannot tell which PR's review record to check. {PUSH_LOST}")
     if not branch:
         return None
     sources = {r.lstrip("+").split(":", 1)[0] for r in positional[1:]}
@@ -311,7 +315,8 @@ def check_push(words, moved):
         return None
     if moved:
         return (f"Run this push in its own call: PR #{pr['number']}'s review record is checked against the "
-                "head the push sends, and a commit made earlier in the same call does not exist yet when it is checked.")
+                "head the push sends, and a commit made earlier in the same call does not exist yet when it is checked. "
+                f"{PUSH_LOST}")
     fd, body_file = tempfile.mkstemp(suffix=".md")
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         f.write(pr.get("body") or "")
