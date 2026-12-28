@@ -84,6 +84,10 @@ allows one, a snapshot taken with `git stash create` before fixing (it touches n
 Each fix-round reviewer is new, and its prompt carries the earlier findings with your verb for
 each, a decline with its disproof: it raises no declined one again, and it flags a fix that leaves
 its finding standing.
+A fix-round finding of the same kind as one an earlier round fixed (the same missing check, the
+same unguarded call) is a class: search the change for every other case of it, and treat the
+cases as one finding under the rules below (a second round's goes to the user as one **ask**);
+its fix covers them all by one rule, with a test each.
 The other axes do not re-run. Repeat while a fix round produces fixes, at most twice: the second
 fix round's findings are not fixed unread, each goes to the user as an **ask**, and the fixes the
 user approves get one last pass of that axis, whose findings go back to the user unfixed.
