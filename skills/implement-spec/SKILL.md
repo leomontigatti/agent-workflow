@@ -114,8 +114,8 @@ its ticket retired (a report that crossed § Route change: discard its branch as
    contains its branch merges, and keeps the branch. Git refuses `branch -d` on a branch a
    worktree still has checked out, so skipping the removal leaves the local branch for after
    that merge.
-5. Read each of the draft PR's checks at its newest finished run, on this head or an earlier push:
-   a failed one is fixed before another ticket starts, since every ticket builds on this branch.
+5. Read each of the draft PR's checks at its newest push with a finished run: a failed one is fixed
+   before another ticket starts, since every ticket builds on this branch.
    `review-record` stays red until step 4 and does not count. Then recompute the frontier from what
    has merged onto the integration branch, never from the tracker's blocking relation, which clears
    only when a blocker closes, at the end. Spawn, as in step 2, only
