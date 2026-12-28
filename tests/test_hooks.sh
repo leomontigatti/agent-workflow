@@ -782,6 +782,12 @@ alone "git commit -m 'pnpm check | tail; git commit'"
 alone $'cat <<\'EOF\' >x\npnpm check | tail; git commit\nEOF'
 alone "pnpm check | tail; echo 'open"
 
+alone "! git diff | grep -q secret && pnpm check | tail"
+alone "git log | head -3 && pnpm check | tail"
+alone "set -e; git log | head -3; pnpm check | tail"
+exits 1 "git log | head -3; pnpm check | tail"
+exits 1 "(set -o pipefail); pnpm check | tail"
+
 # The other fields survive the rewrite, and only Codex, which demands it, is told to allow the call.
 out="$(jq -n '{turn_id: "t", tool_input: {command: "pnpm check | tail", timeout: 5}}' | "$hook")"
 if jq -e '.hookSpecificOutput | .permissionDecision == "allow" and .updatedInput.timeout == 5' <<<"$out" >/dev/null; then echo "ok   Codex rewrite"; else echo "FAIL Codex rewrite: $out"; fail=1; fi
@@ -806,6 +812,25 @@ check allowed "pnpm check:fix | tail; pnpm check && git commit -m x"
 check allowed 'pnpm check | tail; cd "$scratch" && git commit -m x'
 check blocked "cd site && pnpm check | tail; cd .. && git commit -m x"
 
+check blocked "set -e; pnpm check | tail && echo ok; git commit -m x"
+check blocked "set -e; set +e; pnpm check | tail; git commit -m x"
+check blocked "(set -e); pnpm check | tail; git commit -m x"
+check allowed "pnpm check | tail; git commit --dry-run"
+check allowed "pnpm check | tail; git push -n"
+check blocked "pnpm check | tail; git commit -n -m x"
+
+# The call that committed over a failing check, and the form its refusal asks for, run for real.
+replay() {
+  local before new
+  before="$(git -C "$tmp/work" rev-parse HEAD)"
+  if new="$(jq -n --arg c "$1" --arg d "$tmp/work" '{tool_input: {command: $c}, cwd: $d}' | "$hook" 2>/dev/null | jq -r '.hookSpecificOutput.updatedInput.command')" && [ -n "$new" ]; then
+    (cd "$tmp/work" && PATH="$tmp/bin:$PATH" bash -c "$new" >/dev/null 2>&1) || true
+  fi
+  if [ "$(git -C "$tmp/work" rev-parse HEAD)" = "$before" ]; then echo "ok   no commit: $1"; else echo "FAIL committed: $1"; fail=1; fi
+}
+replay "pnpm -s check 2>&1 | tail -2; pnpm -s test:unit a 2>&1 | grep out; git add -A && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m x"
+replay "pnpm -s check 2>&1 | tail -2 && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m x"
+
 # A direct `vp test` where the project queues its test runs on a lock.
 check blocked "vp test --run a.test.ts" "$tmp/lock"
 check blocked "CI=1 pnpm exec vp test" "$tmp/lock/sub"
@@ -815,6 +840,7 @@ check allowed "pnpm test:unit" "$tmp/lock"
 check allowed "vp check" "$tmp/lock"
 check allowed "vp test --help" "$tmp/lock"
 check allowed "vp test --run" "$tmp/work"
+check allowed "cd $tmp/lock || vp test" "$tmp/work"
 check allowed "cd \$W && vp test" "$tmp/lock"
 check allowed "(cd $tmp/work && vp test)" "$tmp/lock"
 check allowed "echo 'vp test'; pgrep -af 'vp test'" "$tmp/lock"

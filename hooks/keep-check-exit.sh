@@ -15,7 +15,8 @@
 # It runs on every Bash call, so what it cannot follow it lets by: an open quote, a directory held
 # in a variable, a check in a block or subshell before the commit, or any test, `||`, `exit` or
 # block between the two, which may be the caller reading the status itself. A piped `check:fix`
-# holds no commit back: it is the fixer, not the gate.
+# holds no commit back: it is the fixer, not the gate. A call that also acts on the status of
+# another pipe `head` or `grep -q` closes early runs unchanged, since pipefail would flip it.
 #
 # Both harnesses run a command rewritten through `updatedInput`. Codex takes it only with
 # `permissionDecision: "allow"`; Claude Code needs no decision, and there "allow" would also skip
@@ -110,7 +111,8 @@ def publishes(words):
         rest = words[1:]
         while rest and rest[0].startswith("-"):
             rest = rest[2:] if rest[0] in ("-C", "-c") else rest[1:]
-        return rest[:1] in (["commit"], ["push"])
+        dry = "--dry-run" in rest or (rest[:1] == ["push"] and "-n" in rest)
+        return rest[:1] in (["commit"], ["push"]) and not dry
     return words[:3] in (["gh", "pr", "create"], ["gh", "pr", "merge"])
 
 
@@ -135,13 +137,14 @@ kinds = [classify(words) for words, _, _ in seq]
 
 # Direct `vp test`, in the directory each `cd` leaves its scope in; None is one not known.
 dirs = {(): data.get("cwd")}
-for (words, _, scope), (_, direct) in zip(seq, kinds):
+before = [None] + [op for _, op, _ in seq]
+for (words, _, scope), (_, direct), link in zip(seq, kinds, before):
     here = next(dirs[scope[:n]] for n in range(len(scope), -1, -1) if scope[:n] in dirs)
     words = bare(words)
     if words[:1] in (["cd"], ["pushd"], ["popd"]):
         target = os.path.join(here or "", os.path.expanduser(words[1])) if len(words) == 2 else ""
         dirs[scope] = os.path.normpath(target) if os.path.isabs(target) and os.path.isdir(target) else None
-    root = lock_root(here) if direct else None
+    root = lock_root(here) if direct and link != "||" else None  # after `cd x ||`, `cd` failed
     if root:
         try:
             scripts = json.load(open(os.path.join(root, "package.json"), encoding="utf-8"))["scripts"]
@@ -177,10 +180,35 @@ def piped(i):
     return False
 
 
-def untied(i):
-    """Whether a commit, push or PR follows the pipeline command i is in, whatever it returned."""
+def closes_early(words):
+    words = bare(words)
+    return words[:1] == ["head"] or (words[:1] in (["grep"], ["egrep"], ["rg"]) and any(
+        w in ("--quiet", "--silent") or re.match(r"-[a-zA-Z]*[qm]", w) for w in words[1:]))
+
+
+def misread(errexit):
+    """Whether the call acts on the status of another pipe that `head` or `grep -q` closes early:
+    pipefail turns its success into 141, so `! git diff | grep -q secret && ...` would go on."""
+    i = 0
+    while i < len(seq):
+        end = i
+        while seq[end][1] in ("|", "|&") and end + 1 < len(seq):
+            end += 1
+        if not any(check for check, _ in kinds[i:end + 1]) and any(closes_early(w) for w, _, _ in seq[i + 1:end + 1]):
+            if errexit or seq[end][1] in ("&&", "||") or {"if", "elif", "while", "until", "!"} & set(seq[i][0][:2]):
+                return True
+        i = end + 1
+    return False
+
+
+def untied(i, errexit):
+    """Whether a commit, push or PR follows the pipeline command i is in, whatever it returned.
+    `set -e` ends the call on a failed pipeline, except on the left of `&&` or `||`."""
     fixer = any(re.match(r"check\S*:fix$", w) for w in seq[i][0])  # it changes files, the check comes after
     if fixer or seq[i][1] not in ("|", "|&") or seq[i][2] or blocks[i]:
+        return False
+    end = next(k for k in range(i, len(seq)) if seq[k][1] not in ("|", "|&"))
+    if errexit and seq[end][1] not in ("&&", "||"):
         return False
     tied, link = True, "|"
     for k in range(i + 1, len(seq)):
@@ -202,21 +230,25 @@ def untied(i):
     return False
 
 
-pipefail = errexit = needs = False
-for i, (words, _, _) in enumerate(seq):
+pipefail = errexit = strict = needs = False
+for i, (words, _, scope) in enumerate(seq):
     plain = bare(words)
-    if plain[:1] == ["set"]:
-        pipefail |= "pipefail" in plain
-        errexit |= any(re.match(r"-[a-z]*e", w) or w == "errexit" for w in plain[1:])
+    if plain[:1] == ["set"] and not scope:
+        if "pipefail" in plain:
+            pipefail = True  # on or off, the caller chose
+        if any(re.match(r"-[a-z]*e", w) for w in plain[1:]) or plain[1:3] == ["-o", "errexit"]:
+            errexit = strict = True
+        elif any(re.match(r"\+[a-z]*e", w) for w in plain[1:]) or plain[1:3] == ["+o", "errexit"]:
+            errexit = False
     if not kinds[i][0] or not piped(i):
         continue
-    if not errexit and untied(i):
+    if untied(i, errexit):
         refuse("This commits, pushes or opens or merges a PR whatever the piped check returned: `;` and a "
                "new line do not stop on a failure. Join every step from the check to it with `&&` "
                "(`pnpm check | tail && git add -A && git commit ...`; pipefail is set for you).")
     needs |= not pipefail
 
-if needs:
+if needs and not misread(strict):
     output = {
         "hookEventName": "PreToolUse",
         "updatedInput": {**tool_input, "command": "set -o pipefail; " + command},
