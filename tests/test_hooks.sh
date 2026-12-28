@@ -358,6 +358,48 @@ check blocked "cd -; git checkout ." "$tmp/clean"
 check blocked "$lost git -C $real checkout ." "$tmp/clean"
 check allowed "cd $tmp/clean && git checkout ." /
 
+# shellcheck disable=SC2016
+# The same after a `-C`, a `--git-dir` or a `--work-tree` whose directory the hook cannot tell.
+for at in '-C "$DIR"' '-C $DIR/sub' '-C "$(cat ../where)"' '-C $(cat ../where)' '-C $(cat ../where)/sub' \
+  '-C $(dirname $(cat ../where) | head -1)' '-C $(cat ../a)/$(cat ../b)' '-C `cat ../where`' '-C ../missing' \
+  "-C $tmp/clean -C \"\$DIR\"" '-C "$DIR" -C sub' '--git-dir="$DIR/.git"' '--git-dir "$DIR/.git"' \
+  '--git-dir=$(cat ../where)/.git' '--work-tree="$DIR"' "--git-dir=$real/.git --work-tree=\$DIR" \
+  "--git-dir=\$DIR/.git --work-tree=$tmp/clean" '-c a.b=c -C "$DIR"'; do
+  says "literal path" "DIR=$real; git $at checkout ." "$tmp/clean"
+done
+for run in "checkout -- f" "checkout -f main" "reset --hard" "clean -fd" "restore f" "switch -f main"; do
+  says "literal path" "git -C \"\$DIR\" $run" "$tmp/clean"
+done
+for run in "status" "commit -qm x" "checkout main" "checkout -b new" "switch main" "restore --staged f" "clean -nd" \
+  "reset --soft HEAD~1" "stash list"; do
+  check allowed "git -C \"\$DIR\" $run" "$tmp/clean"
+  check allowed "git -C \$(cat ../where) $run" "$tmp/clean"
+  check allowed "git --git-dir=\"\$DIR/.git\" $run" "$tmp/clean"
+done
+check allowed "git -C \"\$DIR\" -C $tmp/clean checkout ." "$tmp/clean"
+check allowed "git -C $tmp/clean checkout ." /
+check blocked "ln -sfn $real $tmp/clean; git -C $tmp/clean checkout ." /
+check allowed "git --git-dir=.git --work-tree=. checkout ." "$tmp/clean"
+git clone -q "$real" "$HOME/dirty" && printf 'b\n' >"$HOME/dirty/f"
+# shellcheck disable=SC2088
+check blocked "git --git-dir ~/dirty/.git --work-tree ~/dirty checkout ." "$tmp/clean"
+# A checkout the line itself puts in a `mktemp -d` directory is scratch, unless the variable may be
+# empty there, or git also works on a repo or files elsewhere.
+check allowed "T=\$(mktemp -d); git clone -q x \$T/p; git -C \$T/p checkout ." "$real"
+check allowed "T=\"\$(mktemp -d)\" && git clone -q x \"\$T\" && git -C \"\$T\" reset --hard" "$real"
+check allowed "T=\$(mktemp -d); git --git-dir=\$T/p/.git --work-tree=\$T/p checkout ." "$real"
+check blocked "false && T=\$(mktemp -d); git -C \"\$T\" checkout ." "$real"
+check blocked "(T=\$(mktemp -d)); git -C \"\$T\" checkout ." "$real"
+check blocked "T=\$(mktemp -d) & git -C \"\$T\" checkout ." "$real"
+check blocked "T=\$(mktemp -d) | cat; git -C \"\$T\" checkout ." "$real"
+check blocked $'if false\nthen\nT=$(mktemp -d)\nfi\ngit -C "$T" checkout .' "$real"
+check blocked "T=\$(mktemp -d); ln -s $real \$T/p; git -C \$T/p checkout ." "$real"
+check blocked "T=\$(mktemp -d); git -C \$T/../x checkout ." "$real"
+check blocked "T=\$(mktemp -d); GIT_WORK_TREE=$real git -C \$T/p checkout ." "$real"
+check blocked "T=\$(mktemp -d); git -C \$T/p --work-tree=$real checkout ." "$tmp/clean"
+check blocked "T=\$(mktemp -d); git --git-dir=$real/.git --work-tree=\$T checkout HEAD -- ." "$tmp/clean"
+check blocked "T=\$(mktemp -d); git --git-dir=\$T/p/.git checkout ." "$real"
+
 # The stash stack belongs to the repo, whose worktree may be scratch when the repo is not.
 check allowed "git stash drop" "$TMPDIR/clone"
 check blocked "git stash drop" "$TMPDIR/wt"
@@ -414,6 +456,8 @@ T=\$(mktemp -d ~/.cache/totest.XXXX); git clone -q \$S \$T/remote; cd \$T/remote
 git clone -q \$S \$T/p; cd \$T/p; cp $real/f f; git -c user.name=t commit -qam x --no-verify
 set +e; rm -rf \$T" "$real"
 check allowed "git -C $agent/clone commit -nm x" "$real"
+check allowed "T=\$(mktemp -d); git clone -q x \$T/p; git -C \$T/p commit -nm x" "$real"
+says "literal path" "git -C \"\$DIR\" commit -nm x" "$real"
 check allowed "T=\"\$(mktemp -d)\" && git clone -q x \"\$T/p\" && cd \"\$T/p\" && git commit -nm x" "$real"
 check blocked "git commit -nm x" "$real"
 check blocked "git -C $TMPDIR/link commit -nm x" "$real"

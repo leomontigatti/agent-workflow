@@ -2,8 +2,9 @@
 checkout.
 
 walk(text, cwd) yields each simple command's words with its Place: the directory the line's `cd`s
-lead to, and whether that is certain. scratch(path) says whether a path is under the temp folder
-or `~/.cache/agent-scratch/`, by real path. A Place is certain only when each `cd` before the
+lead to, and whether that is certain; within() and pointed() add git's own options.
+scratch(path) says whether a path is under the temp folder or `~/.cache/agent-scratch/`, by real
+path. A Place is certain only when each `cd` before the
 command surely ran, in the same shell, to a directory that is there now; the hooks spare nothing
 on an uncertain one, so every rule here errs to uncertain.
 """
@@ -63,8 +64,8 @@ def without_redirects(words):
 
 
 class Place:
-    """`path` is the directory judged; `lost` is the `cd` that made it uncertain, or None;
-    `fresh` says the command runs in a directory this same line makes with `mktemp -d`."""
+    """`path` is the directory judged; `lost` is the `cd` or git option that made it uncertain, or
+    None; `fresh` says the command runs in a directory this same line makes with `mktemp -d`."""
 
     def __init__(self, path, line):
         self.path, self.line = path, line
@@ -72,17 +73,41 @@ class Place:
         # Within the current `&&`/`||` list: a `cd` that held only if what came before it did,
         # the operator before the next command, and the place the list started from.
         self.tentative, self.before, self.start = None, ";", None
+        # Variables that hold a `mktemp -d` directory, and those that do only if what came before
+        # them in the list held.
+        self.made, self.maybe = frozenset(), frozenset()
 
-    def within(self, options):
-        """The place after git's `-C` options."""
+    def within(self, options, flag="-C"):
+        """The place after git's `-C` options, or after another option that names a directory."""
         place = copy.copy(self)
         for option in options:
-            option = os.path.expanduser(option)
-            place.path = os.path.join(place.path, option)
-            place.fresh = False
-            if os.path.isabs(option):
+            target = os.path.join(place.path, os.path.expanduser(option))
+            place.fresh = place.makes(option)
+            if place.fresh or not os.path.exists(target) or self.line.changed(target, removed=True):
+                place.lost = f"git {flag} {option}"[:80]
+                continue
+            if os.path.isabs(os.path.expanduser(option)):
                 place.lost = None
+            place.path = target
         return place
+
+    def pointed(self, git_dir, work_tree):
+        """The place after `--git-dir` and `--work-tree`, each None when not given."""
+        place, ends = copy.copy(self), []
+        for flag, value in (("--git-dir", git_dir), ("--work-tree", work_tree)):
+            if value is not None:
+                ends.append(self.within([value], flag))
+                # A relative value adds nothing to a place already uncertain.
+                place.lost = place.lost or ends[-1].lost
+        # Scratch only when both the repo and the files are.
+        place.fresh = len(ends) == 2 and all(end.fresh for end in ends)
+        return place
+
+    def makes(self, word):
+        """Whether the word is a path in a directory this line makes with `mktemp -d`."""
+        found = FRESH.fullmatch(word)
+        return bool(found and (found[1] or found[2]) in self.made
+                    and not self.line.replaced and not self.line.elsewhere)
 
     def certain(self, path):
         """Whether `path`, taken from here, is what the disk shows now: no uncertain `cd` before
@@ -106,8 +131,8 @@ class Place:
         """What a refusal adds when the directory is uncertain."""
         if self.lost is None:
             return ""
-        return (f" The hook cannot tell which checkout this runs in after `{self.lost}`: name the "
-                "directory as a literal path, as in `git -C /path/to/checkout ...`.")
+        return (f" The hook cannot tell which checkout this runs in after `{self.lost}`: in a call "
+                "of its own, name the directory as a literal path, as in `git -C /path/to/checkout ...`.")
 
 
 class _Line:
@@ -116,7 +141,6 @@ class _Line:
     def __init__(self, text):
         self.text, self.elsewhere = text, bool(ELSEWHERE.search(text))
         self.removed, self.replaced = [], []  # paths, None for one only the shell knows
-        self.made = set()  # variables that hold a `mktemp -d` directory
         self.ticks = 0
         self.errexit = False
         # An earlier command may have changed files, or which worktree a relative name finds.
@@ -179,11 +203,14 @@ def _assigned(items, i, place):
     name, _, value = words[0].partition("=")
     if value == "$" and op == "(" and i + 2 < len(items):
         inner = items[i + 1][0] if items[i + 1][1] == ")" and not items[i + 2][0] else []
+        op = items[i + 2][1]
     elif value.startswith("$(") and value.endswith(")"):
         found = sequence(value[2:-1]) or []
         inner = found[0][0] if len(found) == 1 else []
     else:
         return None
+    if op in ("|", "|&") or place.before in ("|", "|&", "||"):
+        return None  # set in a subshell of its own, or perhaps not at all
     # `read T`, `for T in`, `T+=` or a second `T=`: any use of the bare name but this one.
     once = len(re.findall(rf"(?<![\w$])(?<!\$\{{){name}(?!\w)", place.line.text)) == 1
     return name if once and _makes_fresh(inner, place) else None
@@ -197,10 +224,9 @@ def _move(place, raw, words, op, compound, scope):
     args = without_redirects(words)
     shown = " ".join(args)[:80] + ("(...)" if op == "(" else "")
     word = args[1] if len(args) > 1 else "~"
-    fresh = FRESH.fullmatch(word)
     place.fresh = False
-    if (fresh and (fresh[1] or fresh[2]) in line.made and raw[0] == "cd" and len(args) == 2
-            and op != "(" and place.before != "||" and not compound and not line.replaced):
+    if (place.makes(word) and raw[0] == "cd" and len(args) == 2
+            and op != "(" and place.before != "||" and not compound):
         place.fresh, place.lost = True, shown
         # The clone it enters may have failed: then only `set -e` or `&&` stops the next command.
         if place.before == "&&" or not line.errexit or scope:
@@ -230,10 +256,35 @@ def _end(place, words, op):
         place = place.start  # the whole list ran in a subshell
     if op not in ("&&", "|", "|&") and place.tentative:
         place.lost, place.fresh, place.tentative = place.tentative, False, None
+    if op not in ("&&", "|", "|&"):
+        place.made, place.maybe = place.made - place.maybe, frozenset()
     if op not in ("&&", "||", "|", "|&"):
         place.start = None
     place.before = op
     return place
+
+
+def _rejoined(items, i, words):
+    """A git command's words with those after an unquoted `$(...)` that names its directory
+    (`git -C $(x) checkout .`), which sequence() yields as commands of their own."""
+    names = words[0] == "git" and (words[-2:-1] in (["-C"], ["--git-dir"], ["--work-tree"])
+                                   or re.match("--(?:git-dir|work-tree)=", words[-1]))
+    if not names or not words[-1].endswith("$") or items[i][1] != "(":
+        return words
+    words, scope, i = list(words), items[i][2], i + 1
+    while i < len(items):
+        if items[i][2] != scope:
+            i += 1
+            continue
+        rest, op, _ = items[i]
+        if rest and not re.match(r"[a-z]|-", rest[0]):
+            words[-1] += rest[0]  # the rest of the path, as in `$(x)/sub`
+            rest = rest[1:]
+            if not rest and op == "(" and words[-1].endswith("$"):
+                i += 1
+                continue
+        return words + rest
+    return words
 
 
 def walk(text, cwd):
@@ -267,7 +318,7 @@ def walk(text, cwd):
             place.start = copy.copy(place)
         line.wrote = line.wrote or _writes_first(raw)
         if words:
-            yield words, place
+            yield _rejoined(items, i, words), place
             if words[0] in MOVES:
                 _move(place, raw, words, op, compound, scope)
             elif words[0] in RUNS_TEXT:
@@ -280,8 +331,9 @@ def walk(text, cwd):
             line.record(words, place)
         else:
             name = _assigned(items, i, place)
-            if name and place.before in (";", "\n", "&&"):
-                line.made.add(name)
+            if name and not compound:
+                place.made |= {name}
+                place.maybe |= {name} if place.before == "&&" else set()
         line.wrote = line.wrote or not _reads(words)
         line.ticks += sum(w.count("`") for w in raw)
         places[scope] = _end(place, raw, op)
