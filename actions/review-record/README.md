@@ -34,23 +34,11 @@ rerun a red run after fixing the record instead of pushing an empty commit. A pr
 needs `pull-requests: read` for that read; a public one reads it with `contents: read` alone.
 
 The `edited` event fires on every body edit, and a project's other `edited` checks restart with
-it and block the merge until they finish. A check that reads only the title, such as `pr-title`,
-skips the edits that change neither the title nor the base. A skipped job reports a success under
-its name, which would turn a red title green, so the skipped run takes another name:
-
-```yaml
-concurrency:
-  group: pr-title-${{ github.event.pull_request.number }}-${{ github.event.action == 'edited' && github.event.changes.title == null && github.event.changes.base == null && 'skip' || 'check' }}
-  cancel-in-progress: true
-jobs:
-  pr-title:
-    name: ${{ github.event.action == 'edited' && github.event.changes.title == null && github.event.changes.base == null && 'pr-title (title unchanged)' || 'pr-title' }}
-    if: github.event.action != 'edited' || github.event.changes.title != null || github.event.changes.base != null
-```
-
-The required `pr-title` context then keeps the verdict of the last run that read the title. A
-workflow with a `concurrency` group splits it the same way, or a body edit right after a push
-cancels the run that checks the title.
+it and block the merge until they finish. Let a check that reads only the title, such as
+`pr-title`, run on every edit too, always under its one name: GitHub's merge looks for a required
+check in the workflow's newest run. A run whose job is skipped under another name leaves the check
+missing and blocks the merge, though the PR still lists the earlier pass; a job skipped under its
+own name counts as passed, which would turn a red title green.
 
 Pin the action to the commit of a release tag, with the tag as the comment: zizmor checks that
 the comment's ref still points at the pinned commit, and a branch such as `main` stops doing so
