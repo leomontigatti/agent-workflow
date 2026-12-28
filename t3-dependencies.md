@@ -685,7 +685,8 @@ T3 source paths below are in pingdotgg/t3code.
   Since pingdotgg/t3code#50390 (0.1.15-nightly.20261207.5851) a native Claude subagent's finished
   background command leaves `pendingBackgroundTasks` once Claude drops it, instead of staying
   listed until the root wakes.
-- **Used by:** `skills/implement/HEAVY.md` § 3 (`gh run watch` on the § Heavy CI run)
+- **Used by:** `skills/implement/HEAVY.md` § 3 (`gh run watch` on the § Heavy CI run), `hooks/block-sleep-poll.sh` (its
+  message names the tool)
 - **Breaks if:** `t3_background_wait` goes away or stops returning when the command exits, so the
   session has to poll the run.
 
