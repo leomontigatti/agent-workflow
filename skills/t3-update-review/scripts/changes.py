@@ -21,11 +21,10 @@ Collecting also writes `tools.txt`: every MCP tool T3's toolkits make at the
 installed commit. --digest then writes `unused-tools.md` beside it: each of those
 tools that no dependency file given and no shared skill, brief or hook names.
 
---gate is the weekly scheduled task's gate script: it exits 10 (SKIP) only when
+--gate is the weekly workflow's gate script: it exits 10 (SKIP) only when
 `t3 --version` names the build STATE records as reviewed; any other answer, or
-any doubt, exits 0. The task's command, `python3 -I <this script> --gate;
-[ $? -ne 10 ]`, turns 10 into the 1 that makes T3 skip the run and any other
-code, a crash's included, into a run.
+any doubt, exits 0. The workflow (lib/weekly.ts) skips the week on 10 and runs
+the review on any other code, a crash's included.
 """
 
 import argparse
@@ -44,7 +43,7 @@ REPO = "pingdotgg/t3code"
 STATE_DIR = os.path.expanduser("~/.local/state/t3-update-review")
 STATE = os.path.join(STATE_DIR, "state.json")
 T3_CLI = os.path.expanduser("~/.t3/bin/t3")
-SKIP = 10  # --gate's exit code for "skip"; the task's command maps every other code to 0
+SKIP = 10  # --gate's exit code for "skip"; the workflow runs the review on every other code
 
 # T3 source that defines behavior our workflows rely on. Directories are
 # listed so new files in them (e.g. a new MCP toolkit) show up too.
@@ -85,6 +84,12 @@ WATCHED_PATHS = [
     "apps/server/src/process/agentScope.ts",
     "apps/desktop/src/shell/DesktopShellEnvironment.ts",
     "docs/user/permission-modes.md",
+    "docs/user/workflows.md",
+    "apps/server/src/workflows/workflow.ts",
+    "apps/server/src/workflows/workflowAgent.ts",
+    "apps/server/src/workflows/WorkflowEngine.ts",
+    "apps/server/src/workflows/triggers.ts",
+    "apps/server/src/workflows/WorkflowRuntime.ts",
 ]
 
 TOOLKIT = re.compile(r"apps/server/src/mcp/toolkits/[^/]+/tools\.ts$")
@@ -264,7 +269,7 @@ def main():
     ap.add_argument("--since")
     ap.add_argument("--out", default=os.path.join(STATE_DIR, "work"))
     ap.add_argument("--mark", action="store_true", help="record the installed version as reviewed and exit")
-    ap.add_argument("--gate", action="store_true", help="exit 1 when the installed T3 was already reviewed, else 0")
+    ap.add_argument("--gate", action="store_true", help="exit 10 when the installed T3 was already reviewed, else 0")
     a = ap.parse_args()
     if a.gate:
         code = gate()

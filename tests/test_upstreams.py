@@ -202,7 +202,7 @@ class Collect(unittest.TestCase):
 
 
 class Gate(unittest.TestCase):
-    """The scheduled task's gate: exit 1 (skip the run) only when no watched path changed anywhere."""
+    """The weekly workflow's gate: exit 1 (skip the run) only when no watched path changed anywhere."""
 
     setUp = Collect.setUp
 

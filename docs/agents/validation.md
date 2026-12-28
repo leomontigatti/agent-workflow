@@ -19,6 +19,7 @@ script's test with the shellcheck and a syntax check, as CI's `scripts` job does
 | Changed                                         | Run                                                      |
 | ----------------------------------------------- | -------------------------------------------------------- |
 | `skills/implement/scripts/review.py`            | `python3 -I tests/test_review.py` and `tests/test_hooks.sh` (the review-record hook calls it) |
+| `lib/weekly.ts`, a `workflow.ts`, `tests/workflow_standins.mjs` | `tests/test_weekly_review_workflows.sh` and `tests/test_test_audit_workflow.sh` (Node) |
 | `skills/upstream-review/scripts/`               | `python3 -I tests/test_upstreams.py`                     |
 | `skills/t3-update-review/scripts/`              | `python3 -I tests/test_t3_changes.py`                    |
 | `lib/parts.py`                                  | `python3 -I tests/test_parts.py` and its importers' tests |
