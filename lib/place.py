@@ -21,8 +21,6 @@ MOVES = {"cd", "pushd", "popd"}
 RUNS_TEXT = {"eval", "source", "."}  # may hold a `cd` of their own
 # Commands that leave every file as it was; any other may write where the hook cannot see.
 READS = {"cd", "pushd", "popd", "ls", "pwd", "true"}
-# Pruning drops only a worktree whose directory is gone, which the destructive check never spares.
-WORKTREE_READS = {"list", "prune"}
 HARMLESS_REDIRECT = re.compile(r"(?:\d*|&)>+(?:/dev/null|&\d)$")
 UNEXPANDED = re.compile(r"[$`*?\[{]")
 REDIRECT = re.compile(r"^(?:\d*|&)[<>][<>&|]*")
@@ -153,9 +151,9 @@ def _writes_first(raw):
 
 
 def _reads(words):
-    """Whether a command itself surely changes no file and no worktree that is there."""
+    """Whether a command itself surely changes no file and no worktree."""
     return (not words or words[0] in READS or words[:2] == ["git", "status"]
-            or words[:2] == ["git", "worktree"] and len(words) > 2 and words[2] in WORKTREE_READS)
+            or words[:3] == ["git", "worktree", "list"])
 
 
 def _makes_fresh(words, place):
