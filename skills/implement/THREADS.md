@@ -32,6 +32,9 @@ while it is clean and on that branch.
   session that needs another checkout gets it from T3: `t3_thread_launch` with a
   `workspaceStrategy`, or `delegate_task` with `isolation: "worktree"` for a child whose branch
   merges into the thread's.
+- **Scratch goes on disk.** A repo copy, a clone or a build outside the worktree goes in
+  `~/.cache/agent-scratch/<branch>/`, removed when done: `/tmp` is memory on this laptop, shared by
+  every session and emptied by a reboot.
 - **Branch names.** T3 names the branch when it creates the thread and may rename it once the
   thread starts, so read it with `git branch --show-current`, never from the worktree's folder
   name. A session that renames it or creates one uses `feat/`, `fix/`, `docs/`, `chore/`,
