@@ -105,7 +105,8 @@ hooks_json() {
                                             {type: "command", command: ($dir + "/block-no-verify.sh")},
                                             {type: "command", command: ($dir + "/block-destructive-git.sh")},
                                             {type: "command", command: ($dir + "/check-python-replace.sh")},
-                                            {type: "command", command: ($dir + "/check-review-record.sh")}]},
+                                            {type: "command", command: ($dir + "/check-review-record.sh")},
+                                            {type: "command", command: ($dir + "/keep-check-exit.sh")}]},
                  {matcher: "mcp__t3-code__pull_request_(create|update)",
                   hooks: [{type: "command", command: ($dir + "/check-review-record.sh")}]},
                  {matcher: "WebFetch", hooks: [{type: "command", command: ($dir + "/block-x-fetch.sh")}]}]

@@ -736,6 +736,129 @@ code=0
 jq -n '{tool_input: {command: "python3 - <<EOF\nreplace\nEOF"}}' | TMPDIR="$tmp/missing" "$hook" >/dev/null 2>&1 || code=$?
 if [ "$code" -eq 0 ]; then echo "ok   check-python-replace without a scratch file"; else echo "FAIL check-python-replace without a scratch file: exit $code"; fail=1; fi
 
+# A check whose output is piped keeps its failure: the hook's own decision, then the rewritten call
+# run for real, with a pnpm whose checks fail unless PASS is set.
+hook="$repo/hooks/keep-check-exit.sh"
+mkdir -p "$tmp/lock/scripts" "$tmp/lock/sub" "$tmp/bin"
+git init -q "$tmp/lock" && : >"$tmp/lock/scripts/test-lock.sh"
+echo '{"scripts":{"check":"x","test:unit":"x","test:workers":"x"}}' >"$tmp/lock/package.json"
+# shellcheck disable=SC2016 # the stub expands it
+printf '#!/bin/sh\necho out; [ -n "$PASS" ]\n' >"$tmp/bin/pnpm"
+chmod +x "$tmp/bin/pnpm"
+
+# rewritten <command> [extra JSON]: the command the harness would run, empty when left alone.
+rewritten() {
+  jq -n --arg c "$1" --arg d "$tmp/work" --argjson x "${2:-"{}"}" '{tool_input: {command: $c, timeout: 5}, cwd: $d} + $x' |
+    "$hook" 2>/dev/null | jq -r '.hookSpecificOutput.updatedInput.command // empty'
+}
+# exits <status> <command>: what the rewritten command exits with.
+exits() {
+  local want="$1" new code=0
+  new="$(rewritten "$2")"
+  (cd "$tmp/work" && PATH="$tmp/bin:$PATH" bash -c "${new:-$2}" >/dev/null 2>&1) || code=$?
+  if [ -n "$new" ] && [ "$code" -eq "$want" ]; then echo "ok   exit $want: $2"; else echo "FAIL want a rewrite exiting $want, got $code from '$new': $2"; fail=1; fi
+}
+alone() {
+  local new; new="$(rewritten "$1")"
+  if [ -z "$new" ]; then check allowed "$1"; else echo "FAIL rewrote: $1"; fail=1; fi
+}
+exits 1 "pnpm check | tail -2"
+exits 1 "pnpm -s check:types 2>&1 | grep out | tail"
+exits 1 "cd . && timeout 9 pnpm run test:unit |& tail -8"
+exits 1 "(cd . && pnpm test) 2>&1 | tail"
+exits 1 "for i in 1; do pnpm test &>/dev/stdout | cat; done"
+PASS=1 exits 0 "pnpm check 2>&1 | tail -2"
+for c in "cargo test --locked | tail" "cargo +nightly clippy -- -D warnings 2>&1 | tail" "npx vp check | head"; do
+  if [ "$(rewritten "$c")" = "set -o pipefail; $c" ]; then echo "ok   rewritten: $c"; else echo "FAIL not rewritten: $c"; fail=1; fi
+done
+alone "ls | tail"
+alone "pnpm check"
+alone "pnpm check > log 2>&1; tail log"
+alone "pnpm check && git log | head"
+alone "set -o pipefail; pnpm check | tail"
+alone "test -f a | tail"
+alone "gh pr checks | tail"
+alone "git commit -m 'pnpm check | tail; git commit'"
+alone $'cat <<\'EOF\' >x\npnpm check | tail; git commit\nEOF'
+alone "pnpm check | tail; echo 'open"
+
+alone "! git diff | grep -q secret && pnpm check | tail"
+alone "git log | head -3 && pnpm check | tail"
+alone "set -e; git log | head -3; pnpm check | tail"
+alone "git log | grep --max-count=1 x && pnpm check | tail"
+alone $'git log |\n  head -1 && pnpm check | tail'
+alone $'git log |\n\nhead -1 && pnpm check | tail'
+exits 1 "git log | head -3; pnpm check | tail"
+exits 1 "(set -o pipefail); pnpm check | tail"
+
+# The other fields survive the rewrite, and only Codex, which demands it, is told to allow the call.
+out="$(jq -n '{turn_id: "t", tool_input: {command: "pnpm check | tail", timeout: 5}}' | "$hook")"
+if jq -e '.hookSpecificOutput | .permissionDecision == "allow" and .updatedInput.timeout == 5' <<<"$out" >/dev/null; then echo "ok   Codex rewrite"; else echo "FAIL Codex rewrite: $out"; fail=1; fi
+out="$(jq -n '{prompt_id: "p", tool_input: {command: "pnpm check | tail", timeout: 5}}' | "$hook")"
+if jq -e '.hookSpecificOutput | (has("permissionDecision") | not) and .updatedInput.timeout == 5' <<<"$out" >/dev/null; then echo "ok   Claude rewrite approves nothing"; else echo "FAIL Claude rewrite: $out"; fail=1; fi
+
+# A commit, push or PR that runs whatever a piped check returned.
+check blocked $'pnpm -s check 2>&1 | tail -2; pnpm -s test:unit a.test.ts 2>&1 | grep "Tests "; git add -A && git commit -q -F - <<\'EOF\'\nfix: x\nEOF\ngit log --oneline -1'
+check blocked $'pnpm check | tail\ngit push'
+check blocked "pnpm check | tail && echo ok; git -C . commit -m x"
+check blocked "set -o pipefail; pnpm check | tail; gh pr merge 3"
+check allowed "pnpm check | tail && git add -A && git commit -m x"
+check allowed $'pnpm check | tail &&\n  git commit -m x'
+check allowed $'pnpm check | tail &&\n\ngit commit -m x'
+check allowed $'pnpm check | tail &&\n# note\n\n  # more\ngit commit -m x'
+check blocked $'pnpm check | tail\n\n# note\ngit commit -m x'
+check allowed "set -e; pnpm check | tail; git commit -m x"
+check allowed "pnpm check | tail || exit 1; git commit -m x"
+check allowed "pnpm check | tail; [ \${PIPESTATUS[0]} -eq 0 ] && git commit -m x"
+check allowed "if pnpm check | tail; then git commit -m x; fi"
+check allowed "git commit -m x; pnpm check | tail; git status"
+check allowed "ls | tail; git commit -m x"
+check allowed "pnpm check:fix | tail; pnpm check && git commit -m x"
+# shellcheck disable=SC2016 # the hook must see the literal variable
+check allowed 'pnpm check | tail; cd "$scratch" && git commit -m x'
+check blocked "cd site && pnpm check | tail; cd .. && git commit -m x"
+
+check blocked "set -e; pnpm check | tail && echo ok; git commit -m x"
+check blocked "set -e; set +e; pnpm check | tail; git commit -m x"
+check blocked "(set -e); pnpm check | tail; git commit -m x"
+check allowed "pnpm check | tail; git commit --dry-run"
+check allowed "pnpm check | tail; git push -vn"
+check allowed "pnpm check | tail; git commit --short"
+check allowed "set -e; set -- +e; pnpm check | tail; git commit -m x"
+check blocked "pnpm check | tail; git commit -n -m x"
+
+# The call that committed over a failing check, and the form its refusal asks for, run for real.
+replay() {
+  local before out code=0
+  before="$(git -C "$tmp/work" rev-parse HEAD)"
+  out="$(jq -n --arg c "$1" --arg d "$tmp/work" '{tool_input: {command: $c}, cwd: $d}' | "$hook" 2>/dev/null)" || code=$?
+  if [ "$code" -ne 2 ]; then
+    out="$(jq -r '.hookSpecificOutput.updatedInput.command' <<<"${out:-null}")"
+    [ "$out" != null ] || out="$1"
+    (cd "$tmp/work" && PATH="$tmp/bin:$PATH" bash -c "$out" >/dev/null 2>&1) || true
+  fi
+  if [ "$(git -C "$tmp/work" rev-parse HEAD)" = "$before" ]; then echo "ok   no commit: $1"; else echo "FAIL committed: $1"; fail=1; fi
+}
+replay "pnpm -s check 2>&1 | tail -2; pnpm -s test:unit a 2>&1 | grep out; git add -A && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m x"
+replay "pnpm -s check 2>&1 | tail -2 && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m x"
+
+# A direct `vp test` where the project queues its test runs on a lock.
+check blocked "vp test --run a.test.ts" "$tmp/lock"
+check blocked "CI=1 pnpm exec vp test" "$tmp/lock/sub"
+check blocked "cd $tmp/lock && npx vp test | tail" /
+check allowed "sh scripts/test-lock.sh vp test --run" "$tmp/lock"
+check allowed "pnpm test:unit" "$tmp/lock"
+check allowed "vp check" "$tmp/lock"
+check allowed "vp test --help" "$tmp/lock"
+check allowed "vp test --run" "$tmp/work"
+check allowed "cd $tmp/lock || vp test" "$tmp/work"
+check allowed "cd \$W && vp test" "$tmp/lock"
+check allowed "(cd $tmp/work && vp test)" "$tmp/lock"
+check allowed "echo 'vp test'; pgrep -af 'vp test'" "$tmp/lock"
+code=0
+printf 'not json: check' | "$hook" >/dev/null 2>&1 || code=$?
+if [ "$code" -eq 0 ]; then echo "ok   keep-check-exit lets a crash by"; else echo "FAIL keep-check-exit on a crash: exit $code"; fail=1; fi
+
 hook="$repo/hooks/report-behind.sh"
 git -C "$tmp/work" switch -q main
 git -C "$tmp/work" -c user.email=t@t -c user.name=t commit -q --allow-empty -m ahead

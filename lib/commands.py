@@ -6,6 +6,7 @@ heredocs it reads, in order, and the subshells it runs in. Words are split as th
 splits them: quotes, backslash escapes and line continuations, `#` comments to the end of the
 line, heredoc bodies skipped as data, and `;`, `&&`, `||`, `|`, `&`, `(`, `)` and newlines
 between commands. An open quote ends at the end of its line, so the lines after it are still read.
+sequence(text) keeps what those two drop: the operator after each command, and its front words.
 """
 
 import re
@@ -298,3 +299,39 @@ def parts(text):
 def commands(text):
     for words, _, _ in parts(text):
         yield words
+
+
+def sequence(text):
+    """Every simple command as (words, the operator after it, scope), front words such as `if` or
+    `{` kept and empty commands included, or None when a quote is left open. The `&` or `|` of a
+    redirection (`2>&1`, `&>log`, `>|log`) stays in its word."""
+    tokens = _tokens(text)
+    if tokens is None:
+        return None
+    out, current, scope, opened, joined = [], [], (), 0, False
+    for token, after in zip(tokens + [_Op(";")], tokens[1:] + [_Op(";")] * 2):
+        if isinstance(token, Heredoc):
+            continue
+        if not isinstance(token, _Op):
+            if joined:
+                current[-1] += token
+            else:
+                current.append(token)
+            joined = False
+            continue
+        if token in ("&", "|") and current and current[-1].endswith((">", "<")):
+            current[-1] += token
+            joined = True
+            continue
+        if token == "&" and isinstance(after, str) and not isinstance(after, _Op) and after.startswith(">"):
+            current.append(str(token))
+            joined = True
+            continue
+        out.append((current, str(token), scope))
+        current, joined = [], False
+        if token == "(":
+            opened += 1
+            scope += (opened,)
+        elif token == ")":
+            scope = scope[:-1]
+    return out
