@@ -21,7 +21,6 @@ MOVES = {"cd", "pushd", "popd"}
 RUNS_TEXT = {"eval", "source", "."}  # may hold a `cd` of their own
 # Commands that leave every file as it was; any other may write where the hook cannot see.
 READS = {"cd", "pushd", "popd", "ls", "pwd", "true"}
-WORKTREE_READS = {"list", "prune"}
 HARMLESS_REDIRECT = re.compile(r"(?:\d*|&)>+(?:/dev/null|&\d)$")
 UNEXPANDED = re.compile(r"[$`*?\[{]")
 REDIRECT = re.compile(r"^(?:\d*|&)[<>][<>&|]*")
@@ -107,8 +106,8 @@ class Place:
         """What a refusal adds when the directory is uncertain."""
         if self.lost is None:
             return ""
-        return (f" This was judged in {self.path}, because the hook could not follow `{self.lost}`: "
-                "when the command runs elsewhere, name that directory as a literal path.")
+        return (f" The hook cannot tell which checkout this runs in after `{self.lost}`: name the "
+                "directory as a literal path, as in `git -C /path/to/checkout ...`.")
 
 
 class _Line:
@@ -120,8 +119,8 @@ class _Line:
         self.made = set()  # variables that hold a `mktemp -d` directory
         self.ticks = 0
         self.errexit = False
-        self.wrote = False  # an earlier command may have changed files
-        self.relisted = False  # one may have changed which worktree a relative name finds
+        # An earlier command may have changed files, or which worktree a relative name finds.
+        self.wrote = False
 
     def changed(self, path, removed=False):
         path = os.path.normpath(path)
@@ -145,13 +144,16 @@ class _Line:
             into.append(None if unknown else os.path.normpath(os.path.join(place.path, word)))
 
 
-def _reads(raw, words):
-    """Whether a command surely changes no file: one that only reads, with no substitution whose
-    own commands are hidden in a word, and no output sent to a file."""
-    if any("`" in w or "$(" in w or ">" in w and not HARMLESS_REDIRECT.match(w) for w in raw):
-        return False
+def _writes_first(raw):
+    """Whether the shell may write before the command runs: a substitution, whose own commands are
+    hidden in a word, or output sent to a file."""
+    return any("`" in w or "$(" in w or ">" in w and not HARMLESS_REDIRECT.match(w) for w in raw)
+
+
+def _reads(words):
+    """Whether a command itself surely changes no file and no worktree."""
     return (not words or words[0] in READS or words[:2] == ["git", "status"]
-            or words[:2] == ["git", "worktree"] and len(words) > 2 and words[2] in WORKTREE_READS)
+            or words[:3] == ["git", "worktree", "list"])
 
 
 def _makes_fresh(words, place):
@@ -249,7 +251,7 @@ def walk(text, cwd):
         compound = compound or words[:1] and words[0] in COMPOUND
         stripped.append(words)
     places = {(): Place(cwd, line)}
-    line.wrote = line.relisted = compound
+    line.wrote = compound
     # A loop or a function runs its body out of order, a branch perhaps never.
     if compound and any(w[:1] and w[0] in MOVES for w in stripped):
         places[()].lost = "cd"
@@ -263,6 +265,7 @@ def walk(text, cwd):
         place = places[scope]
         if place.start is None:
             place.start = copy.copy(place)
+        line.wrote = line.wrote or _writes_first(raw)
         if words:
             yield words, place
             if words[0] in MOVES:
@@ -279,8 +282,6 @@ def walk(text, cwd):
             name = _assigned(items, i, place)
             if name and place.before in (";", "\n", "&&"):
                 line.made.add(name)
-        line.wrote = line.wrote or not _reads(raw, words)
-        line.relisted = line.relisted or (words[:3] != ["git", "worktree", "list"]
-                                          and any(re.search(r"\bworktree\b", w) for w in raw))
+        line.wrote = line.wrote or not _reads(words)
         line.ticks += sum(w.count("`") for w in raw)
         places[scope] = _end(place, raw, op)

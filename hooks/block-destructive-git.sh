@@ -19,6 +19,10 @@
 # `~/.cache/agent-scratch/`, when it is certain the command runs there (lib/place.py), and a stash
 # whose whole repo is there.
 #
+# Blocked with nothing shown to lose: any of these commands after a `cd` the hook cannot follow,
+# since the checkout it runs in is unknown, and `worktree remove --force` of a relative name after
+# a command not known to only read, since the name may have come to mean another worktree.
+#
 # A rev or a path is told apart as git does; `--pathspec-from-file` is read. The repo is the
 # session's directory, moved by `cd` or `pushd` to a directory that exists and by `git -C`;
 # `--git-dir` and `--work-tree` go to every probe. Text in quotes, comments and heredoc bodies is
@@ -36,7 +40,7 @@ cat >"$input"
 # by, as a missing python3 does: a hook that exits 1 only shows the harness an error.
 code=0
 python3 -I - "$input" "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../lib" <<'PY' || code=$?
-import json, os, shutil, subprocess, sys
+import json, os, re, shutil, subprocess, sys
 sys.path.insert(0, sys.argv[2])
 from place import git_line, scratch, walk, without_redirects
 
@@ -51,6 +55,8 @@ GLOBAL_VALUED = {"-c", "--namespace", "--config-env", "--super-prefix"}
 LONG_VALUED = {"--source", "--orphan", "--conflict", "--create", "--force-create", "--exclude",
                "--pathspec-from-file"}
 SHORT_VALUED = set("sbBcCe")
+# A checkout argument that is a path by its shape, whatever the repo holds.
+PATH_SHAPE = re.compile(r"\.{1,2}(?:/|$)|[/:]|.*(?:[*?\[]|/$|\.[A-Za-z]\w*$)")
 LOSE = "it discards uncommitted changes that no commit or reflog holds"
 
 
@@ -136,14 +142,51 @@ def from_file(values, where):
     return [p for p in text.split("\0" if "--pathspec-file-nul" in values else "\n") if p]
 
 
+def moved_name(place, name):
+    """Whether git may find another worktree by this name than the list shows now."""
+    return place.line.wrote and not os.path.isabs(name)
+
+
+def names_path(ctx, where, word):
+    """Whether `git checkout <word>` surely restores a path, in a checkout that is not known: the
+    word is no rev here, and has a path's shape or is a path here."""
+    return (not git(ctx, "rev-parse", "--verify", "-q", word + "^{commit}")
+            and bool(PATH_SHAPE.match(word) or os.path.lexists(os.path.join(where, word))))
+
+
+def may_lose(ctx, where, sub, args):
+    """Whether the command throws work away in some checkout, for one that is not known."""
+    flags, _, plain, after_dash, dashed = parse(without_redirects(args))
+    flags = set(flags)
+    if sub == "clean":
+        return not flags & {"-n", "--dry-run"}
+    if sub == "reset":
+        return "--hard" in flags
+    if flags & {"--ours", "--theirs"}:
+        return False
+    force, from_file = flags & {"-f", "--force"}, "--pathspec-from-file" in flags
+    if sub == "checkout":
+        if force or from_file or after_dash:
+            return True
+        if dashed or flags & {"-b", "-B", "--orphan", "--detach", "-d", "-t", "--track"}:
+            return False
+        return len(plain) > 1 or bool(plain) and names_path(ctx, where, plain[0])
+    if sub == "switch":
+        return bool(force or "--discard-changes" in flags)
+    if sub == "restore":
+        index_only = flags & {"-S", "--staged"} and not flags & {"-W", "--worktree"}
+        return not index_only and bool(plain or after_dash or from_file)
+    return False
+
+
 def spare_worktree(place, plain):
     """Whether `worktree remove --force` loses nothing: the one worktree it names, found as git
     finds it, is scratch or has an empty git status."""
     plain = without_redirects(plain)
     if len(plain) != 2 or not place.certain(plain[1]) or place.line.elsewhere:
         return False
-    if place.line.relisted and not os.path.isabs(plain[1]):
-        return False  # git may find another worktree by this name once the list has changed
+    if moved_name(place, plain[1]):
+        return False
     listed = (git_line(place.path, "worktree", "list", "--porcelain", "-z") or "").split("\0")
     trees = [entry.removeprefix("worktree ") for entry in listed if entry.startswith("worktree ")]
     named = [tree for tree in trees if tree == plain[1] or tree.endswith("/" + plain[1])]
@@ -188,7 +231,13 @@ def lost_work(rest, extra, place):
     if sub == "worktree" and plain[:1] == ["remove"] and force:
         if not extra and spare_worktree(place, plain + after_dash):
             return None
-        return "it deletes the worktree with its uncommitted changes"
+        why = "it deletes the worktree with its uncommitted changes"
+        if len(plain + after_dash) > 1 and moved_name(place, (plain + after_dash)[1]):
+            why += (", and an earlier command may have changed which worktree that name means: give "
+                    "its absolute path")
+        return why
+    if place.lost and not place.fresh:
+        return "it can discard work that no commit holds" if may_lose(ctx, where, sub, args) else None
     if not extra and place.is_scratch():
         return None
     if sub == "clean" and "-n" not in flags and "--dry-run" not in flags:
