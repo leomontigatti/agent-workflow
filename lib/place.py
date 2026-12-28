@@ -21,7 +21,7 @@ MOVES = {"cd", "pushd", "popd"}
 RUNS_TEXT = {"eval", "source", "."}  # may hold a `cd` of their own
 # Commands that leave every file as it was; any other may write where the hook cannot see.
 READS = {"cd", "pushd", "popd", "ls", "pwd", "true"}
-WORKTREE_READS = {"list", "prune", "remove"}  # none puts a file in a worktree that stays
+WORKTREE_READS = {"list", "prune"}
 HARMLESS_REDIRECT = re.compile(r"(?:\d*|&)>+(?:/dev/null|&\d)$")
 UNEXPANDED = re.compile(r"[$`*?\[{]")
 REDIRECT = re.compile(r"^(?:\d*|&)[<>][<>&|]*")
@@ -121,6 +121,7 @@ class _Line:
         self.ticks = 0
         self.errexit = False
         self.wrote = False  # an earlier command may have changed files
+        self.relisted = False  # one may have changed which worktree a relative name finds
 
     def changed(self, path, removed=False):
         path = os.path.normpath(path)
@@ -248,7 +249,7 @@ def walk(text, cwd):
         compound = compound or words[:1] and words[0] in COMPOUND
         stripped.append(words)
     places = {(): Place(cwd, line)}
-    line.wrote = compound
+    line.wrote = line.relisted = compound
     # A loop or a function runs its body out of order, a branch perhaps never.
     if compound and any(w[:1] and w[0] in MOVES for w in stripped):
         places[()].lost = "cd"
@@ -279,5 +280,7 @@ def walk(text, cwd):
             if name and place.before in (";", "\n", "&&"):
                 line.made.add(name)
         line.wrote = line.wrote or not _reads(raw, words)
+        line.relisted = line.relisted or (words[:3] != ["git", "worktree", "list"]
+                                          and any(re.search(r"\bworktree\b", w) for w in raw))
         line.ticks += sum(w.count("`") for w in raw)
         places[scope] = _end(place, raw, op)

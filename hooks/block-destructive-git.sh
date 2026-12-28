@@ -142,6 +142,8 @@ def spare_worktree(place, plain):
     plain = without_redirects(plain)
     if len(plain) != 2 or not place.certain(plain[1]) or place.line.elsewhere:
         return False
+    if place.line.relisted and not os.path.isabs(plain[1]):
+        return False  # git may find another worktree by this name once the list has changed
     listed = (git_line(place.path, "worktree", "list", "--porcelain", "-z") or "").split("\0")
     trees = [entry.removeprefix("worktree ") for entry in listed if entry.startswith("worktree ")]
     named = [tree for tree in trees if tree == plain[1] or tree.endswith("/" + plain[1])]
