@@ -54,7 +54,7 @@ T3 source paths below are in pingdotgg/t3code.
   script is sent as one bracketed paste with a leading space, its cwd unchanged; since #54929
   (0.1.17-nightly.20261213.6171) setup gains a "Check project and base branch" stage and starts
   without waiting for Git status.
-In 0.1.18-nightly.20261221.6559 → 0.1.19-nightly.20261227.6898 (reviewed 2026-12-28): Stop no longer
+  In 0.1.18-nightly.20261221.6559 → 0.1.19-nightly.20261227.6898 (reviewed 2026-12-28): Stop no longer
   kills a new worktree's background setup script (pingdotgg/t3code#64727); after an `async: true`
   script T3 rescans the worktree's skills (#61663); steers sent during setup join the first prompt
   (#62428); a provider update no longer holds a new worktree thread in setup (#63968). With
@@ -184,7 +184,7 @@ In 0.1.18-nightly.20261221.6559 → 0.1.19-nightly.20261227.6898 (reviewed 2026-
   archived thread still uses (#59129; automatic cleanup keeps its rules), a task folder whose PR
   merged in a tracked repository is removed (#57513), and a nested bare-repository fixture tracked
   in the checkout no longer blocks removal (#58525).
-In 0.1.18-nightly.20261221.6559 → 0.1.19-nightly.20261227.6898 (reviewed 2026-12-28): a worktree due
+  In 0.1.18-nightly.20261221.6559 → 0.1.19-nightly.20261227.6898 (reviewed 2026-12-28): a worktree due
   under a rule but kept for its local changes now loses what can be rebuilt: Git-ignored
   `node_modules` (50 MB or more; pnpm's hard-linked installs measure near zero and stay) and folders
   tagged `CACHEDIR.TAG` (Cargo's `target`, uv) (pingdotgg/t3code#64547;
@@ -347,7 +347,7 @@ In 0.1.18-nightly.20261221.6559 → 0.1.19-nightly.20261227.6898 (reviewed 2026-
   relinking an already-linked PR refreshes its state on a settled thread (#59244), and snoozed
   threads settle when their PR merges or closes (#58669). Auto-settle stays off here, so nothing
   changes today.
-In 0.1.18-nightly.20261221.6559 → 0.1.19-nightly.20261227.6898 (reviewed 2026-12-28): "Host tools do
+  In 0.1.18-nightly.20261221.6559 → 0.1.19-nightly.20261227.6898 (reviewed 2026-12-28): "Host tools do
   not link for you" is gone from the runtime instructions; the block now reads "If the user wants no
   PR links, or this thread open after merges: unlink_pull_request each PR you open, even via CLI (T3
   links it), never link it; watch only if asked; to keep it open, t3_thread_organize unsettle before
@@ -413,7 +413,7 @@ In 0.1.18-nightly.20261221.6559 → 0.1.19-nightly.20261227.6898 (reviewed 2026-
   20261217.6373); THREADS.md reads only `currentThreadId`, and en-escena's sweep already follows `nextCursor`. The list takes `archived: true`
   (rows then carry `archivedAt`; #61511, 0.1.18-nightly.20261221.6559) and `clientRequestId` to
   find one's own launch (#57518, 20261218.6418).
-In 0.1.18-nightly.20261221.6559 → 0.1.19-nightly.20261227.6898 (reviewed 2026-12-28): an agent's
+  In 0.1.18-nightly.20261221.6559 → 0.1.19-nightly.20261227.6898 (reviewed 2026-12-28): an agent's
   `t3_thread_list` rows drop `latestRunId`, `settled`, `snoozed`, a `default` `interactionMode`,
   empty fields, and a `projectId` the list already names; `currentThreadId` and the `settled` filter
   stay (pingdotgg/t3code#64640). Read items leave out unset and default fields, and later pages and
@@ -524,7 +524,7 @@ In 0.1.18-nightly.20261221.6559 → 0.1.19-nightly.20261227.6898 (reviewed 2026-
   stale result (pingdotgg/t3code#57390, 20261216.6329). when Stop ends the thread's PR watches, the next turn is now told which ones (#57713, 20261216.6339; `stoppedPullRequestWatchesNote` in
   `ProviderTurnStartService.ts`). Watch dispatch is serialized and settle-after-run checks new watches atomically
   (#59534, #59553).
-In 0.1.18-nightly.20261221.6559 → 0.1.19-nightly.20261227.6898 (reviewed 2026-12-28): held checks
+  In 0.1.18-nightly.20261221.6559 → 0.1.19-nightly.20261227.6898 (reviewed 2026-12-28): held checks
   wake per newly held run or job, and queued approval notices merge, rather than once per head
   (`approvalAnnounced` removed; pingdotgg/t3code#63747, #45210); with nothing required, held checks
   no longer block the passed wake. Routine bot comments no longer wake: Codex review progress
@@ -681,7 +681,7 @@ In 0.1.18-nightly.20261221.6559 → 0.1.19-nightly.20261227.6898 (reviewed 2026-
   Agent ends, so `summary` is the final report, not an interim one (#57071, 20261216.6303), and a
   completion wake that fails before delivery is retried instead of leaving the parent waiting
   (#59705, 20261218.6444).
-In 0.1.18-nightly.20261221.6559 → 0.1.19-nightly.20261227.6898 (reviewed 2026-12-28): the reviewer
+  In 0.1.18-nightly.20261221.6559 → 0.1.19-nightly.20261227.6898 (reviewed 2026-12-28): the reviewer
   rule now reads "Reviews and re-checks: a new `delegate_task` by default, with original brief,
   prior findings and objections" and the instructions add "Send async `delegate_task`s before any
   blocking `Agent`" (pingdotgg/t3code#64007). A task on a model other than the inherited one starts
@@ -751,7 +751,7 @@ In 0.1.18-nightly.20261221.6559 → 0.1.19-nightly.20261227.6898 (reviewed 2026-
   Since pingdotgg/t3code#50390 (0.1.15-nightly.20261207.5851) a native Claude subagent's finished
   background command leaves `pendingBackgroundTasks` once Claude drops it, instead of staying
   listed until the root wakes.
-In 0.1.18-nightly.20261221.6559 → 0.1.19-nightly.20261227.6898 (reviewed 2026-12-28): the injected
+  In 0.1.18-nightly.20261221.6559 → 0.1.19-nightly.20261227.6898 (reviewed 2026-12-28): the injected
   line is now "To wait for background work (not dev servers), call `t3_background_wait` before your
   turn ends" (pingdotgg/t3code#63219); a call no longer times out while the session is busy but
   answers from the roster (#66425); a command a steer moved to the background is waited on (#66329);
@@ -902,7 +902,7 @@ In 0.1.18-nightly.20261221.6559 → 0.1.19-nightly.20261227.6898 (reviewed 2026-
   tomorrow's fixed-time task today (#56229). `schedule_task` gains `sendMode` (`queue`, the
   default, or `auto`, which steers a bound thread's long turn; #52176); our tasks are unbound, so
   it does not apply.
-In 0.1.18-nightly.20261221.6559 → 0.1.19-nightly.20261227.6898 (reviewed 2026-12-28): fixed-time
+  In 0.1.18-nightly.20261221.6559 → 0.1.19-nightly.20261227.6898 (reviewed 2026-12-28): fixed-time
   slots follow a time-zone change without a restart (pingdotgg/t3code#63601, #65281) and survive a
   clock that stepped back (#65274); a restart during a first launch no longer opens a second thread
   (#62084); a schedule turned on while a run stops keeps running (#64222). Settings → Labs → Keep
@@ -936,7 +936,7 @@ In 0.1.18-nightly.20261221.6559 → 0.1.19-nightly.20261227.6898 (reviewed 2026-
   identity follows `gh repo set-default`, and since #35080 (same build) an origin URL with a space
   gets one; since #29109 and #29187 (0.1.10-nightly.20261112.4564) `t3_thread_launch` and
   `t3_thread_list` say when the `projectId` names no project.
-In 0.1.18-nightly.20261221.6559 → 0.1.19-nightly.20261227.6898 (reviewed 2026-12-28): a calling
+  In 0.1.18-nightly.20261221.6559 → 0.1.19-nightly.20261227.6898 (reviewed 2026-12-28): a calling
   thread's `t3_project_list` rows keep only `id`, `title`, `workspaceRoot`,
   `repositoryIdentity.canonicalKey`, `trackedFolders`, `pinnedAt` and `archivedAt`, and a missing
   identity is omitted rather than null (pingdotgg/t3code#64640); `fan-out` § 1's "is null" should
@@ -1015,7 +1015,7 @@ In 0.1.18-nightly.20261221.6559 → 0.1.19-nightly.20261227.6898 (reviewed 2026-
   0.1.18-nightly.20261219.6478). `watch_pull_request`, `unwatch_pull_request` and
   `unlink_pull_request` take a bare PR number (#56341). A push stopped by a pre-push hook says so
   (`push_hook_failed`; #56389).
-In 0.1.18-nightly.20261221.6559 → 0.1.19-nightly.20261227.6898 (reviewed 2026-12-28):
+  In 0.1.18-nightly.20261221.6559 → 0.1.19-nightly.20261227.6898 (reviewed 2026-12-28):
   `pull_request_read`'s `checkRuns` lists only runs that have not passed (failing, cancelled,
   pending, action-required, placeholders) and, on github.com open PRs, each required check not
   reported yet as pending and required (#67143); passed, skipped and neutral runs are counted in
@@ -1076,7 +1076,7 @@ In 0.1.18-nightly.20261221.6559 → 0.1.19-nightly.20261227.6898 (reviewed 2026-
   while the host has at least 10% RAM available and agents use under 90% of their limit
   (pingdotgg/t3code#58649, 20261217.6386). "Severe warnings … unchanged"; the field and its levels
   are unchanged.
-In 0.1.18-nightly.20261221.6559 → 0.1.19-nightly.20261227.6898 (reviewed 2026-12-28): stalls count
+  In 0.1.18-nightly.20261221.6559 → 0.1.19-nightly.20261227.6898 (reviewed 2026-12-28): stalls count
   as a memory shortage only when the host or the agents are within 10% of a memory limit, so
   `severe` is reported less often (pingdotgg/t3code#65118); the CPU figure counts work done between
   readings (#62884).
@@ -1104,7 +1104,7 @@ In 0.1.18-nightly.20261221.6559 → 0.1.19-nightly.20261227.6898 (reviewed 2026-
   provider can take it (Claude and Codex), instead of waiting for the turn to end
   (pingdotgg/t3code#60353, 0.1.18-nightly.20261219.6491); it carries `launchedThreadId` in its
   source.
-In 0.1.18-nightly.20261221.6559 → 0.1.19-nightly.20261227.6898 (reviewed 2026-12-28): launch
+  In 0.1.18-nightly.20261221.6559 → 0.1.19-nightly.20261227.6898 (reviewed 2026-12-28): launch
   completion notices are stored and survive a restart (pingdotgg/t3code#67080, `LaunchNotices`), so
   "nothing is stored" above no longer holds for a restart; a lost link and the 24-hour limit are
   unchecked. `t3_thread_send` refuses a reused `clientRequestId` for a different message (#62198), a
@@ -1165,7 +1165,7 @@ In 0.1.18-nightly.20261221.6559 → 0.1.19-nightly.20261227.6898 (reviewed 2026-
   pingdotgg/t3code#29620 (0.1.7-nightly.20261104.4151).
 - **Used by:** `skills/upstream-review/SKILL.md` § Cadence; `skills/t3-update-review/SKILL.md`
   § Cadence
-In 0.1.18-nightly.20261221.6559 → 0.1.19-nightly.20261227.6898 (reviewed 2026-12-28): a run now
+  In 0.1.18-nightly.20261221.6559 → 0.1.19-nightly.20261227.6898 (reviewed 2026-12-28): a run now
   follows a usage-limit continuation until it settles, so a resumed run moves from Failed to
   Succeeded (pingdotgg/t3code#61552), and deleting a run's thread records the run as failed
   (#66731). A completed run without its result is still `succeeded`, so the condition is unmet.
@@ -1622,7 +1622,6 @@ In 0.1.18-nightly.20261221.6559 → 0.1.19-nightly.20261227.6898 (reviewed 2026-
   and a workflow's `.ts` file lives in `~/.t3/workflows`, outside the repo, so the skill names
   the file and the procedure stays in the skill. If `daily` ever catches up a missed slot, the
   claim step shrinks to a weekday check (watch `apps/server/src/mcp/toolkits/workflow/tools.ts`).
-
 
 ### thread-read-error-class
 
