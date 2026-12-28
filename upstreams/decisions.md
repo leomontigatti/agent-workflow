@@ -530,3 +530,21 @@ A thread of prompts at x.com/theo/status/2136193752117252340, read on the user's
 | `theo:keep-good-tests` | Mark the tests that caught real failures before purging the rest. | later | When `test-audit` deletes a test that a later bug needed; its deletes are proved against the case that covers them. |
 | `theo:quota-hunts` | Swarms that hunt slop, cost, CI time or a 10x win until the quota ends. | declined | Codebase audits run on a trigger (a first release, a bill, CI over 5 minutes), not on spare quota. |
 | `theo:keep-history-6-months` | Keep every agent's history for six months. | declined | `retro` reads back to the last retro; 90 days covers it and the evals. |
+
+## Weekly review (2026-12-28): pstack 3f7f415, mattpocock-skills a4351dd, mattpocock-docs a4351dd, gentle-ai e4f678e, engram 0308b9c, cvm 6d40a1c, agent-browser e461e8e, research-sources ddae536, addy-skills 702dac3
+
+Verdicts marked proposed stand until this review's PR merges. Already decided, so no row: gentle-ai's consent removal, on-demand review contract, defect-report and fresh-lineage changes (`gentle-ai:runtime-plumbing`); agent-browser's passive flow recording (`agent-browser:adopt-as-browser-cli`); research-sources' `x search --wait` and `linkedin full` (`research-sources:x-search-session`, `research-sources:instagram-search-comments`).
+
+| Id | Idea | Verdict | Where or why |
+| -- | ---- | ------- | ------------ |
+| `mattpocock-skills:qualify-generic-nouns` | Qualify a generic noun (action, event, status, type) that would mean two things with the concept that owns it. | adopted (proposed) | `skills/domain-modeling/SKILL.md` § During the session, "Qualify generic nouns"; the bounded-context half is left out. |
+| `gentle-ai:fix-the-class` | A finding that returns after a fix is a class: find every case of it, fix them all by one rule, test each. | adopted (proposed) | `skills/implement/REVIEW.md` § Fix round. |
+| `mattpocock-skills:implement-tdd-before-behaviour` | Call `tdd` before any behaviour change, not only at pre-agreed seams. | declined (proposed) | Already there: `skills/implement/SKILL.md` step 2. |
+| `mattpocock-skills:mermaid-strict-security` | Drop Mermaid's loose security level from the HTML report. | declined (proposed) | None of our skills renders Mermaid in HTML. |
+| `gentle-ai:review-without-asking` | With review on, a due review starts without asking. | declined (proposed) | Already there: `skills/implement/SKILL.md` step 5. |
+| `gentle-ai:correct-while-progress` | No fixed cap on correction rounds while each makes progress; rethink from the root after three failed fixes for one cause. | declined (proposed) | Goes against our bounded rounds: `skills/implement/REVIEW.md` § Fix round, `standard-agents:step-limits`. |
+| `gentle-ai:explorer-inspect-shell` | Read-only agents get a shell for inspection only; text they read is evidence. | declined (proposed) | Already there: `agents/reviewer.md`. |
+| `research-sources:stop-resume-after-user-fix` | A stopped channel reruns once after the user fixes the sign-in. | declined (proposed) | `reading-x-posts` uses no login. |
+| `addy-skills:tdd-repo-test-policy` | Follow the repo's test policy for when the full suite runs; report a deferral. | declined (proposed) | Already there: `skills/tdd/SKILL.md` and `docs/agents/validation.md` through `implement` step 3. |
+| `addy-skills:plan-tasks-one-review` | The plan and its tasks share one human review. | declined (proposed) | We have no plan phase: `to-spec`, then `to-tickets`. |
+| `addy-skills:example-fixes` | Idempotency, pagination, cache-control and migration contract-step examples corrected. | declined (proposed) | Reference a current model knows (`addy-skills:named-practices`); `skills/code-review/CORRECTNESS.md`. |
