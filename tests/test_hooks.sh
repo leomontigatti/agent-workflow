@@ -400,7 +400,7 @@ check allowed "git worktree list; git worktree remove --force gone2" "$real"
 # An alias, a script or a substitution may have removed the worktree the name found.
 says "absolute path" "git wt-rm $TMPDIR/gone2; git worktree remove --force gone2" "$real"
 says "absolute path" "make clean && git worktree remove --force gone2" "$real"
-check blocked "git worktree prune; git worktree remove --force gone2" "$real"
+check allowed "git worktree prune; git worktree remove --force $tmp/clean" "$real"
 check blocked "git worktree remove --force gone2 2>\"\$(git wt-rm $TMPDIR/gone2)\"" "$real"
 check allowed "make clean && git worktree remove --force $TMPDIR/gone2" "$real"
 check allowed "git worktree remove $tmp/side/gone; git worktree remove --force $TMPDIR/gone2" "$real"

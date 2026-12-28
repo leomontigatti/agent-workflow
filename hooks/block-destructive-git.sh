@@ -20,7 +20,8 @@
 # whose whole repo is there.
 #
 # Blocked with nothing shown to lose: any of these commands after a `cd` the hook cannot follow,
-# since the checkout it runs in is unknown, and `worktree remove --force` of a relative name after
+# since the checkout it runs in is unknown (`checkout <word>` only when the word has a path's shape
+# or is a path here: else it is taken for a branch), and `worktree remove --force` of a relative name after
 # a command not known to only read, since the name may have come to mean another worktree.
 #
 # A rev or a path is told apart as git does; `--pathspec-from-file` is read. The repo is the
