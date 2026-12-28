@@ -293,7 +293,7 @@ check allowed "cd $real; git worktree remove --force $TMPDIR/wt && git worktree 
 check allowed "git -C $TMPDIR/wt checkout -- f sub/f && git -C $TMPDIR/wt status --short && git worktree remove $TMPDIR/wt" "$real"
 check allowed "kill 1 2>/dev/null
 (cd $TMPDIR/clone; git checkout -q .; sed -i s/a/b/ f; CI=1 pnpm update >/dev/null 2>&1; grep x f)" "$real"
-says "judged in $real," "W=\$PWD; cd \$(cat $tmp/where); git checkout -q HEAD -- ." "$real"
+says "literal path" "W=\$PWD; cd \$(cat $tmp/where); git checkout -q HEAD -- ." "$real"
 
 check allowed "git checkout ." "$TMPDIR/clone"
 check allowed "cd $agent/clone && git reset --hard" "$real"
@@ -339,6 +339,25 @@ git clone -q "$real" "$TMPDIR/.dot" && printf 'b\n' >"$TMPDIR/.dot/f"
 check blocked "CDPATH=$tmp; cd .dot && git checkout ." "$TMPDIR"
 check allowed "CDPATH=$tmp; cd ./.dot && git checkout ." "$TMPDIR"
 
+# From a clean checkout, a command after a `cd` the hook cannot follow may run in a dirty one.
+lost="cd \"\$(cat $tmp/where)\" &&"
+for run in "checkout ." "checkout -- f" "checkout HEAD f" "checkout sub/f" "checkout f" "checkout gone.ts" \
+  "checkout -f main" "checkout --pathspec-from-file=list" "reset --hard" "reset --hard origin/main" \
+  "clean -fd" "restore f" "restore --staged --worktree f" "restore --source HEAD f" "switch -f main" \
+  "switch --discard-changes main" "-C sub checkout ."; do
+  says "literal path" "$lost git $run" "$tmp/clean"
+done
+for run in "status" "commit -qm x" "add ." "push" "pull --ff-only" "checkout main" "checkout -" "checkout feat/new" \
+  "checkout v1.2.3" "checkout -b new main" "checkout --detach main" "checkout main --" "checkout --theirs f" \
+  "checkout main 2>&1 | tail -1" "checkout main >/dev/null" \
+  "switch main" "restore --staged f" "reset --soft HEAD~1" "reset f" "clean -nd" "stash list" \
+  "-C $tmp/clean checkout ."; do
+  check allowed "$lost git $run" "$tmp/clean"
+done
+check blocked "cd -; git checkout ." "$tmp/clean"
+check blocked "$lost git -C $real checkout ." "$tmp/clean"
+check allowed "cd $tmp/clean && git checkout ." /
+
 # The stash stack belongs to the repo, whose worktree may be scratch when the repo is not.
 check allowed "git stash drop" "$TMPDIR/clone"
 check blocked "git stash drop" "$TMPDIR/wt"
@@ -378,6 +397,12 @@ check blocked "git worktree remove $TMPDIR/gone2; git worktree remove --force go
 check blocked "git -C $real worktree prune; git worktree remove --force gone2" "$real"
 check blocked "for i in 1 2; do git worktree remove --force gone2; done" "$real"
 check allowed "git worktree list; git worktree remove --force gone2" "$real"
+# An alias, a script or a substitution may have removed the worktree the name found.
+says "absolute path" "git wt-rm $TMPDIR/gone2; git worktree remove --force gone2" "$real"
+says "absolute path" "make clean && git worktree remove --force gone2" "$real"
+check blocked "git worktree prune; git worktree remove --force gone2" "$real"
+check blocked "git worktree remove --force gone2 2>\"\$(git wt-rm $TMPDIR/gone2)\"" "$real"
+check allowed "make clean && git worktree remove --force $TMPDIR/gone2" "$real"
 check allowed "git worktree remove $tmp/side/gone; git worktree remove --force $TMPDIR/gone2" "$real"
 check blocked "git worktree remove $tmp/side/gone; git worktree remove --force $tmp/clean" "$real"
 rm "$real/gone" "$real/gone2"
@@ -401,8 +426,8 @@ check blocked "set -e; T=\$(mktemp -d); read -r T <$tmp/where; cd \$T; git commi
 check blocked "set -e; T=\$(mktemp -d); cd \$T/../x; git commit -nm x" "$real"
 check blocked "set -e; T=\$(mktemp -d $real/XXXX); cd \$T; git commit -nm x" "$real"
 check blocked "set -e; T=\$(mktemp -d); ln -s $real \$T/p; cd \$T/p; git commit -nm x" "$real"
-says "judged in $real," "cd \$(cat $tmp/where); git commit -nm x" "$real"
-says "judged in $real/sub," "cd \$(cat $tmp/where); git -C sub commit -nm x" "$real"
+says "literal path" "cd \$(cat $tmp/where); git commit -nm x" "$real"
+says "literal path" "cd \$(cat $tmp/where); git -C sub commit -nm x" "$real"
 
 # T3's PR tools: the same check, on the MCP tool's own arguments.
 # tcheck <blocked|allowed> <tool name> <tool_input JSON> [cwd]
