@@ -30,7 +30,7 @@ Done when every project is in or out with a reason and the user has agreed to th
 
 ## 2. Fix the shared parts
 
-Write `/tmp/fan-out-<slug>/notes.md`, outside every repo:
+Write `~/.local/state/fan-out/<slug>/notes.md`, outside every repo:
 
 - the change, and the PR or issue it comes from;
 - one section per **in** project: what that project must do, and its merge order (step 5);
@@ -67,7 +67,7 @@ top-level thread: `t3_thread_launch` with
 - `message`: pointers only:
 
 ```
-Notes: /tmp/fan-out-<slug>/notes.md (read it first; its shared names are exact)
+Notes: ~/.local/state/fan-out/<slug>/notes.md (read it first; its shared names are exact)
 Your part: § <project>
 Run the `implement` skill, then commit, push, open your PR and babysit it.
 Once the PR is open or you are blocked, return {pr, validation} with `t3_submit_output`.

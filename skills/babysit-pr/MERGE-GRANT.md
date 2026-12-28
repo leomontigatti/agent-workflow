@@ -9,7 +9,7 @@ condition. Any other PR, and one you doubt, ends at READY for the user.
 
 ## Kinds
 
-- **Docs**: it changes only files under `docs/`.
+- **Docs**: it changes only files under `docs/` and the root `README.md`.
 - **The dependency update** the project's dependency-update doc describes, inside the limits that
   doc and `AGENTS.md` put on its merge. It never holds a major: a higher first number, or, on
   `0.x`, a higher second one.
