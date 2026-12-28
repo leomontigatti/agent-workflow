@@ -82,8 +82,17 @@ while it times out; take `output` whenever it is there, a timed-out result inclu
 drops the wakes still pending, so a turn that starts with no wake (the user wrote, or the session
 resumed) first reads the probe and every launched child, then goes on from what they show.
 
+**A child stopped at a usage limit is waiting, not failed.** When a child ends `failed` with no
+output, `t3_thread_read` it: `lastErrorClass: "usage_limit"` means its provider cut it off, until
+`usageLimitResetAt`. Replace nothing and launch no next child before then: it would meet the same
+limit. T3 can continue the child at the reset (Settings → Threads → Resume after usage limits) but
+wakes nobody when it does, so `schedule_task` one wake on this thread, `{type: "once", runAt: <30
+minutes after the reset>}`, to read the launched children again. A child still `failed` on that
+wake was not continued: `t3_thread_send` it "Continue where you left off." With no reset time, or
+another class, report the child and its reason to the user.
+
 Invoking this skill and agreeing to the step 1 list is the user's whole go-ahead for these
-threads: launch every **in** project without asking again. Each child opens and babysits its
+threads, and for that wake: launch every **in** project without asking again. Each child opens and babysits its
 own PR, and merges it itself unless its message holds the merge
 ([THREADS.md](../implement/THREADS.md), "A launched thread reports to its own inbox").
 Record each child's `threadId` and `link` in the notes file. When `t3_thread_group` is listed
@@ -98,7 +107,8 @@ source for a child's PR. Report one row per **in** project:
 | Project | Thread | PR | State |
 | ------- | ------ | -- | ----- |
 
-with the thread's `link` verbatim, and name every child that has not opened its PR yet. Each
+with the thread's `link` verbatim, and name every child that has not opened its PR yet; one stopped
+at a usage limit reads `waiting until <reset time>`. Each
 child's wake runs this step again, and so does a message from the user. When the user
 hands the coordinator a merge that is theirs, follow THREADS.md's launcher rule for each PR.
 

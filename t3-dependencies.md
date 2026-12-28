@@ -1038,6 +1038,467 @@ T3 source paths below are in pingdotgg/t3code.
 - **Breaks if:** the tool keeps its name but changes its input; fan-out skips the step whenever
   the tool is not listed, so Labs turning it off breaks nothing.
 
+### thread-read-error-class
+
+- **Relies on:** `t3_thread_read` returns `lastErrorClass` (`usage_limit`, or `provider_error`,
+  `transport_error`, `permission_error`, `validation_error`, `unknown`) and `usageLimitResetAt` for
+  a thread whose last run failed, and leaves each out otherwise (pingdotgg/t3code#65497,
+  0.1.19-nightly.20261227.6898; `OrchestratorMcpThreadDetail` in
+  `packages/contracts/src/orchestratorMcp.ts`). At the reset T3 sends the thread "Continue where you
+  left off." only with `autoResumeLimitedThreads` on (off by default, on on this laptop;
+  `apps/server/src/orchestration-v2/usageLimitRecovery.ts`), and retries a refused one after 2, 5
+  and 15 minutes, which the wake 30 minutes after the reset leaves room for. `notifyOnCompletion` sends its one
+  message when the limit ends the first run and follows no continuation after it
+  (`apps/server/src/mcp/LaunchNotices.ts`), so the coordinator schedules its own wake. Read in the
+  source; not yet met on a real limit.
+- **Used by:** `skills/fan-out/SKILL.md` §§ 3 and 4
+- **Breaks if:** either field or the `usage_limit` value is renamed; a limited child then reads as a
+  real failure. If the launch notice starts following the continuation, the scheduled wake can go.
+
+### labs-workflows
+
+- **Relies on:** T3 Labs → Workflows is on (`workflowsEnabled`, off by default) and runs every
+  `.ts` file in `~/.t3/workflows` (`docs/user/workflows.md`; T3's own `t3-workflows` skill documents
+  the API). `install.sh` links each skill's `workflow.ts` there: `t3-update-review` (Mondays from
+  10:00), `upstream-review` and `test-audit` (from 11:00). stack's `weekly-update.ts`, linked from
+  its main checkout, updates the dependencies of stack, ringmaster, clockwerk, mirana and
+  underthing. The three here share [`lib/weekly.ts`](lib/weekly.ts), which relies on:
+  - `every("1 hour")` firing after the laptop sleeps, downtime collapsed into one run. `daily` skips
+    a slot missed by more than 10 minutes, as a `fixed_time` scheduled task does. The `claim` step
+    lets one tick a week through, in a `store.transaction` on `<name>/claimed-week`, and `skip`
+    keeps the others out of run lists.
+  - a relative import resolving from the linked file's real path, and an edited import
+    loading with the workflow (`reloadImports` in `apps/server/src/workflows/WorkflowRuntime.ts`).
+    T3 watches the folder, not what its links point at, so a release reaches a linked file at the
+    next rescan or restart;
+    Node built-ins import normally, which is how the gate scripts run.
+  - an `agent` step in a fresh worktree from `origin/main`, waiting across turns with `quiet`, whose
+    `returns` it submits with `t3_submit_output`. A review that dies, times out or gives no result
+    pauses its run under Needs you, resumed by hand; one that could not start (no network after a
+    wake) is tried again after 5, 20 and 80 minutes. A paused run gives its `concurrency` place back
+    (`placesFreed` in `WorkflowEngine.ts`), so it holds up no later week.
+  - the T3 gate reading `t3 --version` as `t3 vX.Y.Z`.
+
+  A run's agent thread is hidden from the sidebar: the PR and `t3 workflow show <run>` carry the
+  report. The two reviews were `fixed_time` scheduled tasks until 2026-12-28, which lost a week the
+  laptop slept through and recorded `succeeded` for a run with no report.
+- **Used by:** `skills/t3-update-review/SKILL.md`, `skills/upstream-review/SKILL.md` and
+  `skills/test-audit/SKILL.md` § Cadence, with the `workflow.ts` beside each; `lib/weekly.ts`;
+  `install.sh`
+- **Breaks if:** Labs workflows are turned off or removed, an `every` tick stops firing after a
+  sleep, a workflow file reached through a link stops loading or stops importing from its real path,
+  a paused run keeps its `concurrency` place, or a member `lib/weekly.ts` takes from `T3` is renamed.
+  The weekly reviews then stop, and nothing else says so.
+
+## Watching
+
+### t3json-manual-import
+
+- **Workaround:** T3 runs no setup, in a thread's worktree or an implementer's checkout, until its
+  own copy of a project's scripts holds `t3.json`'s, and a `t3.json` change reaches that copy only
+  through an import. Each session checks the copy with `t3_project_read` and writes `t3.json`'s
+  scripts into it with `t3_project_update` when it lacks the setup or its command differs; with
+  folded project settings that write reaches new threads since pingdotgg/t3code#42128
+  (0.1.12-nightly.20261124.5204; used for four projects on 2026-12-07, after a fresh install ran
+  without setup unnoticed). The app's import (project settings → Actions → Import from t3.json)
+  does the same.
+- **Used by:** `skills/implement/THREADS.md` ("Check the install first"); `agents/implementer.md`
+  step 1 (reports `blocked` when the setup did not run)
+- **Would improve if:** T3 reads `runOnWorktreeCreate` from the checked-in `t3.json` without an
+  import (`setupProjectScript` in `packages/shared/src/projectScripts.ts` sees only imported
+  scripts).
+- **Watch:** pingdotgg/t3code#5063 (closed 2026-08-15, yet the runner still reads only imported
+  scripts)
+
+### storage-cleanup-stack-layers
+
+- **Workaround:** none: a worktree whose PR merged into
+  another PR's branch stays until the user removes it, since T3 counts only merges into the
+  default branch (`storageCleanupPullRequestMerged`).
+- **Used by:** nothing; kept to see when T3 closes the gap
+- **Would improve if:** T3's merged-worktree cleanup accepts a PR merged into a stack parent.
+- **Watch:** pingdotgg/t3code discussions/24108 (open; posted 2026-10-23 after #14758 closed
+  `not_planned` with feature requests sent to Ideas); `storageCleanupPullRequestMerged` in
+  `apps/server/src/storageCleanup.ts` (its `baseRef === defaultBranch` condition)
+
+### storage-cleanup-orphan-folders
+
+- **Workaround:** none: a folder in T3's managed folder
+  that no thread uses stays until the user removes it. T3 lists such folders, with
+  their sizes, under Settings → Maintenance → Last run (pingdotgg/t3code#19749), but never removes
+  them, and the report has no MCP tool. `t3_worktree_list` cannot find them either: it lists
+  git's branch refs and the checkout each one is in, with no thread and no detached worktree
+  (seen on 2026-10-17), so an orphan on a branch is listed like any other. An orphan is a folder
+  no live thread's `worktreePath` (from `t3_thread_read`) names. Since pingdotgg/t3code#25883
+  (0.1.8-nightly.20261108.4353) the report also finds a project worktree nested deeper in a plain
+  folder (`<repo>/replay/<n>`), from each project's `git worktree list`, and lists it as "No thread
+  uses this worktree" instead of listing its holding folder; still not removed.
+- **Used by:** nothing; kept to see when T3 closes the gap
+- **Would improve if:** T3's cleanup removes an orphan folder by the same rules as a thread's
+  worktree, or offers it to the user to remove.
+- **Watch:** `apps/server/src/storageCleanup.ts`; no upstream issue found yet
+
+### worktree-remove-hook
+
+- **Workaround:** none: a project's per-worktree
+  resources (a database) outlive the worktree, because T3 runs no script when it removes one:
+  `t3.json` has `runOnWorktreeCreate` and `runOnSettle`, and nothing on removal for a
+  single-repository project.
+- **Used by:** nothing; kept to see when T3 closes the gap
+- **Would improve if:** `t3.json` gains a script T3 runs in or for a worktree it is about to
+  remove, in a single-repository project; then each project moves its teardown there.
+- **Watch:** `packages/contracts/src/t3ProjectFile.ts`; pingdotgg/t3code#35925 added
+  `worktreeLayout.remove`, but only for "a project tracking several repositories", and it
+  replaces T3's own removal there, so it does not meet the condition
+
+### pr-watch-unreported-checks
+
+- **Workaround:** `babysit-pr` reads the round on every wake and treats a required check not
+  reported yet, a check still running or `mergeStateStatus` `UNKNOWN` as not ready. In T3 it ends
+  the turn on the watch and waits on nothing else, as T3's runtime instructions require: "For PR
+  waits, no sleep, loops, gh --watch, Monitor or ScheduleWakeup" (`runtimeInstructions.ts`;
+  unscoped since pingdotgg/t3code#24850, scoped to PRs by pingdotgg/t3code#26681,
+  0.1.6-nightly.20261031.3969). Where no wake will come it acts on the wake it has: a red check
+  or an open finding goes to triage at once, so one push may not answer a whole round, and a
+  required check unreported once every other check has finished is reported as BLOCKED. One gap
+  stays: a required check that never reports while another still runs ends the turn, and no wake
+  follows. That gap, and a wake the watch misses outright (rubens #79 and en-escena #1752, seen
+  2026-11-02 and 2026-11-03: every check passed and no wake came), are covered by a one-time
+  `schedule_task` (`{type: "once", runAt}`, bound to the thread by default), the **backstop**:
+  `babysit-pr` makes one per PR on its first wait and moves it 20 minutes out (`schedule_task`
+  with its `scheduledTaskId`, found again with `list_scheduled_tasks` by its title, `Backstop PR #<n>` (the list leaves out
+  prompts since #52386), when the
+  session lost the id) before each later turn it ends on the watch; its run re-reads the
+  round (rubens #220, 2026-11-09: the watch missed a wake and the backstop's run merged it).
+  Since pingdotgg/t3code#37991 and #38463 (0.1.11-nightly.20261117.4838, 20261118.4877) T3
+  deletes a backstop once its run completes at or after its `runAt`; then `schedule_task` with
+  its `scheduledTaskId`, and `delete_scheduled_task`, fail with `task_not_found` ("Scheduled task
+  <id> was not found.", `loadScheduledTask` in `OrchestratorMcpService.ts`), and `babysit-pr`
+  § 2 still says to move it "even after it has run". Until that build T3
+  never removed it by itself: a `once` task that ran stayed listed with `nextRunAt` null
+  (`nextRunAfterRun`; `nextScheduledRunAt` in `apps/server/src/scheduledTasks/Schedule.ts`),
+  `enabled: false` keeps the row, and `ScheduledTaskService.deleteForThread`
+  (`apps/server/src/scheduledTasks/ScheduledTaskService.ts`) runs only when its thread is deleted
+  (`apps/server/src/orchestration-v2/ThreadDeletion.ts`, through the `scheduled-tasks.cleanup`
+  effect and `ResourceCleanupService.cleanupScheduledTasks`), never when it is settled or
+  archived. So `babysit-pr` § 5 deletes it with `delete_scheduled_task`; nothing sweeps one left
+  behind (over 14 days to 2026-11-12, 4 of 59 babysat sessions only disabled
+  it, 4 more left it, and one thread made 7 by scheduling on every wait). Until
+  pingdotgg/t3code#29450 (0.1.7-nightly.20261103.4106) a watch stopped for good after eight failed
+  host reads, so a network outage ended it silently; it now keeps reading through `failed` host
+  errors. That may explain the missed wakes above (not checked against their logs); the one-time
+  re-read stays for the never-reporting check. pingdotgg/t3code#37741 (0.1.10-nightly.20261116.4800) is a likely cause of the missed wakes above (every check passed, no wake): a pass before the watch's first sweep was taken as its baseline. A watch now reads at once; the backstop stays for the never-reporting check. Outside T3 the background
+  `gh pr checks --watch` loop stays. Chosen by the user on 2026-11-01.
+- **Used by:** `skills/babysit-pr/SKILL.md` § 2 (the T3 and outside-T3 waits and the state table)
+  and § 5 (deleting the backstop)
+- **Would improve if:** `watch_pull_request` wakes the thread when a required check has not
+  reported, and once every check has finished rather than only on a failure or on all required
+  checks passing; then those two cases need no handling of their own. It would also improve if
+  T3 deletes a `once` task after it runs, or deletes a thread's bound tasks when the thread is
+  settled or archived; then the § 5 delete is not needed.
+  Deletion after a completed run is met (above); a backstop whose run failed or was stopped, one
+  disabled before it ran, and one still due on a settled or archived thread are still left.
+- **Partly met in:** 0.1.3-nightly.20261023.3566. T3 now wakes once the other checks finish after
+  the required ones passed early (pingdotgg/t3code#23904), and once when a GitHub head has had no
+  checks for 15 minutes or more (pingdotgg/t3code#23863; on time since #25437). Still no wake
+  while a required check has not reported and others have, nor when the rest finish after a red
+  check woke the thread. Since pingdotgg/t3code#34624 (0.1.10-nightly.20261112.4564) a workflow run
+  still queued with no jobs counts as pending, so a skipped advisory check no longer wakes "checks
+  passed" before CI starts; a required check GitHub has not created yet was PR #28200's (closed unmerged 2026-12-28; #67143 below).
+  Partly met again in pingdotgg/t3code#39596: a watch wakes once every check has finished
+  ("Every check has finished…: N passed, M still failing", `checks-finished` in
+  `pullRequestWatch.ts`), so the rest finishing after a red check now wakes the thread, and
+  `babysit-pr` § 2 no longer gives that as its reason to triage at once (2026-12-07). Since
+  #40866 a watch whose checks already pass says so in its result (`pr-watch-is-native`), which
+  closes the baseline gap the backstop covered. A required check that never reports while
+  another runs still wakes nothing, so the backstop stays.
+  Partly met again in pingdotgg/t3code#67143 (merged 2026-12-27, in 0.1.19-nightly.20261227.6898;
+  reviewed 2026-12-28): on an open github.com PR, each required check of the base's protection
+  or rulesets that no reported check carries (on the test merge commit when it has a status,
+  else the head) is added once as pending and required
+  ("Waiting for this required check to report a status."), in `pull_request_read`, linked
+  summaries and the watch, so a passed wake no longer comes before an aggregate `needs:` job
+  exists. The watch's passed and finished wakes both wait while it is pending, so a required
+  check that never reports now wakes nothing even once every other check has finished:
+  `babysit-pr` § 2's "other checks finished and a required one unreported" row is reached only
+  through the backstop. The backstop stays. Since pingdotgg/t3code#64804 the `schedule_task`
+  description opens "Only if the user asks to schedule; to watch and report back, wait in this
+  session", which an agent may read against the backstop the user chose on 2026-11-01
+  (proposed: `babysit-pr` § 2 says so).
+- **Watch:** pingdotgg/t3code#28200 (closed unmerged 2026-12-28, superseded by #67143); discussions/18047 (open); discussions/23245 (open; #16924, converted
+  2026-10-22); #17831 (closed without merging on 2026-10-14)
+
+### pr-watch-behind-base
+
+- **Workaround:** `babysit-pr` sees `BEHIND` only when it reads the round on another wake, then
+  updates once (§ 4b). A PR handed back READY that falls behind later is the user's to update, or
+  the launcher's when it holds the merge.
+- **Used by:** `skills/babysit-pr/SKILL.md` § 2 (the `BEHIND` row) and § 4b
+- **Would improve if:** `watch_pull_request` wakes the thread when the PR's merge state becomes
+  `BEHIND`.
+- **Partly built in:** 0.1.10-nightly.20261115.4723 (pingdotgg/t3code#30312): a watch wakes with
+  "The branch requires a rebase onto <base>." when the PR's snapshot carries `rebaseRequired`
+  (`needs-rebase` in `apps/server/src/orchestration-v2/pullRequestWatch.ts`). Only the GitLab
+  adapter sets it (`detailed_merge_status: need_rebase`); GitHub leaves it absent, so a GitHub
+  `BEHIND` still wakes nothing. A GitHub adapter setting the same field meets this entry.
+- **Watch:** pingdotgg/t3code discussions/18047, the same proposal as `pr-watch-unreported-checks`
+
+### pr-watch-unresolved-threads
+
+- **Workaround:** `babysit-pr` reads the round itself before the first `watch_pull_request` call
+  and on every wake: unresolved threads, review-body findings and red checks.
+- **Used by:** `skills/babysit-pr/SKILL.md` § 2
+- **Would improve if:** `watch_pull_request` wakes on unresolved review threads that the branch's
+  resolution rules hold open.
+- **Watch:** pingdotgg/t3code discussions/23305 (open; #17703, converted 2026-10-22)
+
+### remote-child-files
+
+- **Workaround:** a reply's image renders from a path on the machine the thread runs on. A child
+  delegated to a linked environment (`target.environmentId`) saves its captures on that machine,
+  so the same path shows "Image unavailable" in the parent's thread (rubens #105's browser check
+  on 2026-11-03). The parent copies each file to its own machine first, with the access the
+  user's instructions give for that machine, and lists the path when it has none. No T3 tool
+  reads or moves a file between environments (0.1.7-nightly.20261103.4138):
+  `t3_attachment_prepare_upload` uploads to the caller's own server, and
+  `t3_thread_send_attachments` sends to a thread there.
+- **Used by:** `skills/implement/FINISH.md` § 7
+- **Would improve if:** T3 renders a remote child's file in the parent's thread, or a tool fetches a
+  file from a linked environment; then the copy step goes away.
+- **Watch:** no upstream issue yet; check each update's MCP tool list for a cross-environment file
+  tool
+
+### preview-tools-verification
+
+- **Workaround:** projects drove UI verification with a browser CLI (`playwright-cli`) because
+  T3's preview screenshots blurred mid-animation, the viewport resized itself and clicks failed
+  when a menu closed in between. On trial since 2026-10-15: in a T3 thread, `implement` step 4
+  drives with the preview tools (`skills/implement/PREVIEW.md`), and the final report notes where
+  they fell short. en-escena's probe on 2026-10-16 found the three old faults gone (no viewport
+  drift in 10 reads, 6 of 6 menu clicks landed, no capture caught mid-transition) and two
+  capture faults in their place, both from one cause. `preview_snapshot` caps the PNG at
+  1280 px wide (`MAX_SCREENSHOT_WIDTH`, hardcoded, no option), so any viewport wider than
+  640 CSS px is captured through a scaled CDP clip: a 1440 design width comes out shrunk, and a
+  `backdrop-filter` blur renders as mirrored tiles of the page's top-left corner (checked
+  2026-10-17: tiled at the default 1280×800, correct at 640×400). So a project whose dialogs blur
+  their backdrop, or whose design width is over 1280, takes its images with its browser CLI (its
+  `verification.md` § Evidence says so). Recordings capture unscaled: a frame from one is
+  full-size (2×) and renders the blur correctly, but extracting it needs an MP4 decoder (no
+  system `ffmpeg`; Playwright's bundled one reads no MP4) and is lossy, so the browser CLI stays.
+  The tools need "Agent browser access" on in Settings and, on Ubuntu 23.10+, a one-time
+  `sudo t3 browser setup`; both were missing until 2026-10-16, so no thread used them before.
+  Rubens' PRD #16 run on 2026-10-27 (desktop 0.1.4-nightly.20261027.3783) met three faults,
+  each worked around in `PREVIEW.md`: a tab the preview pane does not show runs no
+  `requestAnimationFrame`, so clicks time out waiting for stable frames (with `open: true` too);
+  after `preview_resize` to 1440×900 the response always said 1280x800 and the page laid out at
+  either width; and mid-session captures came out blurred on a page with no CSS filters, where
+  `playwright-cli` took the same screens sharp at 1440×900. pingdotgg/t3code#22877
+  (0.1.4-nightly.20261027.3796) may explain the resize fault: when the desktop attached its page
+  more than 10 s late, the agent drove a headless page while the panel showed another; now the
+  panel streams the server's page. Rubens' drives on 2026-10-27 to 2026-10-29 (PRs #20, #29, #36,
+  #43, #53) answer part of it. The 1280×800 report was the capture cap: Spec 16 later read
+  `innerWidth` 1440 the whole time. One thread still saw the layout flip ("1280 px after a resize
+  to 1440, then 1440 after a resize to 1280", #36), so `preview_resize` is still unsettled. Snapshot
+  timeouts became the blocker. "Later snapshots timed out every time" (#43), and #53 found them
+  "still timing out, even with the tab shown", which leaves the snapshot-paints-a-frame workaround
+  nothing to work with. A fresh tab cleared it once (#20). #36 and #53 took every capture with
+  `playwright-cli`. Smaller gaps, now in `PREVIEW.md` step 4: `type` appends to a filled field;
+  a date input takes only ISO text (the browser's locale is en-US); `press Tab` moves no focus; a
+  loose CSS selector (`main button`) caught the wrong button. Since pingdotgg/t3code#28027
+  (0.1.7-nightly.20261101.4035) `preview_open` also takes the dev-server `target`
+  of `preview_navigate`, which wins over `url`; `PREVIEW.md`'s URL still works. Since
+  pingdotgg/t3code#23489 (0.1.7-nightly.20261103.4119) a timed-out click names its target and
+  says "The click may have happened; check the page before retrying", with whether the target
+  still matches (`namedTargetTimeout` in `ServerBrowserPage.ts`), so some of the trial's lost
+  clicks may have been dispatched clicks whose wait timed out. Since pingdotgg/t3code#60681
+  (reviewed 2026-12-28) it says "Click dispatch is unknown. Check the page before retrying."
+  with how many elements matched after the timeout, `hover` too. A failed `preview_open` no longer
+  leaves a hidden tab (pingdotgg/t3code#29865, #29885). Snapshot capture is unchanged through
+  0.1.8-nightly.20261107.4314 (`ServerBrowserPage.ts` only moved its errors to a tagged class), so
+  no snapshot fault moved. Since pingdotgg/t3code#30306 (same build) the server's headless browser
+  closes after five idle minutes, and the next agent tab starts it cold (about 190 ms); since
+  pingdotgg/t3code#24186 (0.1.8-nightly.20261105.4205) idle agent tabs free a slot when the
+  32-tab limit is full. Since pingdotgg/t3code#28255 (0.1.8-nightly.20261108.4353)
+  `preview_snapshot` with `save: true` also keeps the uncapped capture and writes that to disk;
+  the agent's image stays 1280 px wide, and capture and timing are unchanged. Since
+  pingdotgg/t3code#32861 (0.1.9-nightly.20261110.4478; closes #32848) a fresh desktop tab is
+  announced only once its first page is up: before, 11 of 30 new `about:blank` tabs (16 of 30
+  under load) lost every `preview_wait_for`, locator `preview_act` and `preview_snapshot` for
+  good while `preview_evaluate` still worked, which matches the trial's lost clicks and the
+  agent's turn to `preview_evaluate` from rubens #72 on (not checked against their logs). Since
+  pingdotgg/t3code#23589 (0.1.9-nightly.20261110.4452) a tab the desktop shows reads
+  `visible: true` and is the default for a call without `tabId`; since pingdotgg/t3code#33745
+  (0.1.9-nightly.20261111.4515) a snapshot of a page with a large accessibility tree keeps 2,000
+  characters of `visibleText` instead of none; since pingdotgg/t3code#31925
+  (0.1.9-nightly.20261110.4465) `preview_evaluate` accepts top-level `await`. `t3_preview_close`,
+  `PREVIEW.md` step 7's close, is unchanged. Since pingdotgg/t3code#24829
+  (0.1.10-nightly.20261112.4564; closes #24812) desktop snapshots work again after the CDP relay
+  reconnects. #23936 stays open, so **Retry when** is still not met. In the same builds: a
+  locator that matches several elements is reported as ambiguous, no longer as an invalid
+  selector (#34205); `preview_wait_for` stops at its timeout when the page stops answering
+  (#32846); `preview_open` reports a tab it shows as visible (#26055); a desktop tab detached
+  during setup no longer blocks later tabs (#34252); `preview_evaluate` always returns by value
+  (#22948); and a recording keeps the page's last state (#33931) and stays decodable after a
+  resize (#10495). Since 0.1.6-nightly.20261030.3904
+  the preview browser runs in an agent scope, with the agents' +800 OOM score, low CPU weight and
+  memory limits (pingdotgg/t3code#27239, #27176): "under agent memory pressure the preview
+  browser is throttled too". Whether that bears on the snapshot timeouts is untested; a preview
+  run's notes on memory pressure would settle it.
+  Recordings are made with `preview_recording_start` and `preview_recording_stop`
+  (`skills/implement/PREVIEW.md` step 6; en-escena's and pcp's `docs/agents/verification.md`).
+- **Used by:** `skills/implement/PREVIEW.md`; `skills/implement/CHECK.md` § 4; `contract.md`
+  (the `verification.md` row)
+- **Would improve if:** both hold, in the installed T3: a snapshot renders `backdrop-filter`
+  correctly at a desktop viewport (pingdotgg/t3code#20899), and it saves at the viewport's size
+  or the user accepts images 1280 px wide; and Rubens' three faults are gone (a hidden tab draws
+  frames, `preview_resize` holds and reports the width the page gets, captures stay sharp). A fix to #20899 alone leaves this entry
+  **watching** while the cap stands; ask the user about the 1280 px images. **Ready** only once
+  en-escena's dialog probe passes (`/administracion/resultados`, Acciones → Descargar,
+  1440×900). Adoption is then two steps: first each project's § Evidence
+  takes its images with `preview_snapshot`, keeping the browser CLI installed; once ten PRs
+  verified that way had no lost click, each `verification.md` drops the browser CLI and its
+  install, and this entry is resolved.
+- **Partly met in:** 0.1.3-nightly.20261026.3717. pingdotgg/t3code#24618 (closes #20899)
+  captures at full scale and shrinks the finished PNG in the page, since Chromium "mirrors the
+  top-left of the page into a `backdrop-filter` in any capture it shrinks"
+  (`shrinkPng` in `ServerBrowserPage.ts`). The 1280 px cap stands (`MAX_SCREENSHOT_WIDTH`), so
+  en-escena's dialog probe remains: the user accepted images 1280 px wide on 2026-10-26. The same build's injected
+  instructions add a hurdle (pingdotgg/t3code#24850): "Never use `preview_*` to verify or show
+  your own edit, even a frontend edit ... Use them only when the current request asks for browser
+  work", and the browser section dropped its exception for "a skill or documented repository
+  workflow that names one". Since 2026-10-26 `PREVIEW.md` says why its use is asked for: step 4
+  and the project's `verification.md` require the drive. Since pingdotgg/t3code#26503
+  (0.1.6-nightly.20261031.3969) the rule reads "Never use `preview_*` unasked to verify or show your own
+  edit. Use them when the current request asks for browser work, including recording edits", the
+  reading `PREVIEW.md` already gives it.
+- **Probe:** passed 2026-10-26 in en-escena (`/administracion/resultados`, Acciones → Descargar
+  resultados, 1440×900, demo data): the `preview_snapshot` capture, saved at 1280×800, shows the
+  dialog's `backdrop-filter: blur(4px)` as an even blur with no tiles, matching a `playwright-cli`
+  reference at 1440×900, and the dialog is legible. No capture mid-animation, no viewport drift.
+  Faults seen: a role-locator click timed out twice on a visible button ("Ingresar", "Acciones")
+  where an `aria-ref` or coordinate click worked; a background tab (`open: false`) drew no focus
+  ring; `preview_resize` reports the capture size (1280×800), not the page's.
+- **Tools renamed:** since 0.1.3-nightly.20261027.3748 one `preview_act` tool takes `action`
+  (`click`, `type`, `hover`, `select`, `drag`, `upload`, `press`, `scroll`) and that action's
+  fields, replacing the eight tools of those names (pingdotgg/t3code#25423).
+- **Trial result:** decided by the user on 2026-11-02: the browser CLI clicks and takes the
+  evidence, and `PREVIEW.md` covers a look at a page and a project whose § Drive names no CLI. Step
+  one of **Would improve if** ran from 2026-10-26 and is undone. Counted from T3's store for
+  2026-10-26 to 2026-11-02, every project: 28 of 125 `preview_act` clicks and 23 of 213
+  `preview_snapshot` calls failed. Eleven merged PRs took
+  captures with `preview_snapshot`: rubens #20, #29, #43, #69, #72, #73, #74, #75, #76, #81, #83.
+  None counts toward step two: #20, #29, #43, #69, #72 and #83 lost clicks; #74 and #76 had
+  timed-out snapshots; #75 and #76 report blurred captures; #73 and #81 made no `preview_act` click.
+  From #72 on the agent clicked through `preview_evaluate` instead (61 calls with a JavaScript
+  click, a dispatched event or a `fetch`, #72 to #83), which skips what a real click checks. Clicks
+  failed 23 of 81 times in `open: false` tabs and 3 of 40 in `open: true` ones, unevenly spread
+  across threads; snapshots failed 14 of 131 and 9 of 63, so the tab's state does not explain them.
+- **Retry when:** #23936 and #24812 are fixed, or #25862 merges. Then one real drive with
+  `preview_act` clicks on the current build decides whether step one runs again. A PR counts toward
+  step two only with real `preview_act` clicks, none lost, no timed-out snapshot and sharp captures.
+- **Met in:** 0.1.10-nightly.20261114.4682, for **Retry when**. Since pingdotgg/t3code#32854
+  (0.1.10-nightly.20261113.4630) `preview_resize` waits for a desktop tab to draw and then reports
+  its measured size (or omits `viewport` when it cannot measure), the fault "the response always
+  said 1280x800" above. pingdotgg/t3code#25862 merged
+  2026-11-13 (`fec3b3a227`, in the installed build): a CDP screenshot that gets no frame within
+  3 s fails with "The browser is not producing screenshot frames. For a desktop tab, show or
+  restore the T3 Code window and try again." instead of holding the snapshot
+  (`captureViewport` in `apps/server/src/preview/ServerBrowserPage.ts`). #23936 closed as
+  completed on 2026-11-14 with #24130 (`089318005d`, in the build): a timed-out snapshot now names
+  its real 10 s deadline and the stages still pending (`pendingStages`: metrics, frames, page
+  state, screenshot, accessibility tree). The same diff makes a timed-out click name what
+  Playwright last saw ("Playwright last saw: element is ..."), keeps one deadline across a
+  click's scroll, box and click, retries a scroll whose element the page replaced, and drags in 5
+  steps. Adopting means the one real drive **Retry when** names: a session on a project whose
+  `verification.md` § Drive allows it drives a page with `preview_act` clicks (no
+  `preview_evaluate` clicks) and `preview_snapshot` captures on this build, and the user decides
+  from it whether step one of **Would improve if** runs again. Later builds fix more of the
+  drive's faults: hover and drag fail within their own timeout (pingdotgg/t3code#33550,
+  0.1.10-nightly.20261114.4695), typing after a coordinate click no longer hangs a tab (#32845,
+  20261115.4723), and a `preview_snapshot` without `includeImage` or `save` skips the PNG encode
+  (#30305, 20261115.4723), so a snapshot taken for refs is cheaper.
+- **Watch:** pingdotgg/t3code#23936 (closed 2026-11-14 with #24130); #24812 (closed 2026-11-12 by
+  #24829: snapshots timed out after the CDP relay reconnected); #25862 (merged 2026-11-13: bounds a
+  stalled screenshot capture; it replaced #23515); #24130 (merged 2026-11-14: reports the actual
+  snapshot timeout); #35160 (closed unmerged 2026-12-07: a hidden agent browser keeps painting
+  while the agent drives it); #20899 (the blur, fixed; no issue asks to lift the size
+  cap, and #10141, which tried, closed unmerged); `apps/server/src/preview/ServerBrowserPage.ts`
+  (`MAX_SCREENSHOT_WIDTH`, `captureViewport`); `apps/server/src/mcp/toolkits/preview/tools.ts`;
+  the trial's notes in the final reports of en-escena's and rubens' PRs
+  Since #50365 (0.1.16-nightly.20261211.6055) a repeated `preview_snapshot` of the same tab returns
+  a diff against the previous one, with `full` to get the whole tree.
+- **Retry result** (0.1.10-nightly.20261114.4682, rubens, 2026-11-14): the drive **Retry when**
+  names. Clicks held: 14 of 14 in an `open: false` tab, 13 of 15 in an `open: true` one, both
+  losses stale refs; 23 snapshots, none timed out. Captures fell short: an `open: true` tab's are
+  blurred and upscaled at any size, `fill` included, and the saved size varies (1280×800,
+  1440×900, 1600×1000); in an `open: false` tab `preview_resize` reports 1280×800 while the page
+  lays out at 1440. A full-page snapshot costs about 6k tokens against about 2k for
+  `playwright-cli`, so a flow costs about three times as much, and runs slower.
+- **Decided** by the user on 2026-11-16: the browser CLI drives and takes the evidence wherever
+  § Drive names one, whatever this entry's faults become. The preview tools' job is the live
+  review (`preview-tab-review`). The entry moved from **ready** to **watching**.
+- **Would improve if** (replaces the condition above): captures from an `open: true` tab come out
+  sharp at the size requested, and `preview_resize` reports the page's width in either tab. This
+  now matters only to `PREVIEW.md`'s fallback for a project whose § Drive names no browser CLI
+  (pcp today).
+- **Since 0.1.12** (pingdotgg/t3code#40081): a fixed-size `preview_resize` the desktop never draws
+  fails with "The desktop did not draw the page at the new size. Show or restore the T3 Code
+  window and try again." (`ServerBrowser.ts`), where it used to report a false success; `fill`
+  never fails this way, and `PREVIEW.md` step 2 asks the user or falls back to `fill` since
+  2026-12-07. #39269 resizes a hidden desktop tab at once instead of at the next snapshot, and
+  #45961 sizes a desktop-hosted tab for the client watching it: the `open: false` width fault may
+  be gone, unverified until a drive confirms it.
+
+### ephemeral-environments
+
+- **Workaround:** threads and their agents run on the laptop. The user wants Capy's model inside T3:
+  threads start on an always-on T3 server, and each long task gets a disposable cloud VM. Tried
+  from 2026-11-18 to 2026-11-25 by hand (a coordinator VM, cloud VMs linked and delegated to,
+  a script to create and wake them) and taken down; on 2026-12-08 the user chose to wait for T3
+  rather than build it again. What T3 lacks for it:
+  - A child delegated to a linked machine keeps its transcript there only, so a deleted VM takes
+    it along, and `retro`, which reads `~/.claude/projects` and `~/.codex/sessions` on its own
+    machine, never sees it.
+  - Nothing wakes a stopped VM, and linking a new one and refreshing its sign-ins after a resume
+    is script work.
+  - `delegate_task` over a link refuses `isolation: "worktree"`, so a VM holds one task per repo.
+  - Untested: whether element picking and annotations work on a dev server on another machine,
+    which 0.1.11 tunnels to the desktop app (`docs/user/remote-access.md` § Browser on a remote
+    environment). Prototypes stay on the laptop until that is tried.
+- **Used by:** nothing yet
+- **Would improve if:** T3 creates, stops, resumes and deletes machines through a provider, keeps
+  the transcript of a thread on such a machine on the server that links it, wakes the machine when
+  a thread there continues, and handles the link and sign-ins itself: points 1 to 5 of
+  pingdotgg/t3code#47266. Point 2 alone fixes `retro`.
+- **Watch:** pingdotgg/t3code#47266 (open; filed 2026-12-02 by a maintainer, whose own workflows run
+  each on a Boat VM through a 540-line script). Sandbox-provider PRs #27950, #28238, #33116 and
+  #27122 were closed for lacking maintainer approval (discussion #27949). Outside T3, read
+  2026-12-08: `OmarAlex24/t3-boat-sentinel` (MIT, one maintainer) shows one T3 environment
+  that gives each chat its own Boat VM, keeps an asleep chat readable and renders its previews on
+  the desktop, but it proxies T3's RPC, so a nightly can break it, and needs a Cloudflare Tunnel;
+  exe.dev's t3exe (MIT) is an MCP server that creates a VM, links it, delegates and deletes it
+  after 15 idle minutes. Boat (docs.boat.dev/limits): billed per second, a $20 monthly minimum
+  covering about 555 hours of 4 vCPU / 8 GB, no compute charge while stopped but no pause
+  (memory survives a stop for 10 minutes), disks kept 14 days, 200 starts a day on that plan.
+
+## Ready
+
+None.
+
+## Tools considered`), so `lib/chart.py` computes the height.
+- **Used by:** `lib/chart.py`; `evals/reviewer-recall/README.md`, `evals/ask-triage/README.md`
+- **Breaks if:** `path` or `height` leave the tool, or the theme variables are renamed (the bars
+  lose their colour).
+
+### fan-out-thread-group
+
+- **Relies on:** `t3_thread_group` (pingdotgg/t3code#51000, 0.1.16) puts a thread in a group
+  `{id, name}` shared across projects; it is listed only while Settings → Labs → Thread groups
+  is on, and `t3_thread_launch` takes no group, so each thread is grouped after its launch.
+- **Used by:** `skills/fan-out/SKILL.md` § 3
+- **Breaks if:** the tool keeps its name but changes its input; fan-out skips the step whenever
+  the tool is not listed, so Labs turning it off breaks nothing.
+
 ### labs-workflows
 
 - **Relies on:** T3 Labs → Workflows is on (`workflowsEnabled`, off by default) and runs every
@@ -1499,7 +1960,8 @@ unused. A tool listed here leaves `unused-tools.md`; reopen one by deleting its 
 - `t3_feedback`: T3's injected instructions say when to send it.
 - `t3_mcp_server_update`, `t3_mcp_servers_read`: MCP servers change on the user's request only.
 - `t3_project_clone`, `t3_project_create`, `t3_project_delete`: the user adds projects.
-- `run_scheduled_task_now`: the only scheduled task left is `babysit-pr`'s backstop, which runs itself.
+- `run_scheduled_task_now`: the scheduled tasks left are one-time wakes (`babysit-pr`'s backstop,
+  `fan-out`'s after a usage limit), which run themselves.
 - `t3_queue`, `t3_thread_update`, `t3_thread_configure`: a launch sets the title, model and
   message; nothing reorders or edits a thread after.
 - `t3_theme_read`, `t3_theme_set`: appearance only.
