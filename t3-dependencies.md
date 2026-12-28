@@ -1308,7 +1308,7 @@ In 0.1.18-nightly.20261221.6559 → 0.1.19-nightly.20261227.6898 (reviewed 2026-
   while a required check has not reported and others have, nor when the rest finish after a red
   check woke the thread. Since pingdotgg/t3code#34624 (0.1.10-nightly.20261112.4564) a workflow run
   still queued with no jobs counts as pending, so a skipped advisory check no longer wakes "checks
-  passed" before CI starts; a required check GitHub has not created yet is PR #28200's (open).
+  passed" before CI starts; a required check GitHub has not created yet was PR #28200's (closed unmerged 2026-12-28; #67143 below).
   Partly met again in pingdotgg/t3code#39596: a watch wakes once every check has finished
   ("Every check has finished…: N passed, M still failing", `checks-finished` in
   `pullRequestWatch.ts`), so the rest finishing after a red check now wakes the thread, and
@@ -1318,7 +1318,8 @@ In 0.1.18-nightly.20261221.6559 → 0.1.19-nightly.20261227.6898 (reviewed 2026-
   another runs still wakes nothing, so the backstop stays.
   Partly met again in pingdotgg/t3code#67143 (merged 2026-12-27, in 0.1.19-nightly.20261227.6898;
   reviewed 2026-12-28): on an open github.com PR, each required check of the base's protection
-  or rulesets that no check on the head carries is added once as pending and required
+  or rulesets that no reported check carries (on the test merge commit when it has a status,
+  else the head) is added once as pending and required
   ("Waiting for this required check to report a status."), in `pull_request_read`, linked
   summaries and the watch, so a passed wake no longer comes before an aggregate `needs:` job
   exists. The watch's passed and finished wakes both wait while it is pending, so a required
