@@ -31,7 +31,8 @@ says what to write and what to delete.
 
 `python3 -I ~/.agents/workflow/skills/domain-modeling/scripts/anchors.py` lists every ADR and
 glossary term whose **anchor** has left the code. Run it before relying on either and after
-editing one: each `gone:` line is such a mismatch.
+editing one: each `gone:` line is such a mismatch. A `stale status:` line
+is only a hint that one has shipped: read the code before correcting its status.
 
 ## During the session
 

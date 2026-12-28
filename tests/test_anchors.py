@@ -94,6 +94,45 @@ class Anchors(unittest.TestCase):
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
         self.assertIn("no anchor: docs/adr/0001-no-aws.md", run.stdout)
 
+    def stale(self, header, governs="Governs: `app/channel.py`, `ChannelInbox`", code="class ChannelInbox: pass\n"):
+        """The run and its `stale status:` lines, for one ADR whose anchors are both in the code by default."""
+        self.write("app/channel.py", code)
+        self.write("docs/adr/0010-channel.md", f"# Channel\n\n{header}\n\nOne number each.\n\n{governs}\n")
+        run = self.run_script()
+        return run, [line for line in run.stdout.splitlines() if line.startswith("stale status:")]
+
+    def test_an_adr_not_built_with_every_anchor_in_the_code_is_a_stale_status_and_passes(self):
+        run, stale = self.stale("**Status**: accepted; not built yet. Supersedes ADR-0002.")
+        self.assertEqual(len(stale), 1, run.stdout)
+        self.assertIn("docs/adr/0010-channel.md", stale[0])
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+
+    def test_a_status_kept_on_the_date_line_is_read(self):
+        self.assertEqual(len(self.stale("Date: 2026-12-18. Decided by the owner. Not built yet. Amends")[1]), 1)
+
+    def test_a_status_that_wraps_inside_the_phrase_is_read(self):
+        self.assertEqual(len(self.stale("**Status**: accepted. The rename is done; the move is not\nbuilt yet.")[1]), 1)
+
+    def test_an_adr_not_built_with_one_anchor_missing_is_no_stale_status(self):
+        run, stale = self.stale("**Status**: accepted; not built yet.", code="x = 1\n")
+        self.assertEqual(stale, [])
+        self.assertIn("governs `ChannelInbox`", run.stdout)
+
+    def test_an_adr_not_built_with_no_anchor_to_check_is_no_stale_status(self):
+        self.assertEqual(self.stale("**Status**: accepted; not built yet.", governs="")[1], [])
+        self.assertEqual(self.stale("**Status**: accepted; not built yet.", governs="Governs: the channel")[1], [])
+
+    def test_an_adr_whose_body_says_another_thing_is_not_built_is_no_stale_status(self):
+        self.assertEqual(self.stale("**Status**: accepted; built.\n\nThe billing side is not built yet.")[1], [])
+        self.assertEqual(self.stale("**Status**: accepted; built.\n \t\nThe billing side is not built yet.")[1], [])
+
+    def test_a_date_line_quoted_in_the_body_is_no_stale_status(self):
+        self.assertEqual(self.stale("**Status**: accepted; built.\n\nThe old note read:\n\n"
+                                    "```text\nDate: 2026-12-28. Not built yet.\n```")[1], [])
+
+    def test_a_status_after_the_date_paragraph_is_read(self):
+        self.assertEqual(len(self.stale("Date: 2026-12-18.\n\n**Status**: accepted; not built yet.")[1]), 1)
+
     def test_a_term_is_found_under_another_casing_and_an_untracked_file(self):
         self.write("GLOSSARY.md", "# Shop\n\n**`sale_order`** — ui: \"Pedido\"\nAn order.\n")
         self.write("app/models.py", "class SaleOrder: pass\n")
