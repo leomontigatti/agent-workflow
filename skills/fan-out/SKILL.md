@@ -43,10 +43,8 @@ step 3's, with `clientRequestId` `fan-out-<slug>-<project>-probe`, a message tha
 only: change nothing. Report what you find for § <project> of the notes with
 `t3_submit_output`.", and an `outputSchema` of `{type: "object", required: ["findings",
 "blocked"], properties: {findings: {type: "string"}, blocked: {type: "boolean"}}}`, and
-`notifyOnCompletion: true`; then end your turn. On its wake, take `output` from `t3_thread_wait`
-with `untilOutput: true`, called again while it times out; take `output` whenever it is there, a
-timed-out result included. Add the findings to the notes, then launch every project, the probed
-one too, in step 3.
+`notifyOnCompletion: true`; then end your turn. On its wake, take its `output` as step 3 says.
+Add the findings to the notes, then launch every project, the probed one too, in step 3.
 
 The notes are the single source of truth for what is shared, so the children stay in step. A
 question a child raises about shared wording is answered in the notes, then pointed at.
@@ -76,37 +74,46 @@ Once the PR is open or you are blocked, return {pr, validation} with `t3_submit_
 
 **Count the test runs first.** Every child runs its project's suite on this laptop: start at
 most two that run a full suite or a dev server at once, each next one after one of them has
-returned its output: its validation finished, or it is blocked. Launch, end your turn, and on
-each child's wake take its `output` from `t3_thread_wait` with `untilOutput: true`, called again
-while it times out; take `output` whenever it is there, a timed-out result included. A T3 restart
-drops the wakes still pending, so a turn that starts with no wake (the user wrote, or the session
-resumed) first reads the probe and every launched child, then goes on from what they show.
+returned its output: its validation finished, or it is blocked. Launch, end your turn, and take
+each child's `output` on its wake. A T3 restart drops the wakes still pending,
+so a turn that starts with no wake (the user wrote, or the session resumed) first reads the probe
+and every launched child, then goes on from what they show.
+
+**Taking a child's `output`**: T3 stores it on the run that was asked for it, even when a later turn
+submits it, so record that run's id with the child: the `runId` its launch returned (null: the run
+with `ordinal` 1 in `t3_thread_read`). Call `t3_thread_wait` with that `runId` and
+`untilOutput: true`, again while it times out; take `output` whenever it is there, a timed-out
+result included. Without a `runId` it reads the newest run, which owes nothing once a reviewer's
+report has woken the child.
 
 **A child stopped at a usage limit is waiting, not failed**, the step 2 probe included. When one
 ends `failed` with no output, `t3_thread_read` it: `lastErrorClass: "usage_limit"` means its provider
 cut it off until `usageLimitResetAt`. Replace nothing and launch no next child before then: it would
 meet the same limit. T3 can continue it at the reset (Settings → Threads → Resume after usage limits)
 but wakes nobody when it does, so `schedule_task` a wake on this thread, `{type: "once", runAt: <30
-minutes after the reset>}`. On that wake, call `t3_thread_wait` with `untilOutput: true` once on
-each waiting child: with an `output`, take it and go on. With none, `t3_thread_read` it:
+minutes after the reset>}`. On that wake, `t3_thread_read` each waiting child with `runLimit: 50`.
+While its recorded run is `failed` and a run with the next `ordinal` exists, that run continues it
+and owes the output now: record its id instead. Then call `t3_thread_wait` once as above: with an
+`output`, take it and go on. With none, go by the recorded run:
 
-- it is running, or completed for the first time (it may be waiting on its own reviewers): schedule
-  the next wake 30 minutes out;
+- it is running, or completed for the first time (the child may be waiting on its own reviewers):
+  schedule the next wake 30 minutes out;
 - it is `failed` on a limit whose reset is still ahead: schedule the next wake 30 minutes after that;
 - it is `failed` on a limit whose reset has passed: nothing continued it. `t3_thread_send` it
-  "Continue where you left off." with the `outputSchema` it was launched with, and schedule the next
-  wake 30 minutes out.
+  "Continue where you left off." with the `outputSchema` it was launched with, record the `runId`
+  that returns, and schedule the next wake 30 minutes out.
 
-A child still completed with no `output` on the next wake, a limit with no reset time and any other class go to the
-user with the reason.
+A recorded run still completed with no `output` on the next wake, a limit with no reset time and
+any other class go to the user with the reason.
 
 Invoking this skill and agreeing to the step 1 list is the user's whole go-ahead for these
-threads, and for those wakes: launch every **in** project without asking again. Each child opens and babysits its
-own PR, and merges it itself unless its message holds the merge
+threads, and for those wakes: launch every **in** project without asking again. Each child opens
+and babysits its own PR, and merges it itself unless its message holds the merge
 ([THREADS.md](../implement/THREADS.md), "A launched thread reports to its own inbox").
-Record each child's `threadId` and `link` in the notes file. When `t3_thread_group` is listed
-(Settings → Labs → Thread groups), put this thread and every child in one group, `{id: <a new
-UUID, kept in the notes>, name: "fan-out: <slug>"}`, so the user finds them together.
+Record each child's `threadId`, `link` and recorded run in the notes file. When
+`t3_thread_group` is listed (Settings → Labs → Thread groups), put this thread and every child in
+one group, `{id: <a new UUID, kept in the notes>, name: "fan-out: <slug>"}`, so the user finds
+them together.
 
 ## 4. Track and report
 

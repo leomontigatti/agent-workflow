@@ -985,7 +985,9 @@ T3 source paths below are in pingdotgg/t3code.
 - **Relies on:** `t3_thread_launch` and `t3_thread_send` take an `outputSchema` (a JSON Schema;
   the launch needs a `message`), the child returns its result with `t3_submit_output` (`json`,
   checked against the schema, a rejection saying what did not fit), and `t3_thread_wait` with
-  `untilOutput: true` returns it as `output`, each call holding at most 45 s
+  `untilOutput: true` returns it as `output`, each call holding at most 45 s. A result a later turn
+  submits is stored on the run that was asked for it, and a wait without `runId` reads the newest
+  run, so fan-out passes the `runId` that `t3_thread_launch` or `t3_thread_send` returned
   (pingdotgg/t3code#38874; `packages/contracts/src/orchestratorMcp.ts`,
   `apps/server/src/mcp/toolkits/project/tools.ts`, `thread/tools.ts`). `delegate_task` has no
   `outputSchema`. Since pingdotgg/t3code#53290 (0.1.16-nightly.20261211.6068) a launch with
@@ -1050,7 +1052,9 @@ T3 source paths below are in pingdotgg/t3code.
   and 15 minutes, which the wake 30 minutes after the reset leaves room for. `notifyOnCompletion` sends its one
   message when the limit ends the first run and follows no continuation after it
   (`apps/server/src/mcp/LaunchNotices.ts`), so the coordinator schedules its own wakes.
-  T3's continuation keeps the run's `outputSchema`; a `t3_thread_send` must pass it again. Read in the
+  T3's continuation is a new run that keeps the limited run's `outputSchema`; a `t3_thread_send`
+  must pass it again. `t3_thread_wait` with a `runId` does not follow that continuation, so the
+  coordinator finds it as the next `ordinal` in `recentRuns` (`runLimit`, default 1). Read in the
   source; not yet met on a real limit.
 - **Used by:** `skills/fan-out/SKILL.md` §§ 3 and 4
 - **Breaks if:** either field or the `usage_limit` value is renamed; a limited child then reads as a
