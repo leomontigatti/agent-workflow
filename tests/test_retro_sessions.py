@@ -1,4 +1,4 @@
-"""Tests for skills/retro/scripts/sessions.py: where a retro's window starts."""
+"""Tests for skills/retro/scripts/sessions.py: a retro's window, the sessions in it, and their skeletons."""
 
 import json
 import os
@@ -38,6 +38,24 @@ class Home(unittest.TestCase):
             os.makedirs(path)
             subprocess.run(["git", "init", "-q", path], check=True)
             self.repos[name] = path
+
+    def transcript(self, sid, rows):
+        d = os.path.join(self.home, ".claude/projects/p")
+        os.makedirs(d, exist_ok=True)
+        path = os.path.join(d, sid + ".jsonl")
+        with open(path, "w") as f:
+            f.writelines(json.dumps(r) + "\n" for r in rows)
+        return path
+
+    def script(self, *args):
+        env = dict(os.environ, HOME=self.home)
+        return subprocess.run(["python3", "-I", SCRIPT, *args], env=env, capture_output=True, text=True,
+                              check=True).stdout.splitlines()
+
+    def table(self, repo="rubens"):
+        out = self.script("--repo", self.repos[repo], "--since", "2026-12-01")
+        at = next(i for i, l in enumerate(out) if l.startswith("id\t"))
+        return [dict(zip(out[at].split("\t"), l.split("\t"))) for l in out[at + 1:]]
 
 
 class Window(Home):
@@ -155,20 +173,10 @@ class Skeleton(unittest.TestCase):
 
 
 class SlowColumns(Home):
-    def table(self):
-        env = dict(os.environ, HOME=self.home)
-        out = subprocess.run(["python3", "-I", SCRIPT, "--repo", self.repos["rubens"], "--since", "2026-12-01"],
-                             env=env, capture_output=True, text=True, check=True).stdout.splitlines()
-        at = next(i for i, l in enumerate(out) if l.startswith("id\t"))
-        return [dict(zip(out[at].split("\t"), l.split("\t"))) for l in out[at + 1:]]
-
     def test_the_table_counts_slow_commands_and_their_minutes(self):
         rows = [*shell("a", "pnpm test", "13:00:00", "13:02:00"), *shell("b", "ls", "13:03:00", "13:03:01"),
                 *shell("c", "pnpm build", "13:04:00", "13:05:00")]
-        d = os.path.join(self.home, ".claude/projects/p")
-        os.makedirs(d)
-        with open(os.path.join(d, "s1.jsonl"), "w") as f:
-            f.writelines(json.dumps(dict(r, cwd=self.repos["rubens"])) + "\n" for r in rows)
+        self.transcript("s1", [dict(r, cwd=self.repos["rubens"]) for r in rows])
         [row] = self.table()
         self.assertEqual((row["slow"], row["slow_min"]), ("2", "3.0"))
 
@@ -181,6 +189,74 @@ class SlowColumns(Home):
                 {"type": "session_meta", "timestamp": "2026-12-07T13:00:00Z", "payload": {"cwd": self.repos["rubens"]}}, call, call])
         [row] = self.table()
         self.assertEqual((row["slow"], row["slow_min"]), ("-", "-"))
+
+
+class Worktrees(Home):
+    def setUp(self):
+        super().setUp()
+        self.trees = os.path.join(self.home, "worktrees")
+        for path in self.repos.values():
+            subprocess.run(["git", "-C", path, "-c", "user.name=t", "-c", "user.email=t@example.com",
+                            "commit", "-q", "--allow-empty", "-m", "first"], check=True)
+
+    def worktree(self, repo, path):
+        path = os.path.join(self.trees, path)
+        subprocess.run(["git", "-C", self.repos[repo], "worktree", "add", "-q", "--detach", path], check=True)
+        return path
+
+    def session_in(self, sid, cwd):
+        self.transcript(sid, [dict(r, cwd=cwd) for r in [*shell("a", "ls", "13:00:00", "13:00:01"),
+                                                         *shell("b", "ls", "13:00:02", "13:00:03")]])
+
+    def test_a_folder_shared_with_another_repo_lends_no_sessions(self):
+        self.session_in("stray", self.worktree("rubens", "stray"))
+        self.session_in("own-live", self.worktree("rubens", "rubens/live"))
+        self.session_in("own-gone", os.path.join(self.trees, "rubens/gone"))
+        self.session_in("other-live", self.worktree("infra", "infra/live"))
+        self.session_in("other-gone", os.path.join(self.trees, "infra/gone"))
+        self.assertEqual({r["id"]: r["where"] for r in self.table("rubens")},
+                         {"stray": "live", "own-live": "live", "own-gone": "gone"})
+
+    def test_a_folder_shared_with_another_repos_main_checkout_lends_no_sessions(self):
+        self.session_in("beside", self.worktree("rubens", os.path.join(self.home, "projects/rubens-fix")))
+        self.session_in("other-main", self.repos["infra"])
+        self.assertEqual([r["id"] for r in self.table("rubens")], ["beside"])
+
+
+class Forks(Home):
+    def setUp(self):
+        super().setUp()
+        self.history = [dict(r, uuid=f"m{i}", cwd=self.repos["rubens"]) for i, r in enumerate(
+            [*shell("a", "first", "13:00:00", "13:00:01"), *shell("b", "second", "13:00:02", "13:00:03")])]
+        self.copied = [dict(r, uuid="f" + r["uuid"], forkedFrom={"sessionId": "origin", "messageUuid": r["uuid"]})
+                       for r in self.history]
+        self.own = {"type": "user", "timestamp": "2026-12-07T13:05:00Z", "cwd": self.repos["rubens"],
+                    "message": {"content": "now try the other way"}}
+
+    def test_a_fork_names_its_origin_and_sizes_only_the_turns_it_added(self):
+        self.transcript("origin", self.history)
+        self.transcript("idle", self.copied)
+        went_on = self.transcript("went-on", [*self.copied, self.own])
+        rows = {r["id"]: r for r in self.table()}
+        self.assertEqual({i: r["fork_of"] for i, r in rows.items()}, {"origin": "-", "idle": "origin", "went-on": "origin"})
+        self.assertEqual(rows["idle"]["skeleton_kb"], "0")
+        self.assertGreater(float(rows["origin"]["skeleton_kb"]), 0)
+        self.assertGreater(float(rows["went-on"]["skeleton_kb"]), 0)
+        self.assertEqual(self.script("--skeleton", went_on)[1:], ["5 13:05 USER now try the other way"])
+
+    def test_a_fork_whose_origin_is_gone_keeps_the_history_it_copied(self):
+        path = self.transcript("idle", self.copied)
+        [row] = self.table()
+        self.assertGreater(float(row["skeleton_kb"]), 0)
+        self.assertEqual(len([l for l in self.script("--skeleton", path) if " CALL " in l]), 2)
+
+    def test_a_screenshot_adds_nothing_to_the_skeleton_size(self):
+        plain = shell("a", "shot", "13:00:00", "13:00:01") + shell("b", "ls", "13:00:02", "13:00:03")
+        image = json.loads(json.dumps(plain))
+        image[1]["message"]["content"][0]["content"] = [{"type": "image", "source": {"data": "A" * 15_000}}]
+        for sid, rows in (("plain", plain), ("image", image)):
+            self.transcript(sid, [dict(r, cwd=self.repos["rubens"]) for r in rows])
+        self.assertEqual(len({r["skeleton_kb"] for r in self.table()}), 1)
 
 
 if __name__ == "__main__":
