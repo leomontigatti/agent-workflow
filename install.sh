@@ -101,6 +101,7 @@ hooks_json() {
                             {type: "command", command: ($dir + "/check-install.sh")},
                             {type: "command", command: ($dir + "/report-behind.sh")}]}],
     PreToolUse: [{matcher: "Bash", hooks: [{type: "command", command: ($dir + "/block-pkill-f.sh")},
+                                            {type: "command", command: ($dir + "/block-sleep-poll.sh")},
                                             {type: "command", command: ($dir + "/block-push-default-branch.sh")},
                                             {type: "command", command: ($dir + "/block-no-verify.sh")},
                                             {type: "command", command: ($dir + "/block-destructive-git.sh")},

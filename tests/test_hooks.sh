@@ -1052,6 +1052,35 @@ code=0
 printf 'not json: check' | "$hook" >/dev/null 2>&1 || code=$?
 if [ "$code" -eq 0 ]; then echo "ok   keep-check-exit lets a crash by"; else echo "FAIL keep-check-exit on a crash: exit $code"; fail=1; fi
 
+hook="$repo/hooks/block-sleep-poll.sh"
+task=/tmp/claude-1000/-home-u-work/5e55/tasks/b0a1c2d3e.output
+check blocked "sleep 240; tail -5 /tmp/suite.log"
+check blocked "sleep 240; cat $task; grep -c . /tmp/a.log /tmp/b.log; grep lock /tmp/*.log"
+check blocked "sleep 1m && cat $task | tail -5"
+check blocked "sleep 30; uptime; tail -n 5 /tmp/suite.log"
+check blocked "cd /tmp; date; sleep 60; grep -c ok suite.log"
+check blocked "until grep -q done /tmp/suite.log; do sleep 30; done; tail /tmp/suite.log"
+check blocked "for i in 1 2 3; do sleep 60; tail -3 /tmp/suite.log; done"
+check blocked "sleep 60; tail -5 \$(ls -t /tmp/*.log | head -1)"
+check blocked "git push origin feat/x; sleep 40; cat $task"
+check allowed "echo a; sleep 2; cat /tmp/suite.log"
+check allowed "sleep 29; cat /tmp/suite.log"
+check allowed "cat /tmp/suite.log; sleep 60"
+check allowed "(node server.js > /tmp/dev.log 2>&1 &); sleep 35; tail -5 /tmp/dev.log"
+check allowed "(sleep 60; tail -5 /tmp/suite.log > /tmp/end) &"
+check allowed "sleep 60 & tail -5 /tmp/suite.log"
+check allowed "sleep 60; gh run view 1 --log | grep FAIL | tail -5"
+check allowed "sleep 45; gh run view \$(cat /tmp/run-id) --json status"
+check allowed "sleep 45; id=\$(cat /tmp/run-id); echo \$id"
+check allowed "sleep 60; sed -i s/a/b/ notes.md"
+check allowed $'sleep 60; cat > notes.md <<EOF\nx\nEOF'
+check allowed "echo 'sleep 240; tail -5 /tmp/suite.log'"
+check allowed $'cat > wait.sh <<\'EOF\'\nsleep 240\ntail -5 /tmp/suite.log\nEOF\ncat wait.sh'
+check allowed "sleep \$N; tail -5 /tmp/suite.log"
+code=0
+jq -n '{tool_input: {command: "sleep 240; tail -5 /tmp/suite.log", run_in_background: true}}' | "$hook" >/dev/null 2>&1 || code=$?
+if [ "$code" -eq 0 ]; then echo "ok   block-sleep-poll lets a background call by"; else echo "FAIL block-sleep-poll on a background call: exit $code"; fail=1; fi
+
 hook="$repo/hooks/report-behind.sh"
 git -C "$tmp/work" switch -q main
 git -C "$tmp/work" -c user.email=t@t -c user.name=t commit -q --allow-empty -m ahead
