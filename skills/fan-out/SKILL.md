@@ -87,16 +87,17 @@ ends `failed` with no output, `t3_thread_read` it: `lastErrorClass: "usage_limit
 cut it off until `usageLimitResetAt`. Replace nothing and launch no next child before then: it would
 meet the same limit. T3 can continue it at the reset (Settings → Threads → Resume after usage limits)
 but wakes nobody when it does, so `schedule_task` a wake on this thread, `{type: "once", runAt: <30
-minutes after the reset>}`. On that wake, call `t3_thread_wait` with `untilOutput: true`
-once on each waiting child: with an `output`, take it and go on. With none, `t3_thread_read` it:
+minutes after the reset>}`. On that wake, call `t3_thread_wait` with `untilOutput: true` once on
+each waiting child: with an `output`, take it and go on. With none, `t3_thread_read` it:
 
-- it is running: schedule the next wake 30 minutes out;
+- it is running, or completed for the first time (it may be waiting on its own reviewers): schedule
+  the next wake 30 minutes out;
 - it is `failed` on a limit whose reset is still ahead: schedule the next wake 30 minutes after that;
 - it is `failed` on a limit whose reset has passed: nothing continued it. `t3_thread_send` it
   "Continue where you left off." with the `outputSchema` it was launched with, and schedule the next
   wake 30 minutes out.
 
-A child that completed with no `output`, a limit with no reset time and any other class go to the
+A child still completed with no `output` on the next wake, a limit with no reset time and any other class go to the
 user with the reason.
 
 Invoking this skill and agreeing to the step 1 list is the user's whole go-ahead for these
