@@ -46,6 +46,9 @@ command = tool_input["command"]
 seq = sequence(command)
 if seq is None:
     sys.exit(0)
+# A line break after `|`, `&&` or `||` separates nothing.
+seq = [part for i, part in enumerate(seq)
+       if part[0] or part[1] != "\n" or not i or seq[i - 1][1] not in ("|", "|&", "&&", "||")]
 
 CHECK = re.compile(r"(check|test)")
 RUNNERS = {"pnpm", "npm", "yarn", "bun", "npx", "pnpx", "bunx"}
@@ -111,8 +114,9 @@ def publishes(words):
         rest = words[1:]
         while rest and rest[0].startswith("-"):
             rest = rest[2:] if rest[0] in ("-C", "-c") else rest[1:]
-        dry = "--dry-run" in rest or (rest[:1] == ["push"] and "-n" in rest)
-        return rest[:1] in (["commit"], ["push"]) and not dry
+        if rest[:1] == ["commit"]:
+            return not {"--dry-run", "--short", "--porcelain", "--long"} & set(rest)  # each only previews
+        return rest[:1] == ["push"] and not any(re.match(r"--dry-run$|-[a-z]*n", w) for w in rest)
     return words[:3] in (["gh", "pr", "create"], ["gh", "pr", "merge"])
 
 
@@ -183,7 +187,7 @@ def piped(i):
 def closes_early(words):
     words = bare(words)
     return words[:1] == ["head"] or (words[:1] in (["grep"], ["egrep"], ["rg"]) and any(
-        w in ("--quiet", "--silent") or re.match(r"-[a-zA-Z]*[qm]", w) for w in words[1:]))
+        re.match(r"--(quiet|silent|max-count)|-[a-zA-Z]*[qm]", w) for w in words[1:]))
 
 
 def misread(errexit):
@@ -213,8 +217,6 @@ def untied(i, errexit):
     tied, link = True, "|"
     for k in range(i + 1, len(seq)):
         words, op, scope = seq[k]
-        if not words and not scope and op == "\n":
-            continue  # a line break after an operator, or a blank line
         if link == "||" or scope or blocks[k] or op == "(":
             return False
         if link in (";", "\n", "&"):
@@ -233,6 +235,8 @@ def untied(i, errexit):
 pipefail = errexit = strict = needs = False
 for i, (words, _, scope) in enumerate(seq):
     plain = bare(words)
+    if "--" in plain:
+        plain = plain[:plain.index("--")]
     if plain[:1] == ["set"] and not scope:
         if "pipefail" in plain:
             pipefail = True  # on or off, the caller chose

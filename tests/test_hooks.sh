@@ -785,6 +785,8 @@ alone "pnpm check | tail; echo 'open"
 alone "! git diff | grep -q secret && pnpm check | tail"
 alone "git log | head -3 && pnpm check | tail"
 alone "set -e; git log | head -3; pnpm check | tail"
+alone "git log | grep --max-count=1 x && pnpm check | tail"
+alone $'git log |\n  head -1 && pnpm check | tail'
 exits 1 "git log | head -3; pnpm check | tail"
 exits 1 "(set -o pipefail); pnpm check | tail"
 
@@ -816,15 +818,20 @@ check blocked "set -e; pnpm check | tail && echo ok; git commit -m x"
 check blocked "set -e; set +e; pnpm check | tail; git commit -m x"
 check blocked "(set -e); pnpm check | tail; git commit -m x"
 check allowed "pnpm check | tail; git commit --dry-run"
-check allowed "pnpm check | tail; git push -n"
+check allowed "pnpm check | tail; git push -vn"
+check allowed "pnpm check | tail; git commit --short"
+check allowed "set -e; set -- +e; pnpm check | tail; git commit -m x"
 check blocked "pnpm check | tail; git commit -n -m x"
 
 # The call that committed over a failing check, and the form its refusal asks for, run for real.
 replay() {
-  local before new
+  local before out code=0
   before="$(git -C "$tmp/work" rev-parse HEAD)"
-  if new="$(jq -n --arg c "$1" --arg d "$tmp/work" '{tool_input: {command: $c}, cwd: $d}' | "$hook" 2>/dev/null | jq -r '.hookSpecificOutput.updatedInput.command')" && [ -n "$new" ]; then
-    (cd "$tmp/work" && PATH="$tmp/bin:$PATH" bash -c "$new" >/dev/null 2>&1) || true
+  out="$(jq -n --arg c "$1" --arg d "$tmp/work" '{tool_input: {command: $c}, cwd: $d}' | "$hook" 2>/dev/null)" || code=$?
+  if [ "$code" -ne 2 ]; then
+    out="$(jq -r '.hookSpecificOutput.updatedInput.command' <<<"${out:-null}")"
+    [ "$out" != null ] || out="$1"
+    (cd "$tmp/work" && PATH="$tmp/bin:$PATH" bash -c "$out" >/dev/null 2>&1) || true
   fi
   if [ "$(git -C "$tmp/work" rev-parse HEAD)" = "$before" ]; then echo "ok   no commit: $1"; else echo "FAIL committed: $1"; fail=1; fi
 }
