@@ -44,16 +44,15 @@ code=0
 python3 -I - "$input" "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../lib" <<'PY' || code=$?
 import json, os, re, shutil, subprocess, sys
 sys.path.insert(0, sys.argv[2])
-from place import git_line, scratch, walk, without_redirects
+from place import GIT_VALUED, git_line, scratch, walk, without_redirects
 
 data = json.loads(open(sys.argv[1], encoding="utf-8").read() or "{}")
 command = (data.get("tool_input") or {}).get("command") or ""
 cwd = data.get("cwd") or os.getcwd()
 if not shutil.which("git"):
     sys.exit(0)
-# Options whose value is the next word (or, for a short one, the rest of its cluster): git's own
-# before the subcommand, and the subcommands'.
-GLOBAL_VALUED = {"-c", "--namespace", "--config-env", "--super-prefix"}
+# The subcommands' options whose value is the next word (or, for a short one, the rest of its
+# cluster).
 LONG_VALUED = {"--source", "--orphan", "--conflict", "--create", "--force-create", "--exclude",
                "--pathspec-from-file"}
 SHORT_VALUED = set("sbBcCe")
@@ -218,7 +217,7 @@ def reason(words, place):
             extra[name] = os.path.expanduser(value if eq else (rest[1] if len(rest) > 1 else ""))
             rest = rest[1:] if eq else rest[2:]
             continue
-        rest = rest[2:] if (rest[0] in GLOBAL_VALUED or rest[0] == "-C") else rest[1:]
+        rest = rest[2:] if rest[0] in GIT_VALUED else rest[1:]
     place = place.within(into)
     if extra:
         place = place.pointed(extra.get("--git-dir"), extra.get("--work-tree"))

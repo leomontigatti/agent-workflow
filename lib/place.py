@@ -16,6 +16,8 @@ import subprocess
 
 from commands import ASSIGNMENT, PREFIXES, parts, sequence
 
+# git's own options whose value is the next word.
+GIT_VALUED = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--super-prefix"}
 COMPOUND = {"if", "then", "elif", "else", "for", "while", "until", "do", "case", "select", "{",
             "function"}
 MOVES = {"cd", "pushd", "popd"}
@@ -269,20 +271,26 @@ def _end(place, words, op):
     return place
 
 
+def _before_subcommand(words):
+    """Whether a git command's words end before its subcommand."""
+    i = 1
+    while i < len(words) and words[i].startswith("-"):
+        i += 2 if words[i] in GIT_VALUED else 1
+    return i >= len(words)
+
+
 def _rejoined(items, i, words):
-    """A git command's words with those after each unquoted `$(...)` that names its directory
+    """A git command's words with those after each unquoted `$(...)` in its own options
     (`git -C $(x) checkout .`), which sequence() yields as commands of their own."""
     scope, op = items[i][2], items[i][1]
-    while (words[0] == "git" and op == "(" and words[-1].endswith("$")
-           and (words[-2] in ("-C", "--git-dir", "--work-tree")
-                or re.match("--(?:git-dir|work-tree)=", words[-1]))):
+    while words[0] == "git" and op == "(" and words[-1].endswith("$") and _before_subcommand(words):
         i = next((j for j in range(i + 1, len(items)) if items[j][2] == scope), None)
         if i is None:
             break
         rest, op, _ = items[i]
         words = list(words)
-        if rest and not re.match(r"[a-z]|-", rest[0]):
-            words[-1] += rest[0]  # the rest of the path, as in `$(x)/sub`
+        if rest and items[i - 1][1].glued:
+            words[-1] += rest[0]  # the rest of the word, as in `$(x)/sub`
             rest = rest[1:]
         words += rest
     return words
@@ -324,7 +332,7 @@ def walk(text, cwd):
                 _move(place, raw, words, op, compound, scope)
             elif words[0] in RUNS_TEXT:
                 place.lost, place.fresh = " ".join(words)[:80], False
-            elif raw[0] == "set" and len(raw) > 1 and not scope:
+            elif raw[0] == "set" and len(raw) > 1 and not scope and op != "&":
                 if raw[1].startswith("+"):
                     line.errexit = False
                 elif re.match(r"-[a-z]*e", raw[1]) and place.before in (";", "\n"):
@@ -338,7 +346,7 @@ def walk(text, cwd):
                 place.linked |= {name}
                 if place.before == "&&":
                     place.maybe |= {name}
-                elif line.errexit and after in (";", "\n"):
+                elif line.errexit and not scope and after in (";", "\n"):
                     place.full |= {name}
         line.wrote = line.wrote or not _reads(words)
         line.ticks += sum(w.count("`") for w in raw)

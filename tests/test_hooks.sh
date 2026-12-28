@@ -365,7 +365,8 @@ for at in '-C "$DIR"' '-C $DIR/sub' '-C "$(cat ../where)"' '-C $(cat ../where)' 
   "-C $tmp/clean -C \"\$DIR\"" '-C "$DIR" -C sub' '--git-dir="$DIR/.git"' '--git-dir "$DIR/.git"' \
   '--git-dir=$(cat ../where)/.git' '--work-tree="$DIR"' "--git-dir=$real/.git --work-tree=\$DIR" \
   "--git-dir=\$DIR/.git --work-tree=$tmp/clean" '-c a.b=c -C "$DIR"' \
-  '-C $(cat ../a) -C $(cat ../b)' '-C $(cat ../a)/sub --work-tree=$(cat ../b)'; do
+  '-C $(cat ../a) -C $(cat ../b)' '-C $(cat ../a)/sub --work-tree=$(cat ../b)' \
+  '-C $(cat ../a)repo -C $(cat ../b)' '-C $(cat ../a)"repo"' $'-C $(cat ../a)\\\n' '-c a.b=$(cat ../a) -C "$DIR"'; do
   says "literal path" "DIR=$real; git $at checkout ." "$tmp/clean"
 done
 for run in "checkout -- f" "checkout -f main" "reset --hard" "clean -fd" "restore f" "switch -f main"; do
@@ -382,6 +383,8 @@ check allowed "git -C $tmp/clean checkout ." /
 check blocked "ln -sfn $real $tmp/clean; git -C $tmp/clean checkout ." /
 check allowed "git --git-dir=.git --work-tree=. checkout ." "$tmp/clean"
 git clone -q "$real" "$HOME/dirty" && printf 'b\n' >"$HOME/dirty/f"
+check blocked "git -c a.b=\$(cat ../a) checkout ." "$real"
+check allowed "git -c a.b=\$(cat ../a) status" "$real"
 # shellcheck disable=SC2088
 check blocked "git --git-dir ~/dirty/.git --work-tree ~/dirty checkout ." "$tmp/clean"
 # A folder with the variable's own name does not say where the variable leads.
@@ -402,6 +405,8 @@ check blocked "T=\$(mktemp -d); git -C \"\$T\" checkout ." "$real"
 check blocked "T=\$(mktemp -d); cd \"\$T\" && git checkout ." "$real"
 check blocked "set -e; T=\$(mktemp -d) && make; git -C \"\$T\" checkout ." "$real"
 check blocked "set -e; T=\$(mktemp -d) || true; git -C \"\$T\" checkout ." "$real"
+check blocked "set -e & T=\$(mktemp -d); git -C \"\$T\" checkout ." "$real"
+check blocked "set -e; (T=\$(mktemp -d); git -C \"\$T\" checkout .) || true" "$real"
 check blocked "false && T=\$(mktemp -d); git -C \"\$T\" checkout ." "$real"
 check blocked "(T=\$(mktemp -d)); git -C \"\$T\" checkout ." "$real"
 check blocked "T=\$(mktemp -d) & git -C \"\$T\" checkout ." "$real"
