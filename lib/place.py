@@ -21,7 +21,7 @@ MOVES = {"cd", "pushd", "popd"}
 RUNS_TEXT = {"eval", "source", "."}  # may hold a `cd` of their own
 # Commands that leave every file as it was; any other may write where the hook cannot see.
 READS = {"cd", "pushd", "popd", "ls", "pwd", "true"}
-GIT_READS = {"status", "log", "worktree"}
+WORKTREE_READS = {"list", "prune", "remove"}  # none puts a file in a worktree that stays
 HARMLESS_REDIRECT = re.compile(r"(?:\d*|&)>+(?:/dev/null|&\d)$")
 UNEXPANDED = re.compile(r"[$`*?\[{]")
 REDIRECT = re.compile(r"^(?:\d*|&)[<>][<>&|]*")
@@ -149,7 +149,8 @@ def _reads(raw, words):
     own commands are hidden in a word, and no output sent to a file."""
     if any("`" in w or "$(" in w or ">" in w and not HARMLESS_REDIRECT.match(w) for w in raw):
         return False
-    return not words or words[0] in READS or words[0] == "git" and words[1:2] != [] and words[1] in GIT_READS
+    return (not words or words[0] in READS or words[:2] == ["git", "status"]
+            or words[:2] == ["git", "worktree"] and len(words) > 2 and words[2] in WORKTREE_READS)
 
 
 def _makes_fresh(words, place):
@@ -207,8 +208,8 @@ def _move(place, raw, words, op, compound, scope):
         place.lost = shown
         return
     lost = place.lost if not os.path.isabs(os.path.expanduser(word)) else None
-    # With CDPATH set, a bare name may lead to another folder's.
-    searched = word[:1] not in ("/", "~", ".") and ("CDPATH" in line.text or os.environ.get("CDPATH"))
+    # With CDPATH set, a name that starts with none of `/`, `.` and `..` may lead to another folder's.
+    searched = not re.match(r"/|~|\.\.?(?:/|$)", word) and ("CDPATH" in line.text or os.environ.get("CDPATH"))
     literal_tilde = word.startswith("~") and re.search(r"""["'\\]~""", line.text)
     if (raw[0] not in MOVES or len(args) > 2 or compound or literal_tilde or searched or line.ticks % 2
             or place.before == "||" or line.changed(target, removed=True)):
