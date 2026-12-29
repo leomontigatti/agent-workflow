@@ -215,6 +215,16 @@ class Record(unittest.TestCase):
         v, _ = self.check(body("readback", "- readback (luna): ok"), ["docs/a.md"], later=[("def5678", ["docs/b.md"])])
         self.assertEqual(v, [])
 
+    def test_a_document_in_a_full_area_changed_after_the_review_fails(self):
+        guarded = rules()
+        guarded["full"].append(("checks", re.compile(r"^docs/agents/review\.md$")))
+        record = review.parse_record(body("full", "- standards (sol): ok", "- spec (sol): ok",
+                                          "- correctness (opus): ok", "- correctness (sol): ok"))
+        v, _ = review.check_record(record, ["docs/agents/review.md"],
+                                   [("def5678", ["docs/agents/review.md", "docs/b.md"])], guarded)
+        self.assertEqual(len(v), 1)
+        self.assertIn("def5678 changes docs/agents/review.md after", v[0])
+
     def test_a_rebased_away_review_fails(self):
         v, _ = review.check_record(review.parse_record(body("readback", "- readback (luna): ok")), ["docs/a.md"], None, rules())
         self.assertTrue(any("not on this branch" in x for x in v))

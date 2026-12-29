@@ -34,7 +34,8 @@ The tier comes from the changed paths and the project's `docs/agents/review.md`,
 
 - `full <area>: <regex>`: a changed path that matches sends the diff to the full tier.
 - `quiet: <regex>`: a path that changes no runtime behaviour, beside the defaults below. A diff
-  made only of quiet paths keeps the readback alone.
+  made only of quiet paths keeps the readback alone, and a commit made only of them may follow the
+  reviewed one. A path that also matches a `full` line is not quiet for either.
 
 A `readback+correctness` diff of at most 30 changed lines outside the quiet paths is **small**:
 `tier` says so, and names the correctness axis alone. The record keeps its readback line, as
@@ -123,6 +124,10 @@ def load_rules(root):
 
 def quiet(path, rules):
     return any(p.search(path) for p in rules["quiet"])
+
+
+def in_full_area(path, rules):
+    return any(rx.search(path) for _, rx in rules["full"])
 
 
 def tier_of(paths, rules):
@@ -249,7 +254,7 @@ def check_record(record, changed, later, rules, rebased=None):
                           "record the commit that now holds what was reviewed.")
     else:
         for sha, paths in later:
-            loud = [p for p in paths if not quiet(p, rules)]
+            loud = [p for p in paths if not quiet(p, rules) or in_full_area(p, rules)]
             if loud:
                 violations.append(f"Commit {sha} changes {', '.join(loud)} after the reviewed commit "
                                   f"{record['reviewed']}. Run the fix round on `git diff {record['reviewed']}..HEAD` "
