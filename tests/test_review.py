@@ -349,6 +349,46 @@ class Checkout(unittest.TestCase):
                               cwd=self.work, capture_output=True, text=True, env=self.env)
 
 
+class LaterCommitsAndTheirRules(Checkout):
+    """A commit after the reviewed one is judged by the rules it was reviewed under too."""
+
+    RECORD = body("full", "- standards (sol): ok", "- spec (sol): ok", "- correctness (opus): ok", "- correctness (sol): ok")
+    GUARDED = "```review-paths\nfull checks: ^docs/agents/review\\.md$\n```\n"
+
+    def write(self, path, text):
+        os.makedirs(os.path.dirname(os.path.join(self.work, path)), exist_ok=True)
+        with open(os.path.join(self.work, path), "w") as f:
+            f.write(text)
+        self.git(self.work, "add", path)
+
+    def check(self, reviewed):
+        file = os.path.join(self.tmp, "body.md")
+        with open(file, "w") as f:
+            f.write(self.RECORD.replace("abc1234", reviewed))
+        return self.run_script("check", "--body", file)
+
+    def reviewed(self):
+        self.write("docs/agents/review.md", self.GUARDED)
+        self.git(self.work, "commit", "-q", "-m", "rules")
+        return self.git(self.work, "rev-parse", "--short", "HEAD")
+
+    def test_a_later_commit_cannot_drop_the_line_that_guards_it(self):
+        sha = self.reviewed()
+        self.assertEqual(self.check(sha).returncode, 0)
+        self.write("docs/agents/review.md", "no rules\n")
+        self.git(self.work, "commit", "-q", "-m", "drop")
+        run = self.check(sha)
+        self.assertEqual(run.returncode, 1)
+        self.assertIn("changes docs/agents/review.md after", run.stderr)
+
+    def test_a_later_commit_cannot_call_its_own_code_quiet(self):
+        sha = self.reviewed()
+        self.write("docs/agents/review.md", self.GUARDED.replace("full checks: ^docs/agents/review\\.md$", "quiet: ^src/"))
+        self.write("src/app.py", "x\n")
+        self.git(self.work, "commit", "-q", "-m", "hide")
+        self.assertIn("src/app.py", self.check(sha).stderr)
+
+
 class TierCommand(Checkout):
     """`tier [base]`: the tier of the branch, from the command line."""
 

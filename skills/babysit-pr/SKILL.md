@@ -159,7 +159,7 @@ before the last `##[error]` line.
 
 1. Make every **fix**, test-first where the finding is about behaviour (the `tdd` skill). Run
    `docs/agents/validation.md` § Before committing for what you touched, and commit once. When a
-   fix changes code, or a `full` doc of `review-paths`, run `implement` step 5's fix round over it
+   fix changes code, or a `review-paths` `full` doc, run `implement` step 5's fix round over it
    before pushing, and update the PR body's `## Review` record: the new reviewed commit, and the
    round's findings on the correctness lines. Before every push, run `review.py check --body
    <file>` on the body as it will stand (the `pr` skill § Review) until it passes, and edit the PR
