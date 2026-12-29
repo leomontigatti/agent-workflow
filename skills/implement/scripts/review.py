@@ -34,7 +34,10 @@ The tier comes from the changed paths and the project's `docs/agents/review.md`,
 
 - `full <area>: <regex>`: a changed path that matches sends the diff to the full tier.
 - `quiet: <regex>`: a path that changes no runtime behaviour, beside the defaults below. A diff
-  made only of quiet paths keeps the readback alone.
+  made only of quiet paths keeps the readback alone, and a commit made only of them may follow the
+  reviewed one. A path that also matches a `full` line is not quiet for either, and
+  a later commit is held to the rules of the reviewed one as well as its own. A later
+  change to `docs/agents/review.md` itself is never quiet.
 
 A `readback+correctness` diff of at most 30 changed lines outside the quiet paths is **small**:
 `tier` says so, and names the correctness axis alone. The record keeps its readback line, as
@@ -100,10 +103,20 @@ def lines(text):
 
 def load_rules(root):
     path = os.path.join(root, "docs", "agents", "review.md")
+    return parse_rules(open(path, encoding="utf-8").read() if os.path.exists(path) else "")
+
+
+def rules_at(commit):
+    """The rules as `commit` has them; the defaults when it has no review.md."""
+    if not git("ls-tree", "--full-tree", commit, "docs/agents/review.md"):
+        return parse_rules("")
+    show = ["git", "show", f"{commit}:docs/agents/review.md"]
+    return parse_rules(subprocess.run(show, check=True, capture_output=True, encoding="utf-8").stdout)
+
+
+def parse_rules(text):
     rules = {"full": [], "quiet": [re.compile(p) for p in QUIET_DEFAULT]}
-    if not os.path.exists(path):
-        return rules
-    block = re.search(r"^```review-paths\n(.*?)^```", open(path, encoding="utf-8").read(), re.M | re.S)
+    block = re.search(r"^```review-paths\n(.*?)^```", text, re.M | re.S)
     if not block:
         return rules
     for raw in block.group(1).splitlines():
@@ -123,6 +136,10 @@ def load_rules(root):
 
 def quiet(path, rules):
     return any(p.search(path) for p in rules["quiet"])
+
+
+def in_full_area(path, rules):
+    return any(rx.search(path) for _, rx in rules["full"])
 
 
 def tier_of(paths, rules):
@@ -212,9 +229,10 @@ def parse_record(body):
     return {"tier": head.group(1).lower(), "reviewed": head.group(2), "axes": axes, "unread": unread}
 
 
-def check_record(record, changed, later, rules, rebased=None):
+def check_record(record, changed, later, rules, rebased=None, reviewed_rules=None):
     """later: [(sha, [paths])] of the branch's own commits after the reviewed one, or None.
-    rebased: the branch commit that holds the same change as a reviewed commit not on it, or None."""
+    rebased: the branch commit that holds the same change as a reviewed commit not on it, or None.
+    reviewed_rules: the rules at the reviewed commit, so that a later one cannot exempt itself."""
     derived, reasons = tier_of(changed, rules)
     if record is None:
         need = ", ".join(label(r) for r in requirements(derived, rules))
@@ -249,7 +267,8 @@ def check_record(record, changed, later, rules, rebased=None):
                           "record the commit that now holds what was reviewed.")
     else:
         for sha, paths in later:
-            loud = [p for p in paths if not quiet(p, rules)]
+            loud = [p for p in paths if p == "docs/agents/review.md"
+                    or any(not quiet(p, r) or in_full_area(p, r) for r in (rules, reviewed_rules or rules))]
             if loud:
                 violations.append(f"Commit {sha} changes {', '.join(loud)} after the reviewed commit "
                                   f"{record['reviewed']}. Run the fix round on `git diff {record['reviewed']}..HEAD` "
@@ -489,7 +508,8 @@ def run_check(args, rules):
     changed = lines(git("diff", "--name-only", f"{base}...{head}"))
     later = commits_after(record["reviewed"], base, head) if record else []
     rebased = rebased_copy(record["reviewed"], base, head) if later is None else None
-    violations, warnings = check_record(record, changed, later, rules, rebased)
+    reviewed_rules = rules_at(record["reviewed"]) if later else None
+    violations, warnings = check_record(record, changed, later, rules, rebased, reviewed_rules)
     regression = check_regression_test(title, body, changed)
     if regression:
         violations.append(regression)

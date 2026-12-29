@@ -215,6 +215,16 @@ class Record(unittest.TestCase):
         v, _ = self.check(body("readback", "- readback (luna): ok"), ["docs/a.md"], later=[("def5678", ["docs/b.md"])])
         self.assertEqual(v, [])
 
+    def test_a_document_in_a_full_area_changed_after_the_review_fails(self):
+        guarded = rules()
+        guarded["full"].append(("checks", re.compile(r"^docs/agents/review\.md$")))
+        record = review.parse_record(body("full", "- standards (sol): ok", "- spec (sol): ok",
+                                          "- correctness (opus): ok", "- correctness (sol): ok"))
+        v, _ = review.check_record(record, ["docs/agents/review.md"],
+                                   [("def5678", ["docs/agents/review.md", "docs/b.md"])], guarded)
+        self.assertEqual(len(v), 1)
+        self.assertIn("def5678 changes docs/agents/review.md after", v[0])
+
     def test_a_rebased_away_review_fails(self):
         v, _ = review.check_record(review.parse_record(body("readback", "- readback (luna): ok")), ["docs/a.md"], None, rules())
         self.assertTrue(any("not on this branch" in x for x in v))
@@ -337,6 +347,66 @@ class Checkout(unittest.TestCase):
     def run_script(self, *args):
         return subprocess.run([sys.executable, "-I", os.path.join(ROOT, "skills/implement/scripts/review.py"), *args],
                               cwd=self.work, capture_output=True, text=True, env=self.env)
+
+
+class LaterCommitsAndTheirRules(Checkout):
+    """A commit after the reviewed one is judged by the rules it was reviewed under too."""
+
+    RECORD = body("full", "- standards (sol): ok", "- spec (sol): ok", "- correctness (opus): ok", "- correctness (sol): ok")
+    GUARDED = "```review-paths\nfull checks: ^docs/agents/review\\.md$\n```\n"
+
+    def write(self, path, text):
+        os.makedirs(os.path.dirname(os.path.join(self.work, path)), exist_ok=True)
+        with open(os.path.join(self.work, path), "w") as f:
+            f.write(text)
+        self.git(self.work, "add", path)
+
+    def check(self, reviewed):
+        file = os.path.join(self.tmp, "body.md")
+        with open(file, "w") as f:
+            f.write(self.RECORD.replace("abc1234", reviewed))
+        return self.run_script("check", "--body", file)
+
+    def reviewed(self):
+        self.write("docs/agents/review.md", self.GUARDED)
+        self.git(self.work, "commit", "-q", "-m", "rules")
+        return self.git(self.work, "rev-parse", "--short", "HEAD")
+
+    def test_a_later_commit_cannot_drop_the_line_that_guards_it(self):
+        sha = self.reviewed()
+        self.assertEqual(self.check(sha).returncode, 0)
+        self.write("docs/agents/review.md", "no rules\n")
+        self.git(self.work, "commit", "-q", "-m", "drop")
+        run = self.check(sha)
+        self.assertEqual(run.returncode, 1)
+        self.assertIn("changes docs/agents/review.md after", run.stderr)
+
+    def test_later_rules_need_a_round_where_no_line_guards_them(self):
+        self.write("docs/agents/review.md", "caf\u00e9\n")
+        self.git(self.work, "commit", "-q", "-m", "rules")
+        sha = self.git(self.work, "rev-parse", "--short", "HEAD")
+        self.write("docs/agents/review.md", "caf\u00e9, changed\n")
+        self.git(self.work, "commit", "-q", "-m", "change")
+        self.env = {**self.env, "LC_ALL": "C", "PYTHONUTF8": "0", "PYTHONCOERCECLOCALE": "0"}
+        run = self.check(sha)
+        self.assertNotIn("Traceback", run.stderr)
+        self.assertIn("changes docs/agents/review.md after", run.stderr)
+
+    def test_a_later_commit_cannot_call_its_own_code_quiet(self):
+        sha = self.reviewed()
+        self.write("docs/agents/review.md", self.GUARDED.replace("full checks: ^docs/agents/review\\.md$", "quiet: ^src/"))
+        self.write("src/app.py", "x\n")
+        self.git(self.work, "commit", "-q", "-m", "hide")
+        self.assertIn("src/app.py", self.check(sha).stderr)
+
+    def test_reviewed_rules_with_windows_line_endings_still_guard(self):
+        self.write("docs/agents/review.md", "```review-paths\r\nfull notes: ^docs/notes\\.md$\r\n```\r\n")
+        self.git(self.work, "commit", "-q", "-m", "rules")
+        sha = self.git(self.work, "rev-parse", "--short", "HEAD")
+        self.write("docs/agents/review.md", "no rules\n")
+        self.write("docs/notes.md", "x\n")
+        self.git(self.work, "commit", "-q", "-m", "drop")
+        self.assertIn("docs/notes.md", self.check(sha).stderr)
 
 
 class TierCommand(Checkout):
