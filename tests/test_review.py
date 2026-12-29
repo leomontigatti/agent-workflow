@@ -399,6 +399,15 @@ class LaterCommitsAndTheirRules(Checkout):
         self.git(self.work, "commit", "-q", "-m", "hide")
         self.assertIn("src/app.py", self.check(sha).stderr)
 
+    def test_reviewed_rules_with_windows_line_endings_still_guard(self):
+        self.write("docs/agents/review.md", "```review-paths\r\nfull notes: ^docs/notes\\.md$\r\n```\r\n")
+        self.git(self.work, "commit", "-q", "-m", "rules")
+        sha = self.git(self.work, "rev-parse", "--short", "HEAD")
+        self.write("docs/agents/review.md", "no rules\n")
+        self.write("docs/notes.md", "x\n")
+        self.git(self.work, "commit", "-q", "-m", "drop")
+        self.assertIn("docs/notes.md", self.check(sha).stderr)
+
 
 class TierCommand(Checkout):
     """`tier [base]`: the tier of the branch, from the command line."""

@@ -110,8 +110,8 @@ def rules_at(commit):
     """The rules as `commit` has them; the defaults when it has no review.md."""
     if not git("ls-tree", "--full-tree", commit, "docs/agents/review.md"):
         return parse_rules("")
-    text = subprocess.run(["git", "show", f"{commit}:docs/agents/review.md"], check=True, capture_output=True).stdout
-    return parse_rules(text.decode("utf-8"))
+    show = ["git", "show", f"{commit}:docs/agents/review.md"]
+    return parse_rules(subprocess.run(show, check=True, capture_output=True, encoding="utf-8").stdout)
 
 
 def parse_rules(text):
