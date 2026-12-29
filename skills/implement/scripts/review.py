@@ -36,7 +36,8 @@ The tier comes from the changed paths and the project's `docs/agents/review.md`,
 - `quiet: <regex>`: a path that changes no runtime behaviour, beside the defaults below. A diff
   made only of quiet paths keeps the readback alone, and a commit made only of them may follow the
   reviewed one. A path that also matches a `full` line is not quiet for either, and
-  a later commit is held to the rules of the reviewed one as well as its own.
+  a later commit is held to the rules of the reviewed one as well as its own. A later
+  change to `docs/agents/review.md` itself is never quiet.
 
 A `readback+correctness` diff of at most 30 changed lines outside the quiet paths is **small**:
 `tier` says so, and names the correctness axis alone. The record keeps its readback line, as
@@ -109,7 +110,8 @@ def rules_at(commit):
     """The rules as `commit` has them; the defaults when it has no review.md."""
     if not git("ls-tree", "--full-tree", commit, "docs/agents/review.md"):
         return parse_rules("")
-    return parse_rules(git("show", f"{commit}:docs/agents/review.md") + "\n")
+    text = subprocess.run(["git", "show", f"{commit}:docs/agents/review.md"], check=True, capture_output=True).stdout
+    return parse_rules(text.decode("utf-8"))
 
 
 def parse_rules(text):
@@ -265,7 +267,8 @@ def check_record(record, changed, later, rules, rebased=None, reviewed_rules=Non
                           "record the commit that now holds what was reviewed.")
     else:
         for sha, paths in later:
-            loud = [p for p in paths if any(not quiet(p, r) or in_full_area(p, r) for r in (rules, reviewed_rules or rules))]
+            loud = [p for p in paths if p == "docs/agents/review.md"
+                    or any(not quiet(p, r) or in_full_area(p, r) for r in (rules, reviewed_rules or rules))]
             if loud:
                 violations.append(f"Commit {sha} changes {', '.join(loud)} after the reviewed commit "
                                   f"{record['reviewed']}. Run the fix round on `git diff {record['reviewed']}..HEAD` "

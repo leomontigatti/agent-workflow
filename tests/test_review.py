@@ -381,6 +381,17 @@ class LaterCommitsAndTheirRules(Checkout):
         self.assertEqual(run.returncode, 1)
         self.assertIn("changes docs/agents/review.md after", run.stderr)
 
+    def test_later_rules_need_a_round_where_no_line_guards_them(self):
+        self.write("docs/agents/review.md", "caf\u00e9\n")
+        self.git(self.work, "commit", "-q", "-m", "rules")
+        sha = self.git(self.work, "rev-parse", "--short", "HEAD")
+        self.write("docs/agents/review.md", "caf\u00e9, changed\n")
+        self.git(self.work, "commit", "-q", "-m", "change")
+        self.env = {**self.env, "LC_ALL": "C", "PYTHONUTF8": "0", "PYTHONCOERCECLOCALE": "0"}
+        run = self.check(sha)
+        self.assertNotIn("Traceback", run.stderr)
+        self.assertIn("changes docs/agents/review.md after", run.stderr)
+
     def test_a_later_commit_cannot_call_its_own_code_quiet(self):
         sha = self.reviewed()
         self.write("docs/agents/review.md", self.GUARDED.replace("full checks: ^docs/agents/review\\.md$", "quiet: ^src/"))

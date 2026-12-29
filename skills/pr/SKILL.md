@@ -106,7 +106,7 @@ Tier: full, reviewed 1a2b3c4
   each also found of the other's: that overlap shows whether the second family still pays.
 - An axis that could not run says `skipped, <why>`, and a **small** diff's readback
   `skipped, small diff`; a role on its same-family fallback says so.
-- A later commit that changes code, or a doc `review-paths` lists `full`, fails the check until
+- A later commit that changes more than docs or agent configuration, or a `full` doc, fails the check until
   its own review round runs and the record names the new commit. A merge from the base does not
   count.
 - **Check the record before GitHub does**: run `python3 -I
