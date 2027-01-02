@@ -470,8 +470,9 @@ def next_round(asked, tier, author, base):
     previous = done.get("previous") if n == done["rounds"] else done.get("tree")
     if done.get("base") != base:
         previous = None
+    claude = author == "claude" or done.get("claude", done.get("intent", False))
     data = {"rounds": n, "tree": state, "tier": tier, "base": base, "previous": previous,
-            "intent": done.get("intent", False) or (tier == "full" and author == "claude")}
+            "claude": claude, "intent": tier == "full" and claude}
     if data != {k: v for k, v in done.items() if k != "finished"}:
         save_round(branch, data)
     if previous:

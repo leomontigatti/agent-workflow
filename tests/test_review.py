@@ -719,6 +719,16 @@ class StartCommand(Checkout):
         self.assertIn("intent (Astra)", out)
         self.assertNotIn("intent (Opus)", out)
 
+    def test_codex_raising_a_claude_change_to_full_starts_astra(self):
+        self.commit("src/app.py")
+        first = self.run_script("start", "claude")
+        self.assertEqual(first.returncode, 0, first.stderr)
+        self.assertNotIn("intent (Astra)", first.stdout)
+        self.commit("src/app.py")
+        raised = self.run_script("start", "codex", "--full")
+        self.assertEqual(raised.returncode, 0, raised.stderr)
+        self.assertIn("intent (Astra)", raised.stdout)
+
     def test_legacy_rounds_keep_the_cap(self):
         self.commit("src/app.py")
         self.run_script("start", "claude")
