@@ -20,6 +20,11 @@ only the checks whose subject the fix changed (for an eval, the prompt or the co
 
 ## 4. Verify what a user sees
 
+Trace the original request through the last observable effect. For a migration establish that
+effect on the old path first, asking about hidden handoffs. A saved row proves storage alone.
+For a runbook replay the documented sequence from its stated starting state, using a dry run
+for external effects. Report what you observed and exactly where verification stopped.
+
 When the change alters anything a user sees or drives, prove it by `docs/agents/verification.md`:
 launch, drive the flows its § Feature map names for the area (with the browser CLI § Drive names;
 when it names none, with T3's preview as [PREVIEW.md](PREVIEW.md) says), and capture the

@@ -35,6 +35,7 @@ model stands.
 
 | Role                  | What it does                                              | Model                                                    | Effort  | Fallback                                     |
 | --------------------- | --------------------------------------------------------- | -------------------------------------------------------- | ------- | -------------------------------------------- |
+| Intent | Full Claude changes and their fixes, including handoffs | Astra | high | report unavailable |
 | Standards, Spec       | `code-review`'s two axes                                  | the other family: Sol, or Opus when Codex wrote it       | medium  | the author's family, recorded                |
 | Correctness           | the bug hunt, `code-review`'s correctness brief          | full tier: both, Opus and Sol; else the other family: Sol, or Opus when Codex wrote it | medium  | one family, recorded                         |
 | Lifetime judges       | one candidate area each (`lifetime-audit`)                | the other family: Sol, or Opus when Codex runs the audit | medium  | the author's family, recorded                |
@@ -90,6 +91,7 @@ This block is the one place a role's id is written; `review.py tier` reads it, o
 `<Name>: <id>` per line, and the wrappers under `agents/codex/` are checked against it.
 
 ```model-ids
+Astra: openai/gpt-6.3-astra
 Sol: openai/gpt-6.2-sol
 Terra: openai/gpt-6.1-terra
 Luna: openai/gpt-6-luna

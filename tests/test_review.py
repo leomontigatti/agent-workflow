@@ -528,6 +528,25 @@ class CheckBody(Checkout):
         self.git(self.work, "rebase", "-q", "origin/main")
         return self.git(self.work, "rev-parse", "--short", "HEAD")
 
+    def test_completed_review_survives_a_clean_rebase_and_retry(self):
+        self.commit("src/app.py")
+        out = self.run_script("start", "claude", "--full").stdout
+        tree = out.split("Review tree: ")[1].split()[0]
+        self.assertEqual(self.run_script("finish", tree).returncode, 0)
+        self.run_script("start", "claude", "--full")
+        sha = self.rebase_onto_new_main("other.py", "other\n")
+        current = self.git(self.work, "rev-parse", "HEAD^{tree}")
+        text = out[out.index("## Review"):].replace("<sha>", sha).replace(tree, current).replace("<outcome>", "ok")
+        run = self.run_check(text)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertIn("intent", self.run_check(text.split("- intent")[0]).stderr)
+        later = self.commit("src/late.py")
+        changed = text.replace(sha, later).replace(current, self.git(self.work, "rev-parse", "HEAD^{tree}"))
+        self.assertNotEqual(self.run_check(changed).returncode, 0)
+        new_round = self.run_script("start", "claude").stdout
+        self.assertNotIn("Fix diff:", new_round)
+        self.assertIn("Full diff:", new_round)
+
     def test_a_rebased_review_names_the_commit_that_now_holds_it(self):
         # ba325d52 hand-edited each rebased PR's reviewed SHA with sed, looking each one up.
         self.commit("src/app.py")
@@ -660,10 +679,69 @@ class StartCommand(Checkout):
         self.assertTrue(native, calls)
         self.assertTrue(all('subagent_type: "reviewer-opus"' in c for c in native), native)
 
+    def test_reviewed_tree_must_match_even_when_the_body_claims_the_latest_sha(self):
+        self.commit("src/app.py")
+        path = os.path.join(self.work, "new.py")
+        with open(path, "w") as f:
+            f.write("original")
+        start = self.run_script("start", "claude")
+        self.assertIn("Review tree: ", start.stdout)
+        tree = start.stdout.split("Review tree: ")[1].split()[0]
+        self.assertFalse(self.git(self.work, "diff", "--cached", "--name-only"))
+        self.git(self.work, "add", "new.py")
+        self.git(self.work, "commit", "-qm", "reviewed change")
+        def check():
+            sha = self.git(self.work, "rev-parse", "--short", "HEAD")
+            record = start.stdout.split("## Review")[-1].replace("<sha>", sha).replace("<outcome>", "ok")
+            path = os.path.join(self.tmp, "record")
+            with open(path, "w") as f:
+                f.write("## Review" + record)
+            return self.run_script("check", "--body", path)
+        self.assertNotEqual(check().returncode, 0)
+        self.assertEqual(self.run_script("finish", tree).returncode, 0)
+        self.assertEqual(check().returncode, 0)
+        self.commit("src/late.py")
+        self.assertNotEqual(check().returncode, 0)
+        self.assertNotEqual(self.run_script("finish", tree).returncode, 0)
+
+    def test_manual_full_review_includes_an_independent_intent_audit_for_claude(self):
+        self.commit("src/app.py")
+        out = self.run_script("start", "claude", "--full").stdout
+        self.assertIn("intent (Astra)", out)
+        self.assertIn("Tier: full", out)
+        self.assertNotIn("skipped, small diff", out)
+
+    def test_codex_taking_over_a_claude_fix_keeps_astra(self):
+        self.commit("src/app.py")
+        self.run_script("start", "claude", "--full")
+        self.commit("src/app.py")
+        out = self.run_script("start", "codex").stdout
+        self.assertIn("intent (Astra)", out)
+        self.assertNotIn("intent (Opus)", out)
+
+    def test_codex_raising_a_claude_change_to_full_starts_astra(self):
+        self.commit("src/app.py")
+        first = self.run_script("start", "claude")
+        self.assertEqual(first.returncode, 0, first.stderr)
+        self.assertNotIn("intent (Astra)", first.stdout)
+        self.commit("src/app.py")
+        raised = self.run_script("start", "codex", "--full")
+        self.assertEqual(raised.returncode, 0, raised.stderr)
+        self.assertIn("intent (Astra)", raised.stdout)
+
+    def test_legacy_rounds_keep_the_cap(self):
+        self.commit("src/app.py")
+        self.run_script("start", "claude")
+        folder = os.path.join(self.work, ".git", "review-rounds")
+        with open(os.path.join(folder, os.listdir(folder)[0]), "w") as f:
+            json.dump({"rounds": 3, "state": "old", "tier": "full"}, f)
+        self.assertIn("fix rounds done", self.run_script("start", "claude").stderr)
+
     def test_the_printed_record_passes_the_check_once_filled_in(self):
         # AGEN-13 and RUBE-61 had their first bodies refused for a missing readback line.
         sha = self.commit("src/app.py")
         out = self.run_script("start", "claude").stdout
+        self.assertEqual(self.run_script("finish", out.split("Review tree: ")[1].split()[0]).returncode, 0)
         record = out[out.index("## Review"):].replace("<sha>", sha).replace("<outcome>", "no findings")
         self.assertIn("- readback (Terra): skipped, small diff", record)
         path = os.path.join(self.tmp, "body.md")
@@ -691,16 +769,18 @@ class StartCommand(Checkout):
         self.assertEqual(asked.returncode, 0, asked.stderr)
         self.assertEqual({r for r, _ in self.titles(asked.stdout)}, {"4"}, asked.stdout)
 
-    def test_a_fix_round_starts_the_correctness_axis_alone(self):
+    def test_a_full_claude_fix_round_rechecks_intent_and_correctness(self):
         os.makedirs(os.path.join(self.work, "docs/agents"))
         with open(os.path.join(self.work, "docs/agents/review.md"), "w") as f:
             f.write("```review-paths\nfull money: ^app/finances/\n```\n")
         self.commit("app/finances/price.py")
-        self.assertEqual(len(self.calls(self.run_script("start", "claude").stdout)), 4)
+        calls = self.calls(self.run_script("start", "claude").stdout)
+        self.assertEqual(len(calls), 5)
+        self.assertTrue(any("intent (Astra)" in c and 'providerInstanceId: "codex"' in c for c in calls))
         with open(os.path.join(self.work, "app/finances/price.py"), "a") as f:
             f.write("fixed\n")  # an uncommitted fix is a new round too
         out = self.run_script("start", "claude").stdout
-        self.assertEqual(sorted(self.titles(out)), [("2", "correctness"), ("2", "correctness")], out)
+        self.assertEqual(sorted(self.titles(out)), [("2", "correctness"), ("2", "correctness"), ("2", "intent")], out)
 
     def test_a_start_over_an_unchanged_tree_is_the_same_round(self):
         self.commit("src/app.py")
@@ -729,7 +809,7 @@ class StartCommand(Checkout):
         self.git(self.work, "rm", "-q", "app/finances/price.py")
         self.git(self.work, "commit", "-q", "-m", "the fix drops the file")
         out = self.run_script("start", "claude").stdout
-        self.assertEqual(sorted(self.titles(out)), [("2", "correctness"), ("2", "correctness")], out)
+        self.assertEqual(sorted(self.titles(out)), [("2", "correctness"), ("2", "correctness"), ("2", "intent")], out)
 
     def test_a_retargeted_untracked_link_is_a_new_round(self):
         self.commit("src/app.py")
@@ -759,7 +839,7 @@ class StartCommand(Checkout):
         self.run_script("start", "claude", "HEAD~2")  # the same tree, against a base that has it
         self.commit("src/app.py")
         out = self.run_script("start", "claude").stdout
-        self.assertEqual(sorted(self.titles(out)), [("2", "correctness"), ("2", "correctness")], out)
+        self.assertEqual(sorted(self.titles(out)), [("2", "correctness"), ("2", "correctness"), ("2", "intent")], out)
 
     def test_each_branch_counts_its_own_rounds(self):
         for _ in range(3):

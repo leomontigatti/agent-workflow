@@ -20,6 +20,13 @@ The skeleton prints one line per event, numbered by transcript line: `USER` (its
 
 ## Friction signals
 
+Compare the user's ask and corrections with actions, changed behavior and completion claims.
+Look for lost behavior, invented limits, unverified assumptions and checks that prove only part
+of the outcome. Check the applicable instructions, permissions and tool results before counting
+a miss. Cite model ID, prompt and action lines, recovery and any remaining impact. Attribute a
+mistake to memory only with evidence a specific note influenced it. Flag contradictions with
+current code or docs and group copied events under their original occurrence.
+
 - **Correction**: the user says the agent is wrong, redirects it, or repeats an instruction. Repeats across sessions are the strongest signal there is: whatever the user types again and again belongs in the environment.
 - **Dead end**: a run of calls that ends where it started (failed connections, a wrong path guessed several times, a search that never finds the file).
 - **Retry loop**: the same command run until it passes; what each failure was.
