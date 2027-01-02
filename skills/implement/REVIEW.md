@@ -18,6 +18,17 @@ prints one create-and-start call per model and the `## Review` record to fill in
 it prints (a `GLOSSARY.md` term no path shows, anything else you judge risky), never lower it; a
 raised tier's reviewers come from `~/.agents/workflow/agents/models.md`.
 
+For full Claude changes, including migrations and substantial refactors (pass `--full` to raise these to full),
+start Astra alongside the other reviewers. Give it the original request and corrections, full
+diff and observed results without the author's rationale. On fixes repeat this audit over the
+whole result. Record its outcome separately, including any unavailable run.
+
+Move unrelated untracked files out of the review with their owner’s agreement.
+Review the tree printed by `start`. Give each reviewer the printed tree ID as the right side
+of its diff against the merge base (previous tree for a fix). Keep the tree unchanged until
+all reports return. Then run the printed `finish` command before editing. A changed tree
+requires another round, including a wording fix folded into the same commit. Copy the completed round's `Reviewed tree:` line into the PR.
+
 - **`full`** when the diff touches an area in `docs/agents/review.md` § Full review, a migration,
   a term defined in `GLOSSARY.md`, or an operational script that deletes or overwrites (a database
   reset or restore, a sync with delete): use the `code-review` skill on the changes
@@ -79,8 +90,7 @@ defect is a change that works on the tested path and is missing everywhere else.
 
 **Fix round.** A fix is new code no reviewer has read, and a fix can bring its own bug. In a tier
 with a correctness axis, when the review produced code fixes, run that axis again, on the same
-models, over the fixes alone: diff them against the reviewed state, a commit or, before step 6
-allows one, a snapshot taken with `git stash create` before fixing (it touches no stash entry).
+models, over the fixes alone: use the printed fix diff, or the full diff when the base changed.
 Each fix-round reviewer is new, and its prompt carries the earlier findings with your verb for
 each, a decline with its disproof: it raises no declined one again, and it flags a fix that leaves
 its finding standing.
@@ -88,11 +98,11 @@ A fix-round finding of the same kind as one an earlier round fixed (the same mis
 same unguarded call) is a class: search the change for every other case of it and give each its
 verb as above. One rule fixes every case marked **fix**, with a test each; in the second fix round
 the class goes to the user as one **ask**, unfixed.
-The other axes do not re-run. Repeat while a fix round produces fixes, at most twice: the second
+Only correctness and any intent audit re-run. Repeat while a fix round produces fixes, at most twice: the second
 fix round's findings are not fixed unread, each goes to the user as an **ask**, and the fixes the
 user approves get one last pass of that axis, whose findings go back to the user unfixed.
 Start each fix round with `review.py start` as well: it counts the branch's rounds, prints the
-correctness calls alone, and refuses a third fix round; the last pass over approved fixes passes
+correctness calls and any intent audit, and refuses a third fix round; the last pass over approved fixes passes
 `--asked`.
 
 Done when every finding carries a verb, every **fix** is made and reviewed, and the breadth list is

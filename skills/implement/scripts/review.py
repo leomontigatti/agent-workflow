@@ -6,13 +6,14 @@ Usage, from a project checkout:
                                             remote default branch), uncommitted files included,
                                             then each reviewer's model id, reasoning mode and
                                             brief from agents/models.md, per author family
-  python3 -I review.py start <claude|codex> [base] [--asked]
+  python3 -I review.py finish <tree>       after receiving the reports for that snapshot
+  python3 -I review.py start <claude|codex> [base] [--asked] [--full]
                                             the calls that start that tier's reviewers when
                                             that family wrote the change, one per reviewer, and
                                             the `## Review` record to fill in; pass the base
                                             given to `tier`. Each start over a changed tree is
                                             a new round of the branch: the second and third are
-                                            fix rounds, which start the correctness axis alone,
+                                            fix rounds, which start correctness and any intent audit,
                                             and a fourth is refused unless the user approved
                                             the fixes it reviews (`--asked`)
   python3 -I review.py check --pr <n>       check PR <n>'s `## Review` record
@@ -77,15 +78,15 @@ SMALL_LINES = 30  # changed lines outside the quiet paths, tests included
 HEAVY = {"sol", "opus"}  # the models that may run the correctness axis
 MODELS = {"sol", "opus", "terra", "luna", "sonnet"}
 LINE = "- <axis> (<model>): <outcome>"
-FAMILY = {"sol": "codex", "terra": "codex", "luna": "codex", "opus": "claude", "sonnet": "claude"}
-FLAGS = {"tier": set(), "start": {"--asked"}, "check": {"--pr", "--body", "--base", "--title", "--head"}}
+FAMILY = {"astra": "codex", "sol": "codex", "terra": "codex", "luna": "codex", "opus": "claude", "sonnet": "claude"}
+FLAGS = {"finish": set(), "tier": set(), "start": {"--asked", "--full"}, "check": {"--pr", "--body", "--base", "--title", "--head"}}
 MODELS_MD = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "..", "agents", "models.md")
 INSTALLED = "~/.agents/workflow"
 AGENTS = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "..", "agents")
-BRIEFS = {"readback": "skills/code-review/READBACK.md", "correctness": "skills/code-review/CORRECTNESS.md",
+BRIEFS = {"intent": "skills/code-review/INTENT.md", "readback": "skills/code-review/READBACK.md", "correctness": "skills/code-review/CORRECTNESS.md",
           "standards": "skills/code-review/SKILL.md", "spec": "skills/code-review/SKILL.md"}
 AUTHORS = {"claude": "Claude", "codex": "Codex"}
-USAGE = ("usage: review.py tier [base] | start <claude|codex> [base] [--asked] | "
+USAGE = ("usage: review.py finish <tree> | tier [base] | start <claude|codex> [base] [--asked] [--full] | "
          "check [--pr <n> | --body <file> [--base <ref>] [--title <title>] [--head <ref>]]")
 FIX_TITLE = re.compile(r"^fix(\([^)]*\))?!?:")
 TEST_PATH = re.compile(r"(^|/)(tests?|__tests__|spec|e2e)/|[._-](test|spec)s?\.[^/]+$|(^|/)test_[^/]+$")
@@ -226,7 +227,8 @@ def parse_record(body):
             # Only a model name the parser cannot read: an annotated extra line
             # (`- correctness (Sol), fix round: ...`) stays a note, as it always was.
             unread.append(line)
-    return {"tier": head.group(1).lower(), "reviewed": head.group(2), "axes": axes, "unread": unread}
+    return {"intent": bool(re.search(r"^[-*] intent \(Astra\):[ \t]+(?!<outcome>)[^\s]", section.group(1), re.M)),
+            "trees": re.findall(r"^Reviewed tree: (.*)$", section.group(1), re.M), "tier": head.group(1).lower(), "reviewed": head.group(2), "axes": axes, "unread": unread}
 
 
 def check_record(record, changed, later, rules, rebased=None, reviewed_rules=None):
@@ -261,7 +263,7 @@ def check_record(record, changed, later, rules, rebased=None, reviewed_rules=Non
             warnings.append(f"{label(req)} is recorded as skipped.")
     if later is None and rebased:
         violations.append(f"The reviewed commit {record['reviewed']} is not on this branch, but {rebased} holds "
-                          f"the same change (a rebase): record `reviewed {rebased}`.")
+                          f"the same change (a rebase): record `reviewed {rebased}` and update any Reviewed tree line.")
     elif later is None:
         violations.append(f"The reviewed commit {record['reviewed']} is not on this branch. After a rebase, "
                           "record the commit that now holds what was reviewed.")
@@ -296,7 +298,7 @@ def commits_after(reviewed, base, head):
 
 
 def patch_id(old, new):
-    diff = subprocess.run(["git", "diff", old, new], check=True, capture_output=True).stdout
+    diff = subprocess.run(["git", "diff", "--binary", old, new], check=True, capture_output=True).stdout
     out = subprocess.run(["git", "patch-id", "--verbatim"], input=diff, check=True, capture_output=True).stdout
     return out.split()[0] if out.strip() else None
 
@@ -351,6 +353,10 @@ def plan(base, rules):
     return tier, reasons, needs, n, models
 
 
+def with_intent(needs, required):
+    return needs + [("intent", {"astra"})] if required else needs
+
+
 def print_tier(base, rules):
     tier, reasons, needs, n, models = plan(base, rules)
     print(f"Tier: {tier}")
@@ -361,7 +367,7 @@ def print_tier(base, rules):
     print(f"Each reviewer's task opens with {INSTALLED}/agents/reviewer.md, then its brief.")
     for author, name in AUTHORS.items():
         print(f"When {name} wrote it:")
-        for axis, model_id, effort, brief in reviewers(needs, author, models):
+        for axis, model_id, effort, brief in reviewers(with_intent(needs, tier == "full" and author == "claude"), author, models):
             print(f"  {axis}: {model_id}, reasoning {effort}, brief {INSTALLED}/{brief}")
     print(f"Start them with `review.py start <claude|codex> {shlex.quote(base)}`, which prints the calls and the record.")
     print("Reviewers: " + ", ".join(label(r) for r in needs))
@@ -387,6 +393,8 @@ def start_call(author, axis, model_id, effort, brief, name, n=1):
     part = f", the {axis.capitalize()} sub-agent" if axis in ("standards", "spec") else ""
     task = ("<the fixes alone, their diff command against the reviewed state, and each earlier finding with its "
             "verb, a decline with its disproof>" if n > 1 else "<the change, its diff command, the spec>")
+    if axis == "intent":
+        task = "<original request and corrections verbatim, accepted spec, full diff command and verification evidence>"
     prompt = json.dumps(f"Before anything else, read `{INSTALLED}/agents/reviewer.md` and follow it. "
                         f"Your brief is `{INSTALLED}/{brief}`{part}. {task}")
     title = json.dumps(f"Review round {n}: {axis} ({name})")
@@ -404,69 +412,106 @@ def start_call(author, axis, model_id, effort, brief, name, n=1):
 
 
 def tree_state():
-    """A hash of HEAD and the working tree, uncommitted and untracked files included."""
-    h = hashlib.sha256(git("rev-parse", "HEAD").encode())
-    h.update(subprocess.run(["git", "diff", "HEAD", "--binary"], check=True, capture_output=True).stdout)
-    top = os.fsencode(git("rev-parse", "--show-toplevel"))
-    listed = subprocess.run(["git", "ls-files", "-z", "--others", "--exclude-standard", "--full-name", ":/"],
-                            check=True, capture_output=True).stdout
-    for path in filter(None, listed.split(b"\0")):
-        h.update(path + b"\0")
-        full = os.path.join(top, path)
-        try:
-            h.update(os.fsencode(os.readlink(full)) if os.path.islink(full) else open(full, "rb").read())
-        except OSError:
-            pass
-    return h.hexdigest()
+    """Snapshot what reviewers can read without staging anything in the user's index."""
+    with tempfile.TemporaryDirectory() as tmp:
+        env = dict(os.environ, GIT_INDEX_FILE=os.path.join(tmp, "index"))
+        def isolated(*args):
+            return subprocess.run(["git", *args], env=env, check=True, capture_output=True, text=True).stdout.strip()
+        isolated("read-tree", "HEAD")
+        isolated("add", "-A", "--", ":/")
+        return isolated("write-tree")
 
 
-def next_round(asked, tier):
-    """The number of the round this start begins, counted per branch, and the highest tier the branch's
-    rounds had; exits when it is a fix round past the cap that the user did not ask for. A start over
-    the tree the last round saw is that round."""
+def round_file(branch):
+    folder = git("rev-parse", "--path-format=absolute", "--git-common-dir")
+    return os.path.join(folder, "review-rounds", hashlib.sha256(branch.encode()).hexdigest()[:16] + ".json")
+
+
+def read_round(branch):
+    try:
+        with open(round_file(branch), encoding="utf-8") as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return {}
+
+
+def save_round(branch, data):
+    path = round_file(branch)
+    folder = os.path.dirname(path)
+    os.makedirs(folder, exist_ok=True)
+    with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=folder, delete=False) as f:
+        json.dump(data, f)
+    os.replace(f.name, path)
+
+
+def finish(tree):
+    branch = git("branch", "--show-current")
+    done = read_round(branch)
+    if not tree or tree != done.get("tree") or tree != tree_state():
+        sys.exit("The review tree changed or no matching round started. Run review.py start again.")
+    save_round(branch, {**done, "finished": True})
+    print("Review complete for tree", tree)
+
+
+def next_round(asked, tier, author, base):
     branch = git("branch", "--show-current")
     if not branch:
-        return 1, tier  # a detached HEAD has no branch to count rounds on
-    folder = os.path.join(git("rev-parse", "--path-format=absolute", "--git-common-dir"), "review-rounds")
-    path = os.path.join(folder, hashlib.sha256(branch.encode()).hexdigest()[:16] + ".json")
-    try:
-        done = json.load(open(path, encoding="utf-8"))
-    except (OSError, ValueError):
-        done = {"rounds": 0, "state": None, "tier": tier}
+        sys.exit("Start the review on the change's branch.")
+    done = read_round(branch)
+    if not done:
+        done = {"rounds": 0, "tier": tier}
     tier = max(tier, done["tier"], key=TIERS.index)
     state = tree_state()
-    n = done["rounds"] if done["rounds"] and done["state"] == state else done["rounds"] + 1
+    n = done["rounds"] if done["rounds"] and done.get("tree") == state else done["rounds"] + 1
     if n > max(done["rounds"], FIX_ROUNDS + 1) and not asked:
         sys.exit(f"{FIX_ROUNDS} fix rounds done on {branch}: send the open findings to the user as asks, "
                  "unfixed (implement REVIEW.md § Fix round). When the user approves fixes, review them with "
                  "`review.py start <claude|codex> [base] --asked`; that pass's findings go back to the user unfixed.")
-    os.makedirs(folder, exist_ok=True)
-    with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=folder, delete=False) as f:
-        json.dump({"rounds": n, "state": state, "tier": tier}, f)
-    os.replace(f.name, path)
-    return n, tier
+    previous = done.get("previous") if n == done["rounds"] else done.get("tree")
+    if done.get("base") != base:
+        previous = None
+    data = {"rounds": n, "tree": state, "tier": tier, "base": base, "previous": previous,
+            "intent": done.get("intent", False) or (tier == "full" and author == "claude")}
+    if data != {k: v for k, v in done.items() if k != "finished"}:
+        save_round(branch, data)
+    if previous:
+        print(f"Fix diff: git diff {previous} {state}")
+    elif n > 1:
+        print("No previous snapshot on this base. Use the full diff for fixes.")
+    print("Review tree:", state)
+    print("After all reports return, run: review.py finish", state)
+    return n, tier, state, data["intent"]
 
 
-def print_start(author, base, rules, asked=False):
+def print_start(author, base, rules, asked=False, full=False):
     """The calls that start the round's reviewers, one per reviewer, and the record they fill."""
     tier, _, needs, n, models = plan(base, rules)
+    if full:
+        tier, needs, n = "full", requirements("full", rules), None
     names = {model_id: name.capitalize() for name, model_id in models["ids"].items()}
-    rnd, highest = next_round(asked, tier)
+    start = git("merge-base", base, "HEAD")
+    rnd, highest, tree, intent = next_round(asked, tier, author, start)
+    if highest != tier:
+        tier, needs, n = highest, requirements(highest, rules), None
     fix = [r for r in requirements(highest, rules) if r[0] == "correctness"]
     if rnd > 1 and fix:
         needs = fix
-        print(f"Round {rnd}, a fix round: the correctness axis alone, over the fixes.")
+        print(f"Round {rnd}, a fix round: correctness over the fixes, plus any intent audit.")
+    needs = with_intent(needs, intent)
+    print(f"Full diff: git diff {start} {tree}")
     print("Start every reviewer in one message, each prompt filled in:")
     for axis, model_id, effort, brief in reviewers(needs, author, models):
         print("  " + start_call(author, axis, model_id, effort, brief, names[model_id], rnd))
     print()
     if rnd > 1:
+        print("Reviewed tree: " + tree)
         print("Then update the record: the new reviewed commit, and this round's findings on its lines.")
         return
     print("The PR body's record (the pr skill § Review), with the reviewed commit and each outcome:")
     print("## Review")
     print()
     print(f"Tier: {tier}, reviewed <sha>")
+    print("Reviewed tree: " + tree)
     print()
     if n is not None:
         _, model_id, _, _ = reviewers([("readback", None)], author, models)[0]
@@ -510,6 +555,27 @@ def run_check(args, rules):
     rebased = rebased_copy(record["reviewed"], base, head) if later is None else None
     reviewed_rules = rules_at(record["reviewed"]) if later else None
     violations, warnings = check_record(record, changed, later, rules, rebased, reviewed_rules)
+    if record and later is not None:
+        trees = record["trees"]
+        actual = git("rev-parse", record["reviewed"] + "^{tree}")
+        if trees and trees != [actual]:
+            violations.append("Reviewed tree does not match the named commit. Review the new tree.")
+    if "--body" in opts and record and later is not None:
+        branch = opts.get("--head", "HEAD").removeprefix("refs/heads/").removeprefix("refs/remotes/origin/")
+        if branch == "HEAD":
+            branch = git("branch", "--show-current")
+        done = read_round(branch)
+        if "tree" in done:
+            if done["intent"] and not record["intent"]:
+                violations.append("Record the intent (Astra) audit outcome or why it was unavailable.")
+            if not done.get("finished") or not trees:
+                violations.append("Finish the matching review and include its Reviewed tree line.")
+            elif actual != done["tree"]:
+                point = git("merge-base", base, record["reviewed"])
+                original = patch_id(done["base"], done["tree"]) if point != done["base"] else None
+                if not original or original != patch_id(point, actual):
+                    paths = git("diff", "--name-only", done["tree"], actual)
+                    violations.append(f"Changes since the completed review require another round: {paths}")
     regression = check_regression_test(title, body, changed)
     if regression:
         violations.append(regression)
@@ -524,7 +590,7 @@ def run_check(args, rules):
 
 
 def main(argv):
-    if not argv or argv[0] not in ("tier", "start", "check"):
+    if not argv or argv[0] not in ("tier", "start", "finish", "check"):
         sys.exit(__doc__)
     values = {i + 1 for i, a in enumerate(argv) if i and a == "--title"}  # a title may open with a dash
     unknown = [a for i, a in enumerate(argv[1:], 1)
@@ -540,13 +606,18 @@ def main(argv):
     except subprocess.CalledProcessError:
         print("review.py runs inside the project's checkout: cd into it first", file=sys.stderr)
         return 2
+    if argv[0] == "finish":
+        if len(argv) != 2:
+            sys.exit(USAGE)
+        finish(argv[1])
+        return 0
     rules = load_rules(top)
     if argv[0] == "tier":
         print_tier(argv[1] if len(argv) > 1 else default_base(), rules)
         return 0
     if argv[0] == "start":
-        args = [a for a in argv[2:] if a != "--asked"]
-        print_start(argv[1], args[0] if args else default_base(), rules, "--asked" in argv[2:])
+        args = [a for a in argv[2:] if a not in FLAGS["start"]]
+        print_start(argv[1], args[0] if args else default_base(), rules, "--asked" in argv[2:], "--full" in argv[2:])
         return 0
     return run_check(argv[1:], rules)
 

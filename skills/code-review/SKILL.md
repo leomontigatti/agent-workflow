@@ -30,7 +30,7 @@ Look for the originating spec, in this order. An issue, from any of these source
 2. The issue this session is working on, when the diff is that work.
 3. Issue references in the commit messages (`#123`, `Closes #45`, a tracker's own code such as `ABC-12`, etc.).
 4. A spec file under `docs/` matching the branch name or feature.
-5. If nothing is found, ask the user where the spec is. If they say there isn't one, the **Spec** sub-agent will skip and report "no spec available".
+5. The original request and corrections. If none are available, ask for the spec.
 
 ### 3. Identify the standards sources
 
