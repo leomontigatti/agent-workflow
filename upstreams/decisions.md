@@ -548,3 +548,22 @@ Verdicts marked proposed stand until this review's PR merges. Already decided, s
 | `addy-skills:plan-tasks-one-review` | The plan and its tasks share one human review. | declined (proposed) | We have no plan phase: `to-spec`, then `to-tickets`. |
 | `addy-skills:backup-before-drop` | Back up what a column drop deletes, and test restoring it, since a `down` restores only the shape. | declined (proposed) | A project fact: a project with destructive migrations names them in `docs/agents/review.md` § One-way doors, which the PR's `**Door: one-way.**` line reports. |
 | `addy-skills:example-fixes` | Idempotency, pagination, cache-control and migration contract-step examples corrected. | declined (proposed) | Reference a current model knows (`addy-skills:named-practices`); `skills/code-review/CORRECTNESS.md`. |
+
+## open-design's craft guides (2027-01-02)
+
+The `craft/` folder at github.com/nexu-io/open-design (Apache-2.0), read at `f7894f7` on the user's request, against the shared UI guides in `leomontigatti/stack` (`ui-guide.md`, `ui-forms.md`) and the `prototype` skill. It is not a watched source, so these rows carry `open-design:`. No text was carried over. The right-to-left and editorial typography files were only skimmed: no project needs them. The user approved the three adopted rows on 2027-01-02; the verdicts marked proposed stand until this PR merges.
+
+| Id | Idea | Verdict | Where or why |
+| -- | ---- | ------- | ------------ |
+| `open-design:prototype-edge-states` | Look at a design with no data and with extreme data, not only the populated state. | adopted | `skills/prototype/UI.md` § 5. |
+| `open-design:wait-always-ends` | Every wait has a time limit and a way on. | adopted | For saves, in `stack`'s `ui-forms.md` § Form dialogs: 30 seconds, our number (upstream stops at 60), then a warning that it may have been saved. |
+| `open-design:autofill-by-owner` | Fields work with the browser's autofill and accept a paste. | adopted, narrowed | `stack`'s `ui-forms.md` § Fields: only for the user's own data, since staff fill in other people's. |
+| `open-design:marketing-page-rules` | No invented metrics, stock gradients, emoji icons or template section order. | later (proposed) | When a project gets its first marketing page. |
+| `open-design:no-repeated-password` | Ask for a new password once. | later (proposed) | When every app lets a user recover a password alone; the field already has an eye that shows it. |
+| `open-design:toast-pauses` | A toast waits while it is hovered or focused. | later (proposed) | When someone checks UI SDK's toast and it does not already. |
+| `open-design:validate-on-blur` | Validate on blur, and list the errors in a summary. | declined (proposed) | `ui-forms.md` § Checking a form: on submit only, no summary, with the reasons. |
+| `open-design:loading-stages` | Skeletons, then labelled spinners, then progress bars, by elapsed time. | declined (proposed) | `ui-guide.md` § Page shell: one thin bar after 160ms, no skeletons. |
+| `open-design:accessibility-floor` | Contrast, target size, visible focus, reduced motion. | declined (proposed) | Already in `ui-guide.md` § Look and § Motion. |
+| `open-design:live-regions` | Announce each state change to a screen reader. | declined (proposed) | A project's call: mirana's `coding-standards.md` § Screen readers leaves such work out. |
+| `open-design:type-and-colour-scales` | Fixed type scale, letter spacing and accent limits. | declined (proposed) | The projects' neutral theme and tokens decide them (`ui-guide.md` § Look). |
+| `open-design:laws-of-ux` | Named UX laws as composition rules. | declined (proposed) | Theory; the parts a screen can act on are already concrete rules in `ui-guide.md`. |
